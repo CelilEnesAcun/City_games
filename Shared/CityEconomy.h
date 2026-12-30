@@ -113,7 +113,8 @@ namespace CityGames
 
         const auto Slot = static_cast<std::size_t>(TileIndex);
         const auto& Tile = Tiles[Slot];
-        if (Tile.Kind != ETileKind::Property || Tile.PurchasePrice <= 0)
+        if (Tile.Index != TileIndex || Tile.Kind != ETileKind::Property ||
+            Tile.PurchasePrice <= 0 || Tile.BaseRent < 0)
         {
             return FEconomyTransaction{
                 EEconomyStatus::TileNotPurchasable, PlayerId, UnownedTile, TileIndex, 0, Buyer->Balance, 0
@@ -159,7 +160,7 @@ namespace CityGames
 
         const auto Slot = static_cast<std::size_t>(TileIndex);
         const auto& Tile = Tiles[Slot];
-        if (Tile.Kind != ETileKind::Property || Tile.BaseRent <= 0)
+        if (Tile.Index != TileIndex || Tile.Kind != ETileKind::Property || Tile.BaseRent <= 0)
         {
             return FEconomyTransaction{
                 EEconomyStatus::NoRentDue, VisitorPlayerId, UnownedTile, TileIndex, 0, Visitor->Balance, 0

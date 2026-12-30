@@ -4,7 +4,17 @@
 
 **İlk hedef** ortak C++ kodunu Windows ve Ubuntu'da test etmek, ardından Windows bilgisayarlarında aynı Unreal C++ projesini açmak. İlk oynanabilir sürümde aynı yerel ağdaki 4–5 oyuncu özgün bir şehir rotasında sırayla ilerleyip mülk satın alabilecek ve kira ödeyebilecek.
 
-## Bugün başlayın
+## Birleştirme ve test durumu
+
+- [x] **Furkan** — [Tahta ve kamera taslağı](TahtaGorunumu.md) ortak rotadaki indekslerle uyumlu. Git LFS ve Windows rota kontrolleri [PR #1](https://github.com/CelilEnesAcun/City_games/pull/1) içinde kayıtlı.
+- [x] **Cüneyt** — Rota, kare verisi, zar, ekonomi, tur kaydı karşılaştırması, arayüz sonuçları ve oyun kuralları için yedi C++ test grubu Windows MSVC ve WSL Ubuntu GCC ile geçti.
+- [ ] **CE0 · Celil ve Furkan** — Her iki Windows bilgisayarında UE 5.6.1 ile `CityGamesEditor` hedefini derleyin. Editor'ün açıldığını ve ortak kuralların Editor testini geçtiğini ayrı ayrı kaydedin.
+- [ ] **CU1 ve CU6** — İlk tahta çıktısını referans koordinatlarıyla, arayüz eklendiğinde ekrandaki tutarları işlem sonuçlarıyla karşılaştırın.
+- [ ] **CU5 ve CU7** — İki Windows bilgisayarından gerçek LAN tur kayıtlarını karşılaştırın. 4–5 oyunculu bir oturumun sonuçlarını Ubuntu'da yeniden doğrulayın. Mevcut testler örnek veriler kullanıyor.
+
+Kişisel listelerde işaretlenmiş kod görevleri ile yukarıdaki ortak testleri ayrı takip ediyoruz. Fiyatlar, başlangıç bakiyesi, özel olaylar ve bitiş koşulları şimdilik test değerleridir.
+
+## İlk görevlerin dağılımı
 
 | Kişi | İlk görev | İlk dal | İnceleyen |
 | --- | --- | --- | --- |
@@ -12,7 +22,7 @@
 | [Cüneyt](Cuneyt.md) | CU0 · Ubuntu'da rota testlerini çalıştır ve altı köşe geçişi örneği ekle. | `test/ubuntu-route` | Furkan |
 | [Furkan](Furkan.md) | FU0 · Git LFS'yi doğrula, ilk tahta görünümünün taslağını ve görsel kontrol listesini hazırla. | `docs/board-view` | Celil |
 
-Üç görev de hemen başlayabilir. Ortak rota kodu `main` dalında. Unreal projesinin inceleme dalı `setup/ue-project`. Cüneyt [Ubuntu adımlarını](Cuneyt.md) izler. Celil ve Furkan Windows'ta derleme ve Editor testini yapar. Ortak Unreal projesini yalnızca Celil oluşturur. İlk rota testlerinin geçmesi CE0'ın tamamlandığı anlamına gelmez.
+Ortak C++ kuralları ve tahta taslağı `main` dalında. Unreal projesinin inceleme dalı `setup/ue-project`. Cüneyt [Ubuntu adımlarını](Cuneyt.md) izler. Celil ve Furkan Windows'ta derleme ve Editor testini yapar. Ortak Unreal projesini yalnızca Celil oluşturur. İlk rota testlerinin geçmesi CE0'ın tamamlandığı anlamına gelmez.
 
 ## Birleştirme sırası
 

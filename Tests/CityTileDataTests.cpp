@@ -87,8 +87,32 @@ namespace
         return true;
     }
 
+    bool CheckShuffledTiles()
+    {
+        auto Tiles = DefaultBoardTiles;
+        const auto First = Tiles[1];
+        Tiles[1] = Tiles[2];
+        Tiles[2] = First;
+        const auto Result = ValidateTileDefinitions(Tiles);
+        if (Result.bValid || Result.Error != ETileValidationError::MisplacedIndex || Result.ProblemIndex != 1)
+        {
+            std::cerr << "Swapped tile definitions were accepted\n";
+            return false;
+        }
+        return true;
+    }
+
     bool CheckMalformedFields()
     {
+        {
+            auto Tiles = DefaultBoardTiles;
+            Tiles[1].PurchasePrice = 0;
+            if (ValidateTileDefinitions(Tiles).Error != ETileValidationError::InvalidPrice)
+            {
+                std::cerr << "Zero purchase price was accepted\n";
+                return false;
+            }
+        }
         {
             auto Tiles = MakeDefaultVector();
             Tiles[1].Name = "";
@@ -136,6 +160,7 @@ int main()
         !CheckMissingIndex() ||
         !CheckOutOfRange() ||
         !CheckDuplicateIndex() ||
+        !CheckShuffledTiles() ||
         !CheckMalformedFields())
     {
         return EXIT_FAILURE;

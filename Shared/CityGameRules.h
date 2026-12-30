@@ -223,7 +223,8 @@ namespace CityGames
         const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles)
     {
         FTurnResult Result{};
-        if (State.bFinished || State.Players.empty())
+        if (State.bFinished || State.ActivePlayerSlot < 0 ||
+            static_cast<std::size_t>(State.ActivePlayerSlot) >= State.Players.size())
         {
             Result.bGameFinished = State.bFinished;
             Result.WinnerPlayerId = State.WinnerPlayerId;
@@ -284,6 +285,38 @@ namespace CityGames
             return Result;
         }
 
+        // Reject inconsistent board data before changing position, cash or turn count.
+        const auto TileSlot = static_cast<std::size_t>(Move->NewIndex);
+        const auto& Tile = Tiles[TileSlot];
+        if (Tile.Index != Move->NewIndex)
+        {
+            return Result;
+        }
+        FGamePlayer* RentRecipient = nullptr;
+        if (Tile.Kind == ETileKind::Property)
+        {
+            if (Tile.PurchasePrice <= 0 || Tile.BaseRent < 0)
+            {
+                return Result;
+            }
+            const int OwnerId = State.Owners[TileSlot];
+            if (OwnerId != UnownedTile && OwnerId != ActivePlayer.PlayerId)
+            {
+                for (auto& Player : State.Players)
+                {
+                    if (Player.PlayerId == OwnerId && !Player.bBankrupt && !Player.bDisconnected)
+                    {
+                        RentRecipient = &Player;
+                        break;
+                    }
+                }
+                if (!RentRecipient)
+                {
+                    return Result;
+                }
+            }
+        }
+
         Result.bAccepted = true;
         ActivePlayer.TileIndex = Move->NewIndex;
         if (Move->bPassedStart)
@@ -292,43 +325,20 @@ namespace CityGames
             Result.bPassedStart = true;
         }
 
-        const auto TileSlot = static_cast<std::size_t>(ActivePlayer.TileIndex);
-        const auto& Tile = Tiles[TileSlot];
-
-        auto ApplyCharge = [&](int Amount, int RecipientId)
+        auto ApplyCharge = [&](int Amount, FGamePlayer* Recipient)
         {
-            if (ActivePlayer.Balance < Amount)
+            const bool bCannotPay = ActivePlayer.Balance < Amount;
+            const int Paid = bCannotPay ? ActivePlayer.Balance : Amount;
+            ActivePlayer.Balance -= Paid;
+            if (Recipient)
             {
-                if (RecipientId != UnownedTile)
-                {
-                    for (auto& Other : State.Players)
-                    {
-                        if (Other.PlayerId == RecipientId && !Other.bBankrupt && !Other.bDisconnected)
-                        {
-                            Other.Balance += ActivePlayer.Balance;
-                            break;
-                        }
-                    }
-                }
-                ActivePlayer.Balance = 0;
+                Recipient->Balance += Paid;
+            }
+            if (bCannotPay)
+            {
                 ActivePlayer.bBankrupt = true;
                 ReleasePlayerProperties(State, ActivePlayer.PlayerId);
                 Result.bBankrupted = true;
-            }
-            else
-            {
-                ActivePlayer.Balance -= Amount;
-                if (RecipientId != UnownedTile)
-                {
-                    for (auto& Other : State.Players)
-                    {
-                        if (Other.PlayerId == RecipientId && !Other.bBankrupt && !Other.bDisconnected)
-                        {
-                            Other.Balance += Amount;
-                            break;
-                        }
-                    }
-                }
             }
         };
 
@@ -346,27 +356,27 @@ namespace CityGames
                     Result.bPurchased = true;
                 }
             }
-            else if (OwnerId != ActivePlayer.PlayerId)
+            else if (RentRecipient && Tile.BaseRent > 0)
             {
                 Result.bPaidRent = true;
-                ApplyCharge(Tile.BaseRent, OwnerId);
+                ApplyCharge(Tile.BaseRent, RentRecipient);
             }
             break;
         }
         case ETileKind::Tax:
-            ApplyCharge(TaxAmount, UnownedTile);
+            ApplyCharge(TaxAmount, nullptr);
             break;
         case ETileKind::Chance:
             ActivePlayer.Balance += ChanceReward;
             break;
         case ETileKind::Community:
-            ApplyCharge(CommunityCost, UnownedTile);
+            ApplyCharge(CommunityCost, nullptr);
             break;
         case ETileKind::GoToPenalty:
             ActivePlayer.TileIndex = PenaltyTileIndex;
             ActivePlayer.SkipTurns = 1;
             Result.bSentToPenalty = true;
-            ApplyCharge(PenaltyFine, UnownedTile);
+            ApplyCharge(PenaltyFine, nullptr);
             break;
         case ETileKind::Start:
         case ETileKind::FreeParking:

@@ -39,7 +39,9 @@ namespace CityGames
         DuplicateIndex,
         MissingIndex,
         EmptyName,
-        NegativeAmount
+        NegativeAmount,
+        MisplacedIndex,
+        InvalidPrice
     };
 
     struct FTileValidationResult
@@ -114,6 +116,10 @@ namespace CityGames
             {
                 return FTileValidationResult{false, ETileValidationError::NegativeAmount, Tile.Index};
             }
+            if (Tile.Kind == ETileKind::Property && Tile.PurchasePrice == 0)
+            {
+                return FTileValidationResult{false, ETileValidationError::InvalidPrice, Tile.Index};
+            }
             const auto Slot = static_cast<std::size_t>(Tile.Index);
             if (Seen[Slot])
             {
@@ -135,6 +141,14 @@ namespace CityGames
             return FTileValidationResult{false, ETileValidationError::WrongCount, static_cast<int>(Tiles.size())};
         }
 
+        // Purchases and movement address the array by slot, not by searching for Index.
+        for (int Index = 0; Index < TileCount; ++Index)
+        {
+            if (Tiles[static_cast<std::size_t>(Index)].Index != Index)
+            {
+                return FTileValidationResult{false, ETileValidationError::MisplacedIndex, Index};
+            }
+        }
         return FTileValidationResult{true, ETileValidationError::None, -1};
     }
 

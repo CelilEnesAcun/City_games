@@ -21,6 +21,40 @@ namespace
     using CityGames::TaxAmount;
     using CityGames::UnownedTile;
 
+    bool CheckRejectedState()
+    {
+        auto State = MakeInitialGameState(2, 500).value();
+        const FTurnInput Roll{0, {1, 2}, true, false};
+        State.Owners[3] = 99;
+        if (ProcessTurn(State, Roll).bAccepted || State.CompletedTurns != 0 ||
+            State.Players[0].Balance != 500 || State.Players[0].TileIndex != 0)
+        {
+            std::cerr << "Missing property owner consumed a turn or cash\n";
+            return false;
+        }
+
+        State.Owners[3] = UnownedTile;
+        auto Tiles = CityGames::DefaultBoardTiles;
+        Tiles[3].PurchasePrice = -10;
+        if (ProcessTurn(State, Roll, Tiles).bAccepted || State.Players[0].Balance != 500 ||
+            State.Owners[3] != UnownedTile || State.CompletedTurns != 0)
+        {
+            std::cerr << "Invalid property price changed the game state\n";
+            return false;
+        }
+
+        for (const int Slot : {-1, 2})
+        {
+            State.ActivePlayerSlot = Slot;
+            if (ProcessTurn(State, Roll).bAccepted || State.CompletedTurns != 0)
+            {
+                std::cerr << "Invalid active slot accepted\n";
+                return false;
+            }
+        }
+        return true;
+    }
+
     bool CheckSpecialEventsAndBoundaries()
     {
         if (MakeInitialGameState(1) || MakeInitialGameState(6))
@@ -223,7 +257,8 @@ namespace
 
 int main()
 {
-    if (!CheckSpecialEventsAndBoundaries() ||
+    if (!CheckRejectedState() ||
+        !CheckSpecialEventsAndBoundaries() ||
         !Check4PlayerLastStandingReplay() ||
         !Check5PlayerMaxRoundsReplay())
     {
