@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <limits>
 #include <optional>
 
 namespace CityGames
@@ -86,7 +87,7 @@ namespace CityGames
     // Returns centered 2D world coordinates for tile center, or std::nullopt if invalid.
     [[nodiscard]] constexpr std::optional<FWorldPoint> GetTileCenter(int TileIndex, double TileSpacing)
     {
-        if (TileSpacing <= 0.0)
+        if (!(TileSpacing > 0.0) || TileSpacing > std::numeric_limits<double>::max())
         {
             return std::nullopt;
         }

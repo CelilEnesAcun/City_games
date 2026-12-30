@@ -98,6 +98,19 @@ namespace CityGames
         {39, "Panorama Tepesi",     ETileKind::Property,    8, 400,  80}
     }};
 
+    [[nodiscard]] constexpr bool HasNonWhitespace(std::string_view Text)
+    {
+        for (char Ch : Text)
+        {
+            if (Ch != ' ' && Ch != '\t' && Ch != '\n' &&
+                Ch != '\r' && Ch != '\v' && Ch != '\f')
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     [[nodiscard]] inline FTileValidationResult ValidateTileDefinitions(
         const std::vector<FTileDefinition>& Tiles)
     {
@@ -108,15 +121,19 @@ namespace CityGames
             {
                 return FTileValidationResult{false, ETileValidationError::OutOfRangeIndex, Tile.Index};
             }
-            if (Tile.Name.empty())
+            if (!HasNonWhitespace(Tile.Name))
             {
                 return FTileValidationResult{false, ETileValidationError::EmptyName, Tile.Index};
             }
-            if (Tile.PurchasePrice < 0 || Tile.BaseRent < 0)
+            if (Tile.GroupId < 0 || Tile.PurchasePrice < 0 || Tile.BaseRent < 0)
             {
                 return FTileValidationResult{false, ETileValidationError::NegativeAmount, Tile.Index};
             }
             if (Tile.Kind == ETileKind::Property && Tile.PurchasePrice == 0)
+            {
+                return FTileValidationResult{false, ETileValidationError::InvalidPrice, Tile.Index};
+            }
+            if (Tile.Kind != ETileKind::Property && (Tile.PurchasePrice > 0 || Tile.BaseRent > 0))
             {
                 return FTileValidationResult{false, ETileValidationError::InvalidPrice, Tile.Index};
             }

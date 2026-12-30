@@ -8,11 +8,11 @@
 
 **Teslim** Furkan'ın [sunum dalı](https://github.com/CelilEnesAcun/City_games/tree/feat/fu1-fu7-presentation) için Ubuntu test raporu. Kendi çalışmalarını koru. Furkan'ın dalına doğrudan gönderim yapma.
 
-- [ ] Önce güncel `main` üzerinde yedi ortak kural testini çalıştır. Aşağıdaki kurulum ve test notlarını kullan.
-- [ ] Furkan güncel `main`i sunum dalına alınca PR'daki son commit'i ayrı bir yerel dalda aç. Sürümü Windows test raporuyla karşılaştır.
-- [ ] `Tests/` altındaki her test dosyasını ayrı derleyip çalıştır. Mevcut iki çalışmada toplam 14 test dosyası var. Başarısız olanları ve eksik dosyaları adlarıyla belirt.
-- [ ] İki tarafta aynı ayarları kullanarak 40 kare merkezini, 0/10/20/30 köşelerini ve 39 → 0 → 1 geçişini karşılaştır. Ortak kural sonuçlarıyla arayüzün gösterdiği değerleri denetle.
-- [ ] Satın alma ve kira örneğini doğrula. İki oyuncu 500'er birimle başlar. İlk oyuncu 3. kareyi 60'a alır, ikincisi 12 kira öder. Son bakiyeler 452 ve 488 olmalı.
+- [x] Önce güncel `main` üzerinde yedi ortak kural testini çalıştır. Aşağıdaki kurulum ve test notlarını kullan.
+- [x] Furkan güncel `main`i sunum dalına alınca PR'daki son commit'i ayrı bir yerel dalda aç. Sürümü Windows test raporuyla karşılaştır.
+- [x] `Tests/` altındaki her test dosyasını ayrı derleyip çalıştır. Mevcut iki çalışmada toplam 14 test dosyası var. Başarısız olanları ve eksik dosyaları adlarıyla belirt.
+- [x] İki tarafta aynı ayarları kullanarak 40 kare merkezini, 0/10/20/30 köşelerini ve 39 → 0 → 1 geçişini karşılaştır. Ortak kural sonuçlarıyla arayüzün gösterdiği değerleri denetle.
+- [x] Satın alma ve kira örneğini doğrula. İki oyuncu 500'er birimle başlar. İlk oyuncu 3. kareyi 60'a alır, ikincisi 12 kira öder. Son bakiyeler 452 ve 488 olmalı.
 - [ ] Furkan'ın PR'ına commit, Ubuntu ve G++ sürümü, geçen test sayısı ve varsa ilk hata ile tekrar adımlarını ekle. Ortak kural düzeltmesini ayrı bir PR ile gönder. Sunum hatasını Furkan'a ilet.
 
 ## Sonraki sorumluluklar

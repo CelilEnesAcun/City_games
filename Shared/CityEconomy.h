@@ -3,12 +3,28 @@
 #include "CityTileData.h"
 
 #include <array>
+#include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace CityGames
 {
     inline constexpr int StartingBalance = 1500;
     inline constexpr int UnownedTile = -1;
+
+    [[nodiscard]] constexpr int SafeAddInt(int Lhs, int Rhs)
+    {
+        const std::int64_t Sum = static_cast<std::int64_t>(Lhs) + static_cast<std::int64_t>(Rhs);
+        if (Sum > std::numeric_limits<int>::max())
+        {
+            return std::numeric_limits<int>::max();
+        }
+        if (Sum < std::numeric_limits<int>::min())
+        {
+            return std::numeric_limits<int>::min();
+        }
+        return static_cast<int>(Sum);
+    }
 
     enum class EEconomyStatus
     {
@@ -70,12 +86,20 @@ namespace CityGames
 
         [[nodiscard]] int TotalMoney() const
         {
-            int Total = 0;
+            std::int64_t Total = 0;
             for (const auto& Player : Players)
             {
-                Total += Player.Balance;
+                Total += static_cast<std::int64_t>(Player.Balance);
             }
-            return Total;
+            if (Total > std::numeric_limits<int>::max())
+            {
+                return std::numeric_limits<int>::max();
+            }
+            if (Total < std::numeric_limits<int>::min())
+            {
+                return std::numeric_limits<int>::min();
+            }
+            return static_cast<int>(Total);
         }
     };
 
@@ -202,7 +226,7 @@ namespace CityGames
         }
 
         Visitor->Balance -= Tile.BaseRent;
-        Owner->Balance += Tile.BaseRent;
+        Owner->Balance = SafeAddInt(Owner->Balance, Tile.BaseRent);
         return FEconomyTransaction{
             EEconomyStatus::Success,
             VisitorPlayerId,

@@ -5,6 +5,8 @@
 #include "CityTileData.h"
 
 #include <array>
+#include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace CityGames
@@ -135,16 +137,25 @@ namespace CityGames
         {
             return 0;
         }
-        int AssetValue = 0;
+        std::int64_t AssetValue = 0;
         for (int Tile = 0; Tile < TileCount; ++Tile)
         {
             const auto Slot = static_cast<std::size_t>(Tile);
             if (State.Owners[Slot] == PlayerId)
             {
-                AssetValue += Tiles[Slot].PurchasePrice;
+                AssetValue += static_cast<std::int64_t>(Tiles[Slot].PurchasePrice);
             }
         }
-        return Cash + AssetValue;
+        const std::int64_t Total = static_cast<std::int64_t>(Cash) + AssetValue;
+        if (Total > std::numeric_limits<int>::max())
+        {
+            return std::numeric_limits<int>::max();
+        }
+        if (Total < std::numeric_limits<int>::min())
+        {
+            return std::numeric_limits<int>::min();
+        }
+        return static_cast<int>(Total);
     }
 
     inline void EvaluateGameEnd(
@@ -321,18 +332,18 @@ namespace CityGames
         ActivePlayer.TileIndex = Move->NewIndex;
         if (Move->bPassedStart)
         {
-            ActivePlayer.Balance += PassStartBonus;
+            ActivePlayer.Balance = SafeAddInt(ActivePlayer.Balance, PassStartBonus);
             Result.bPassedStart = true;
         }
 
-        auto ApplyCharge = [&](int Amount, FGamePlayer* Recipient)
+        auto ApplyCharge = [&](int Amount, FGamePlayer* Recipient) -> int
         {
             const bool bCannotPay = ActivePlayer.Balance < Amount;
             const int Paid = bCannotPay ? ActivePlayer.Balance : Amount;
             ActivePlayer.Balance -= Paid;
             if (Recipient)
             {
-                Recipient->Balance += Paid;
+                Recipient->Balance = SafeAddInt(Recipient->Balance, Paid);
             }
             if (bCannotPay)
             {
@@ -340,6 +351,7 @@ namespace CityGames
                 ReleasePlayerProperties(State, ActivePlayer.PlayerId);
                 Result.bBankrupted = true;
             }
+            return Paid;
         };
 
         switch (Tile.Kind)
@@ -358,25 +370,25 @@ namespace CityGames
             }
             else if (RentRecipient && Tile.BaseRent > 0)
             {
-                Result.bPaidRent = true;
-                ApplyCharge(Tile.BaseRent, RentRecipient);
+                const int Paid = ApplyCharge(Tile.BaseRent, RentRecipient);
+                Result.bPaidRent = (Paid > 0);
             }
             break;
         }
         case ETileKind::Tax:
-            ApplyCharge(TaxAmount, nullptr);
+            (void)ApplyCharge(TaxAmount, nullptr);
             break;
         case ETileKind::Chance:
-            ActivePlayer.Balance += ChanceReward;
+            ActivePlayer.Balance = SafeAddInt(ActivePlayer.Balance, ChanceReward);
             break;
         case ETileKind::Community:
-            ApplyCharge(CommunityCost, nullptr);
+            (void)ApplyCharge(CommunityCost, nullptr);
             break;
         case ETileKind::GoToPenalty:
             ActivePlayer.TileIndex = PenaltyTileIndex;
             ActivePlayer.SkipTurns = 1;
             Result.bSentToPenalty = true;
-            ApplyCharge(PenaltyFine, nullptr);
+            (void)ApplyCharge(PenaltyFine, nullptr);
             break;
         case ETileKind::Start:
         case ETileKind::FreeParking:
