@@ -43,6 +43,7 @@ $project = (Resolve-Path .\CityGames.uproject).Path
 
 - `CityGamesEditor` derlemesi hatasız bitmeli. [Oyun hedefi](Source/CityGames.Target.cs) ve [Editor hedefi](Source/CityGamesEditor.Target.cs) aynı [CityGames modülünü](Source/CityGames/CityGames.Build.cs) kullanır.
 - Editor açıldığında motorun boş `Entry` haritasını görmelisin. Tahta ve ortak oyun haritası sonraki aşamada eklenecek. Bu aşamada motor haritasını değiştirme.
+- Editor'de **Output Log** komut alanına `Automation RunTests CityGames.Shared.PurchaseAndRent` yaz. [Ortak kural testi](Source/CityGames/Private/Tests/CityGamesSharedTurnTest.cpp) iki oyuncunun aynı kareye gelmesini, satın alma bedelini, kirayı ve tur sayısını doğrular. Test sonucunu derleme sonucundan ayrı kaydet. Bu kontrol tek Editor sürecinde çalışır. LAN testi ayrıca yapılacak.
 - Editor'ü kapatıp `git status -sb` çalıştır. `Binaries/`, `Intermediate/`, `Saved/` ve `DerivedDataCache/` değişiklik listesinde görünmemeli.
 - Furkan, CE0 incelemesine motor sürümünü, derleme sonucunu ve Editor'ün açılıp açılmadığını yaz. Hata aldıysan ilk hata satırını da ekle. Rota testleri ve Unreal derlemesi ayrı ayrı doğrulanır.
 

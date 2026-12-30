@@ -1,3 +1,4 @@
+using System.IO;
 using UnrealBuildTool;
 
 public class CityGames : ModuleRules
@@ -5,6 +6,7 @@ public class CityGames : ModuleRules
     public CityGames(ReadOnlyTargetRules target) : base(target)
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+        PrivateIncludePaths.Add(Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "..", "Shared")));
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine" });
     }
 }
