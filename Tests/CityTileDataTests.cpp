@@ -1,0 +1,145 @@
+#include "../Shared/CityTileData.h"
+
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+namespace
+{
+    using CityGames::DefaultBoardTiles;
+    using CityGames::ETileValidationError;
+    using CityGames::FindDefaultTile;
+    using CityGames::FTileDefinition;
+    using CityGames::TileCount;
+    using CityGames::ValidateTileDefinitions;
+
+    std::vector<FTileDefinition> MakeDefaultVector()
+    {
+        return std::vector<FTileDefinition>(DefaultBoardTiles.begin(), DefaultBoardTiles.end());
+    }
+
+    bool CheckValidDefaults()
+    {
+        const auto Result = ValidateTileDefinitions(DefaultBoardTiles);
+        if (!Result.bValid || Result.Error != ETileValidationError::None || Result.ProblemIndex != -1)
+        {
+            std::cerr << "Default board tiles failed validation\n";
+            return false;
+        }
+        if (FindDefaultTile(-1) != nullptr || FindDefaultTile(TileCount) != nullptr)
+        {
+            std::cerr << "FindDefaultTile accepted out-of-range index\n";
+            return false;
+        }
+        const auto* Tile0 = FindDefaultTile(0);
+        const auto* Tile39 = FindDefaultTile(39);
+        if (Tile0 == nullptr || Tile0->Index != 0 || Tile39 == nullptr || Tile39->Index != 39)
+        {
+            std::cerr << "FindDefaultTile failed for boundary indices\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool CheckMissingIndex()
+    {
+        auto Tiles = MakeDefaultVector();
+        Tiles.erase(Tiles.begin() + 15);
+        const auto Result = ValidateTileDefinitions(Tiles);
+        if (Result.bValid || Result.Error != ETileValidationError::MissingIndex || Result.ProblemIndex != 15)
+        {
+            std::cerr << "Missing index 15 was not rejected properly\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool CheckOutOfRange()
+    {
+        for (int BadIndex : {-1, 40})
+        {
+            auto Tiles = MakeDefaultVector();
+            Tiles[0].Index = BadIndex;
+            const auto Result = ValidateTileDefinitions(Tiles);
+            if (Result.bValid ||
+                Result.Error != ETileValidationError::OutOfRangeIndex ||
+                Result.ProblemIndex != BadIndex)
+            {
+                std::cerr << "Out-of-range index " << BadIndex << " was not rejected\n";
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool CheckDuplicateIndex()
+    {
+        auto Tiles = MakeDefaultVector();
+        Tiles[7].Index = 6;
+        const auto Result = ValidateTileDefinitions(Tiles);
+        if (Result.bValid ||
+            Result.Error != ETileValidationError::DuplicateIndex ||
+            Result.ProblemIndex != 6)
+        {
+            std::cerr << "Duplicate index 6 was not rejected\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool CheckMalformedFields()
+    {
+        {
+            auto Tiles = MakeDefaultVector();
+            Tiles[1].Name = "";
+            const auto Result = ValidateTileDefinitions(Tiles);
+            if (Result.bValid ||
+                Result.Error != ETileValidationError::EmptyName ||
+                Result.ProblemIndex != 1)
+            {
+                std::cerr << "Empty tile name was not rejected\n";
+                return false;
+            }
+        }
+        {
+            auto Tiles = MakeDefaultVector();
+            Tiles[3].PurchasePrice = -50;
+            const auto Result = ValidateTileDefinitions(Tiles);
+            if (Result.bValid ||
+                Result.Error != ETileValidationError::NegativeAmount ||
+                Result.ProblemIndex != 3)
+            {
+                std::cerr << "Negative purchase price was not rejected\n";
+                return false;
+            }
+        }
+        {
+            auto Tiles = MakeDefaultVector();
+            Tiles[6].BaseRent = -5;
+            const auto Result = ValidateTileDefinitions(Tiles);
+            if (Result.bValid ||
+                Result.Error != ETileValidationError::NegativeAmount ||
+                Result.ProblemIndex != 6)
+            {
+                std::cerr << "Negative base rent was not rejected\n";
+                return false;
+            }
+        }
+        return true;
+    }
+}
+
+int main()
+{
+    static_assert(DefaultBoardTiles.size() == static_cast<std::size_t>(TileCount));
+    if (!CheckValidDefaults() ||
+        !CheckMissingIndex() ||
+        !CheckOutOfRange() ||
+        !CheckDuplicateIndex() ||
+        !CheckMalformedFields())
+    {
+        return EXIT_FAILURE;
+    }
+    std::cout << "PASS: 40 valid tiles accepted; missing, out-of-range, duplicate, and malformed records rejected.\n";
+    return EXIT_SUCCESS;
+}
