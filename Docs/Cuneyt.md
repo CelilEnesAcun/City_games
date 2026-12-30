@@ -9,7 +9,7 @@
 [cuneyt-g13](https://github.com/cuneyt-g13) · [Issue #3](https://github.com/CelilEnesAcun/City_games/issues/3) kapsamında kurulum tamamlandı. Ubuntu 26.04.1 LTS ve G++ 15.2.0 ile `main` üzerindeki `3919082` sürümünde 7/7 testin uyarısız geçtiğini bildirdin. Kurulumu tekrarlamana gerek yok.
 
 <details>
-<summary>CU8 · İlk kontrol listesi · 5/6 tamamlandı</summary>
+<summary>CU8 · İlk kontrol listesi · 6/6 tamamlandı</summary>
 
 **Teslim** Furkan'ın [sunum dalı](https://github.com/CelilEnesAcun/City_games/tree/feat/fu1-fu7-presentation) için Ubuntu test raporu. Kendi çalışmalarını koru. Furkan'ın dalına doğrudan gönderim yapma.
 
@@ -18,12 +18,12 @@
 - [x] `Tests/` altındaki her test dosyasını ayrı derleyip çalıştır. Mevcut iki çalışmada toplam 14 test dosyası var. Başarısız olanları ve eksik dosyaları adlarıyla belirt.
 - [x] İki tarafta aynı ayarları kullanarak 40 kare merkezini, 0/10/20/30 köşelerini ve 39 → 0 → 1 geçişini karşılaştır. Ortak kural sonuçlarıyla arayüzün gösterdiği değerleri denetle.
 - [x] Satın alma ve kira örneğini doğrula. İki oyuncu 500'er birimle başlar. İlk oyuncu 3. kareyi 60'a alır, ikincisi 12 kira öder. Son bakiyeler 452 ve 488 olmalı.
-- [ ] Furkan'ın PR'ına commit, Ubuntu ve G++ sürümü, geçen test sayısı ve varsa ilk hata ile tekrar adımlarını ekle. Ortak kural düzeltmesini ayrı bir PR ile gönder. Sunum hatasını Furkan'a ilet.
+- [x] Furkan'ın PR'ına commit, Ubuntu ve G++ sürümü, geçen test sayısı ve varsa ilk hata ile tekrar adımlarını ekle. Ortak kural düzeltmesini ayrı bir PR ile gönder. Sunum hatasını Furkan'a ilet.
 
 </details>
 
-- [ ] **Ubuntu raporunu [PR #2'ye](https://github.com/CelilEnesAcun/City_games/pull/2) yaz.** [Kendi dalında](https://github.com/CelilEnesAcun/City_games/commit/c1fe61d) işaretlediğin 14 test, 40 kare, köşeler, 39 → 0 → 1 geçişi ve 452/488 bakiyeleri için test ettiğin commit'i belirt. Windows raporu `6da1f43` için. Ubuntu ve G++ sürümünü, geçen/toplam dosya sayısını, uyarıları ve varsa ilk hatanın tekrar adımlarını ekle. Aynı sürümü test ettiysen mevcut çıktıyı kullan.
-- [ ] **[CU8 düzeltme PR'ını aç](https://github.com/CelilEnesAcun/City_games/compare/main...fix/cu8-shared-rule-fixes).** Hedef `main`, kaynak `fix/cu8-shared-rule-fixes`. Güncel görev planını koru. [İkinci düzeltme turu](https://github.com/CelilEnesAcun/City_games/commit/81e6b16) dahil kira, taşma, rota ve kare verisi değişikliklerini test sonuçlarıyla açıkla. Bu dalın sonuçlarını PR #2 raporundan ayrı tut.
+- [x] **Ubuntu raporunu [PR #2'ye](https://github.com/CelilEnesAcun/City_games/pull/2) yaz.** [Kendi dalında](https://github.com/CelilEnesAcun/City_games/commit/c1fe61d) işaretlediğin 14 test, 40 kare, köşeler, 39 → 0 → 1 geçişi ve 452/488 bakiyeleri için test ettiğin commit'i belirt. Windows raporu `6da1f43` için. Ubuntu ve G++ sürümünü, geçen/toplam dosya sayısını, uyarıları ve varsa ilk hatanın tekrar adımlarını ekle. Aynı sürümü test ettiysen mevcut çıktıyı kullan.
+- [x] **[CU8 düzeltme PR'ını aç](https://github.com/CelilEnesAcun/City_games/compare/main...fix/cu8-shared-rule-fixes).** Hedef `main`, kaynak `fix/cu8-shared-rule-fixes`. Güncel görev planını koru. [İkinci düzeltme turu](https://github.com/CelilEnesAcun/City_games/commit/81e6b16) dahil kira, taşma, rota ve kare verisi değişikliklerini test sonuçlarıyla açıkla. Bu dalın sonuçlarını PR #2 raporundan ayrı tut.
 - [ ] **Yeni sürümü doğrula.** Furkan PR #2'yi güncellediğinde son commit'i ayrı bir yerel dalda test et. Windows ile aynı SHA ve aynı test listesini karşılaştır. Furkan'ın dalına gönderim yapma.
 
 ### Tüm testleri tek komutla çalıştır

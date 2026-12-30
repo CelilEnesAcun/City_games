@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <vector>
 
 namespace
@@ -253,6 +254,110 @@ namespace
         }
         return true;
     }
+
+    bool CheckCu8PurchaseAndRentScenario()
+    {
+        auto State = *MakeInitialGameState(2, 500, 10);
+        const auto Turn0 = ProcessTurn(State, FTurnInput{0, FDiceRoll{1, 2}, true, false});
+        if (!Turn0.bAccepted || !Turn0.bPurchased || Turn0.NewTileIndex != 3 ||
+            Turn0.BalanceAfter != 440 || State.Owners[3] != 0)
+        {
+            std::cerr << "CU8 GameRules buy turn failed\n";
+            return false;
+        }
+        const auto Turn1 = ProcessTurn(State, FTurnInput{1, FDiceRoll{1, 2}, false, false});
+        if (!Turn1.bAccepted || !Turn1.bPaidRent || Turn1.NewTileIndex != 3 ||
+            State.Players[0].Balance != 452 || State.Players[1].Balance != 488)
+        {
+            std::cerr << "CU8 GameRules rent turn failed\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool CheckZeroBalanceRentBankruptcy()
+    {
+        auto State = *MakeInitialGameState(2, 500, 10);
+        State.Owners[3] = 0;
+        State.Players[1].Balance = 0;
+        // Skip P0 turn cleanly.
+        (void)ProcessTurn(State, FTurnInput{0, FDiceRoll{1, 1}, false, false});
+        const int OwnerBefore = State.Players[0].Balance;
+        const auto RentTurn = ProcessTurn(State, FTurnInput{1, FDiceRoll{1, 2}, false, false});
+        if (!RentTurn.bAccepted || !RentTurn.bBankrupted || RentTurn.bPaidRent ||
+            State.Players[0].Balance != OwnerBefore)
+        {
+            std::cerr << "Zero-balance rent bankruptcy reported bPaidRent incorrectly\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool CheckOverflowSafety()
+    {
+        constexpr int IntMax = std::numeric_limits<int>::max();
+        auto State = *MakeInitialGameState(2, IntMax, 10);
+        State.Players[0].TileIndex = 39;
+        // Cross start (+PassStartBonus).
+        const auto StartTurn = ProcessTurn(State, FTurnInput{0, FDiceRoll{1, 1}, false, false});
+        if (!StartTurn.bAccepted || !StartTurn.bPassedStart || StartTurn.BalanceAfter != IntMax)
+        {
+            std::cerr << "PassStartBonus overflow guard failed\n";
+            return false;
+        }
+        // Chance (+ChanceReward).
+        State.Players[1].TileIndex = 5;
+        const auto ChanceTurn = ProcessTurn(State, FTurnInput{1, FDiceRoll{1, 1}, false, false});
+        if (!ChanceTurn.bAccepted || ChanceTurn.BalanceAfter != IntMax)
+        {
+            std::cerr << "ChanceReward overflow guard failed\n";
+            return false;
+        }
+        State.Owners[3] = 0;
+        if (ComputeNetWorth(State, 0) != IntMax)
+        {
+            std::cerr << "ComputeNetWorth overflow guard failed\n";
+            return false;
+        }
+        // Tie-break at INT_MAX must compare true 64-bit net worth (P1 owns +400 > P0 +60).
+        auto TieState = *MakeInitialGameState(2, IntMax, 1);
+        TieState.Owners[1] = 0;  // +60
+        TieState.Owners[39] = 1; // +400
+        TieState.CompletedTurns = 1;
+        CityGames::EvaluateGameEnd(TieState);
+        if (!TieState.bFinished || TieState.WinnerPlayerId != 1)
+        {
+            std::cerr << "64-bit net worth tie-break at INT_MAX failed\n";
+            return false;
+        }
+        // Rent saturation must conserve money (owner gains headroom 5, visitor loses 5).
+        auto CapState = *MakeInitialGameState(2, 100, 10);
+        CapState.Owners[3] = 0; // rent 12
+        CapState.Players[0].TileIndex = 18;
+        CapState.Players[0].Balance = IntMax - 5;
+        (void)ProcessTurn(CapState, FTurnInput{0, FDiceRoll{1, 1}, false, false}); // lands on 20 (FreeParking)
+        const auto CapRent = ProcessTurn(CapState, FTurnInput{1, FDiceRoll{1, 2}, false, false});
+        if (!CapRent.bAccepted || !CapRent.bPaidRent ||
+            CapState.Players[0].Balance != IntMax || CapState.Players[1].Balance != 95)
+        {
+            std::cerr << "Rent headroom conservation failed\n";
+            return false;
+        }
+        // Corrupted negative balance must never subtract money from rent recipient.
+        auto NegState = *MakeInitialGameState(2, 100, 10);
+        NegState.Owners[3] = 0;
+        NegState.Players[0].TileIndex = 18;
+        NegState.Players[1].Balance = -50;
+        (void)ProcessTurn(NegState, FTurnInput{0, FDiceRoll{1, 1}, false, false}); // lands on 20 (FreeParking)
+        const auto NegRent = ProcessTurn(NegState, FTurnInput{1, FDiceRoll{1, 2}, false, false});
+        if (!NegRent.bAccepted || !NegRent.bBankrupted || NegRent.bPaidRent ||
+            NegState.Players[0].Balance != 100 || NegState.Players[1].Balance != 0)
+        {
+            std::cerr << "Negative balance rent corrupted owner balance\n";
+            return false;
+        }
+        return true;
+    }
 }
 
 int main()
@@ -260,7 +365,10 @@ int main()
     if (!CheckRejectedState() ||
         !CheckSpecialEventsAndBoundaries() ||
         !Check4PlayerLastStandingReplay() ||
-        !Check5PlayerMaxRoundsReplay())
+        !Check5PlayerMaxRoundsReplay() ||
+        !CheckCu8PurchaseAndRentScenario() ||
+        !CheckZeroBalanceRentBankruptcy() ||
+        !CheckOverflowSafety())
     {
         return EXIT_FAILURE;
     }

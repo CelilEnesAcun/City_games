@@ -53,7 +53,7 @@ namespace CityGames
         const std::vector<FTurnSnapshot>& ClientA,
         const std::vector<FTurnSnapshot>& ClientB)
     {
-        const std::size_t CommonCount = std::min(ClientA.size(), ClientB.size());
+        const std::size_t CommonCount = (std::min)(ClientA.size(), ClientB.size());
         for (std::size_t i = 0; i < CommonCount; ++i)
         {
             const auto& A = ClientA[i];
