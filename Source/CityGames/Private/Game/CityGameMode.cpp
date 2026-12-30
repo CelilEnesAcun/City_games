@@ -251,6 +251,10 @@ bool ACityGameMode::RegisterLanPlayer(const FString& PlayerName, bool bAsHost, i
 
 bool ACityGameMode::StartMatchWithPlayers(const TArray<FString>& PlayerNames, int32 InitialBalance, int32 MaxTurns)
 {
+    if (!AuthState)
+    {
+        return false;
+    }
     if (PlayerNames.Num() < CityGames::MinPlayers || PlayerNames.Num() > CityGames::MaxPlayers)
     {
         return false;
@@ -282,6 +286,10 @@ bool ACityGameMode::StartMatchWithPlayers(const TArray<FString>& PlayerNames, in
 
 bool ACityGameMode::StartRegisteredLanMatch(int32 InitialBalance, int32 MaxTurns)
 {
+    if (!AuthState)
+    {
+        return false;
+    }
     const int32 PlayerCount = AuthState->RegisteredPlayers.Num();
     auto InitialState = CityGames::MakeInitialGameState(PlayerCount, InitialBalance, MaxTurns);
     if (!InitialState.has_value())
@@ -318,7 +326,8 @@ bool ACityGameMode::StartRegisteredLanMatch(int32 InitialBalance, int32 MaxTurns
 
 bool ACityGameMode::HandleRollDiceRequest(int32 RequestingPlayerId, int32 DeterministicDie1, int32 DeterministicDie2)
 {
-    if (AuthState->MatchPhase != ECityMatchPhase::InGame ||
+    if (!AuthState ||
+        AuthState->MatchPhase != ECityMatchPhase::InGame ||
         AuthState->CoreState.bFinished ||
         AuthState->bAwaitingPurchaseDecision)
     {
@@ -533,7 +542,8 @@ bool ACityGameMode::HandleRollDiceRequest(int32 RequestingPlayerId, int32 Determ
 
 bool ACityGameMode::HandlePurchaseDecision(int32 RequestingPlayerId, bool bWantsToBuy)
 {
-    if (AuthState->MatchPhase != ECityMatchPhase::InGame ||
+    if (!AuthState ||
+        AuthState->MatchPhase != ECityMatchPhase::InGame ||
         AuthState->CoreState.bFinished ||
         !AuthState->bAwaitingPurchaseDecision)
     {
@@ -732,7 +742,7 @@ void ACityGameMode::SetOverrideGameState(ACityGameState* InGameState)
 #if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
 bool ACityGameMode::SetPlayerTileIndexForTest(int32 PlayerId, int32 TileIndex)
 {
-    if (AuthState->MatchPhase != ECityMatchPhase::InGame || AuthState->CoreState.bFinished)
+    if (!AuthState || AuthState->MatchPhase != ECityMatchPhase::InGame || AuthState->CoreState.bFinished)
     {
         return false;
     }
@@ -755,6 +765,10 @@ bool ACityGameMode::SetPlayerTileIndexForTest(int32 PlayerId, int32 TileIndex)
 
 void ACityGameMode::FinalizeMatchStateFromCore()
 {
+    if (!AuthState)
+    {
+        return;
+    }
     if (AuthState->CoreState.bFinished)
     {
         AuthState->MatchPhase = ECityMatchPhase::Finished;
@@ -773,6 +787,10 @@ void ACityGameMode::AppendTurnLog(
     int32 NewTileIndex,
     const FString& Summary)
 {
+    if (!AuthState)
+    {
+        return;
+    }
     FCityTurnLogEntry Entry;
     Entry.TurnNumber = AuthState->CoreState.CompletedTurns;
     Entry.ActivePlayerId = ActivePlayerId;
@@ -803,7 +821,7 @@ void ACityGameMode::AppendTurnLog(
 void ACityGameMode::SyncToGameState()
 {
     ACityGameState* GS = GetCityGameState();
-    if (GS == nullptr)
+    if (!AuthState || GS == nullptr)
     {
         return;
     }

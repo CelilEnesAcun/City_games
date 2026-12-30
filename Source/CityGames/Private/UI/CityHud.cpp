@@ -503,12 +503,18 @@ bool ACityHud::EvaluateRollButtonEnabled(int32 InLocalPlayerId, int32 InActivePl
 
 void ACityHud::OpenPurchaseModal(const FCityPendingOffer& Offer)
 {
+    if (Offer.bVisible)
+    {
+        bRentModalOpen = false;
+    }
     bPurchaseModalOpen = Offer.bVisible;
     ActiveOffer = Offer.bVisible ? Offer : FCityPendingOffer();
 }
 
 void ACityHud::OpenRentModal(const FString& Banner)
 {
+    bPurchaseModalOpen = false;
+    ActiveOffer = FCityPendingOffer();
     bRentModalOpen = true;
     BannerMessage = Banner;
 }
@@ -539,7 +545,10 @@ void ACityHud::ApplyDisconnectCleanup(int32 DisconnectedPlayerId, bool /*bWasHos
         }
     }
 
-    if (MatchedPlayer == nullptr || bShowEndScreen || EndReason != ECityEndReason::Ongoing)
+    if (MatchedPlayer == nullptr ||
+        MatchedPlayer->bDisconnected ||
+        bShowEndScreen ||
+        EndReason != ECityEndReason::Ongoing)
     {
         return;
     }

@@ -146,16 +146,23 @@ bool FCityGamesEndGameAndDisconnectTest::RunTest(const FString&)
     Offer.TileName = TEXT("Sample Street");
     Offer.PurchasePrice = 100;
     Offer.RentAmount = 20;
+    // Mutual exclusion between purchase and rent modals (Issue #16)
     CleanupHud->OpenPurchaseModal(Offer);
-    CleanupHud->OpenRentModal(TEXT("Kira odemesi"));
     TestTrue(TEXT("Purchase modal opened"), CleanupHud->IsPurchaseModalOpen());
+    TestFalse(TEXT("Rent modal remains closed when purchase opens"), CleanupHud->IsRentModalOpen());
+
+    CleanupHud->OpenRentModal(TEXT("Kira odemesi"));
+    TestFalse(TEXT("Purchase modal closed when rent modal opens"), CleanupHud->IsPurchaseModalOpen());
     TestTrue(TEXT("Rent modal opened"), CleanupHud->IsRentModalOpen());
 
-    // Unknown player disconnect must not close open modals
+    CleanupHud->OpenPurchaseModal(Offer);
+    TestTrue(TEXT("Purchase modal reopened"), CleanupHud->IsPurchaseModalOpen());
+    TestFalse(TEXT("Rent modal closed when purchase modal opens"), CleanupHud->IsRentModalOpen());
+
+    // Unknown player disconnect must not close open modal
     TArray<FCityPlayerSummary> DisconnectPlayers = Players;
     CleanupHud->ApplyDisconnectCleanup(999, true, DisconnectPlayers);
     TestTrue(TEXT("Unknown player disconnect keeps purchase modal open"), CleanupHud->IsPurchaseModalOpen());
-    TestTrue(TEXT("Unknown player disconnect keeps rent modal open"), CleanupHud->IsRentModalOpen());
 
     CleanupHud->ApplyDisconnectCleanup(1, true, DisconnectPlayers);
     TestFalse(TEXT("Purchase modal closed on disconnect"), CleanupHud->IsPurchaseModalOpen());
@@ -163,6 +170,12 @@ bool FCityGamesEndGameAndDisconnectTest::RunTest(const FString&)
     TestFalse(TEXT("Roll button disabled on disconnect"), CleanupHud->IsRollButtonEnabled());
     TestFalse(TEXT("Non-host disconnect keeps game ongoing"), CleanupHud->IsEndScreenVisible());
     TestTrue(TEXT("Banner updated on non-host disconnect"), CleanupHud->GetBannerMessage().Contains(TEXT("koptu")));
+
+    // Duplicate disconnect on already-disconnected player 1 must not clobber subsequent modal or banner (Issue #16)
+    CleanupHud->OpenRentModal(TEXT("Yeni kira bildirimi"));
+    CleanupHud->ApplyDisconnectCleanup(1, false, DisconnectPlayers);
+    TestTrue(TEXT("Duplicate disconnect preserves open rent modal"), CleanupHud->IsRentModalOpen());
+    TestEqual(TEXT("Duplicate disconnect preserves banner"), CleanupHud->GetBannerMessage(), FString(TEXT("Yeni kira bildirimi")));
 
     bool bFoundDisconnected = false;
     for (const FCityPlayerSummary& Player : DisconnectPlayers)
