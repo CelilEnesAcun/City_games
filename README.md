@@ -213,3 +213,4 @@ Bu işlem `main` dalında birleştirilen değişiklikleri indirir. Yeni bir gör
 
 
 ben cuneyt tamam 
+ben furkan
