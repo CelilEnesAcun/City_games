@@ -1,10 +1,32 @@
-# Cüneyt · Ubuntu'da C++ ve oyun kuralları
+# Cüneyt · Ubuntu, ortak C++ ve doğrulama
 
 [Ortak plan](Plan.md) · [Celil](Celil.md) · [Furkan](Furkan.md)
 
-İlk dalın `test/ubuntu-route`. Furkan değişikliğini Windows'ta da çalıştırarak inceleyecek. Buradaki görevler için Ubuntu, Git ve C++17 destekli G++ yeterli. Unreal Editor, MSVC ve Windows SDK kurman gerekmiyor.
+**Sorumluluk** oyun kuralları, ortak veri yapıları, sunucu kararlarının doğrulanması ve otomatik testler. İncelemeyi Celil yapar. Unreal bağlantılarını Furkan üstlenir.
 
-## İlk görev · CU0
+## CU8 · Şimdi başla
+
+**Teslim** Furkan'ın [sunum dalı](https://github.com/CelilEnesAcun/City_games/tree/feat/fu1-fu7-presentation) için Ubuntu test raporu. Kendi çalışmalarını koru. Furkan'ın dalına doğrudan gönderim yapma.
+
+- [ ] Önce güncel `main` üzerinde yedi ortak kural testini çalıştır. Aşağıdaki kurulum ve test notlarını kullan.
+- [ ] Furkan güncel `main`i sunum dalına alınca PR'daki son commit'i ayrı bir yerel dalda aç. Sürümü Windows test raporuyla karşılaştır.
+- [ ] `Tests/` altındaki her test dosyasını ayrı derleyip çalıştır. Mevcut iki çalışmada toplam 14 test dosyası var. Başarısız olanları ve eksik dosyaları adlarıyla belirt.
+- [ ] İki tarafta aynı ayarları kullanarak 40 kare merkezini, 0/10/20/30 köşelerini ve 39 → 0 → 1 geçişini karşılaştır. Ortak kural sonuçlarıyla arayüzün gösterdiği değerleri denetle.
+- [ ] Satın alma ve kira örneğini doğrula. İki oyuncu 500'er birimle başlar. İlk oyuncu 3. kareyi 60'a alır, ikincisi 12 kira öder. Son bakiyeler 452 ve 488 olmalı.
+- [ ] Furkan'ın PR'ına commit, Ubuntu ve G++ sürümü, geçen test sayısı ve varsa ilk hata ile tekrar adımlarını ekle. Ortak kural düzeltmesini ayrı bir PR ile gönder. Sunum hatasını Furkan'a ilet.
+
+## Sonraki sorumluluklar
+
+- [ ] **Tahta ve piyon** — Furkan'ın gerçek Editor çıktısını ortak rota verileriyle karşılaştır. Koordinat ve indeks hatalarını ortak katmanda düzelt.
+- [ ] **Sıra ve ekonomi** — Oyun durumuna uygulanan komutları, sıra dışı istekleri ve aynı işlemin ikinci kez uygulanmasını denetle. Beklenen sonuçları Furkan ile paylaş.
+- [ ] **LAN** — Furkan'ın iki Windows bilgisayarından sağladığı gerçek tur kayıtlarını karşılaştır. İlk farkı tur, oyuncu, alan ve değerlerle raporla.
+- [ ] **Oyun sonu** — Gerçek 4–5 oyunculu oturumdaki kopma, iflas ve bitiş sonucunu aynı girdilerle Ubuntu'da doğrula.
+
+## Daha önce teslim edilenler
+
+CU0–CU7 kapsamındaki ortak kural kodu ve örnek verilerle çalışan testler `main` dalında. Editor ve LAN kabul sonuçları [ortak planda](Plan.md) ayrıca izleniyor.
+
+## Ubuntu kurulumu ve rota testi
 
 ### 1. Ortamı kontrol et
 
@@ -27,18 +49,7 @@ git clone git@github.com:CelilEnesAcun/City_games.git
 cd City_games
 ```
 
-### 3. Test dalını hazırla
-
-`git status -sb` ile kaydedilmemiş değişiklik olmadığını doğrula. Rota kodu henüz `main` ile birleşmediyse aşağıdaki komutları çalıştır.
-
-```bash
-git fetch origin
-git switch --no-track -c test/ubuntu-route origin/setup/ue-project
-```
-
-Kod zaten `main` dalındaysa yukarıdaki iki komut yerine `git fetch origin` ve `git switch --no-track -c test/ubuntu-route origin/main` kullan. Dalı bir kez oluşturduktan sonra tekrar açmak için `git switch test/ubuntu-route` yeterli.
-
-### 4. İlk testi çalıştır
+### 3. İlk testi çalıştır
 
 VS Code'da depo kökünü açıp **Ctrl+Shift+B** kullan veya aynı klasörde şu komutu çalıştır.
 
@@ -52,39 +63,5 @@ Beklenen çıktı
 PASS: 40 unique tiles, 4 corners, closed route, invalid indices rejected.
 ```
 
-### 5. İlk katkını gönder
 
-- [x] **CU0 · Köşe dönüşlerini test et.** [Tests/CityRouteTests.cpp](../Tests/CityRouteTests.cpp) içindeki `Examples` dizisine köşelerin hemen öncesini ve sonrasını ekle. İlk sonucu doğruladıktan sonra aşağıdaki altı örneği ekleyip tekrar çalıştır. Geçici olarak bir beklentiyi değiştirerek testin hatayı yakaladığını gör. Doğru değeri geri yükle ve testi yeniden geçir.
-
-| İndeks | Beklenen (X, Y) |
-| --- | --- |
-| 9 | (9, 0) |
-| 11 | (10, 1) |
-| 19 | (10, 9) |
-| 21 | (9, 10) |
-| 29 | (1, 10) |
-| 31 | (0, 9) |
-
-Koordinat başlangıcı sol üst köşe. X sağa, Y aşağı artar. Test geçince bu dosyada CU0 kutusunu işaretle. Yalnızca test kaynağını ve bu listeyi gönder.
-
-```bash
-git diff --check
-git add -- Tests/CityRouteTests.cpp Docs/Cuneyt.md
-git diff --cached --stat
-git commit -m "CU0: Ubuntu üzerinde köşe dönüşlerini doğrula"
-git push -u origin HEAD
-```
-
-[Pull Request aç](https://github.com/CelilEnesAcun/City_games/pulls). Başlangıç kodu henüz birleşmediyse hedef dalı `setup/ue-project`, birleştiyse `main` seç. Açıklamaya Ubuntu ve G++ sürümünü, test sonucunu ve bilerek bozduğun örneğin verdiği hatayı ekle.
-
-## Sonraki aşamalar
-
-Her aşamada yeni bir dal aç. Yalnızca `Shared/` altındaki ortak hesapları ve `Tests/` altındaki testleri değiştir. Unreal'a özgü bağlantıları Celil yapacak.
-
-- [x] **CU1 · Rota düzeni.** 40 merkezin beklenen sırayla döndüğünü doğrulayan bir referans tablo üret. Celil'in tahta çıktısıyla karşılaştır. **Test** — Her kenarda 10 adım vardır ve 39'dan 0'a geçiş bir adımdır.
-- [x] **CU2 · Kare verisi.** Özgün geçici adlarla kare verilerini ve doğrulayıcıyı hazırla. **Test** — Eksik, aralık dışı ve tekrarlanan indeksler reddedilir. 40 doğru kayıt kabul edilir.
-- [x] **CU3 · Zar ve ilerleme.** Sunucunun vereceği iki zar değerini doğrula, toplamı ve yeni indeksi hesapla. **Test** — 39'dan iki adım sonra indeks 1 olur. 0 ve 7 geçersiz zar değerleridir.
-- [x] **CU4 · Ekonomi.** Ekipçe seçilen fiyatlarla satın alma ve kira hesabını yaz. **Test** — Yetersiz bakiye, ikinci satın alma ve kendi mülküne gelme durumlarını kapsa. Kira transferinde toplam para korunur.
-- [x] **CU5 · Ağ sonuçlarını karşılaştırma.** Celil ve Furkan'ın iki Windows istemcisinden sağladığı örnek tur kayıtlarını Ubuntu'da karşılaştır. **Test** — Oyuncu, sıra, indeks, bakiye veya sahiplikteki ilk farkı raporla.
-- [x] **CU6 · Arayüz verisi.** Başarılı ve reddedilen işlemler için Furkan ile ortak sonuç tiplerini belirle. **Test** — Her sonuç, arayüzün göstereceği tutarı ve durum bilgisini içerir.
-- [x] **CU7 · Özel olaylar ve oyun sonu.** Kararlaştırılan kuralların normal ve sınır durumlarını otomatik test et. **Test** — 4–5 oyunculu test kaydındaki bitiş sonucunu aynı girdilerle Ubuntu'da doğrula.
+Bu kısayol yalnızca rota testini çalıştırır. CU8 raporunda her test dosyasının sonucunu ayrı göster.

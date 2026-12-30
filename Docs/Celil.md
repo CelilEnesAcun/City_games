@@ -1,14 +1,27 @@
-# Celil · Proje, oyun akışı ve ağ
+# Celil · İnceleme ve kabul
 
-[Ortak plan](Plan.md) · [Cüneyt](Cuneyt.md) · [Furkan](Furkan.md)
+[Ortak plan](Plan.md) · [Cüneyt](Cuneyt.md) · [Furkan](Furkan.md) · [Açık PR'lar](https://github.com/CelilEnesAcun/City_games/pulls)
 
-İlk dalın `setup/ue-project`. Windows derlemesini Furkan inceler. Cüneyt ortak C++ testlerini Ubuntu'da doğrular. Sonraki her madde için ayrı bir dal ve Pull Request aç.
+**Sorumluluk** kapsamı belirlemek, teslimleri incelemek, testleri doğrulamak ve birleştirme kararı vermek. Uygulama ve hata düzeltmelerini Cüneyt ile Furkan üstlenir.
 
-- [ ] **CE0 · Ortak C++ projesi.** Windows bilgisayarlarında kullanılacak UE5 sürümünü ve modül adını ekiple belirle. Tek bir boş Windows C++ projesi oluştur. `.uproject`, kaynaklar ve gerekli ayarları ekle. Gerçek sürümü, dosya yolunu ve derleme adımlarını README'ye yaz. `Shared/CityRoute.h` için ortak testleri çalıştır. **Test** — Editor açılır, üretilen klasörler Git'e girmez. Furkan'dan Windows Editor, Cüneyt'ten Ubuntu rota testi sonucunu al.
-- [ ] **CE1 · Tahta üretimi.** `Board/` içinde `ABoardGenerator` oluştur. Kare merkezleri için `CityGames::GetTilePosition` sonucunu dünya koordinatlarına dönüştür. Ortak bir `SceneRoot` altında taban, normal kareler ve köşeleri ayrı bileşenlerde tut. `OnConstruction` sırasında eski örnekleri temizle. **Test** — Details panelinden ölçüler iki kez değiştirildiğinde log hâlâ 36 normal kare ve 4 köşe gösterir.
-- [ ] **CE2 · Kare konumu.** CU2'deki veri sırasını tahta geometrisine bağla. Furkan'ın kullanacağı indeks üzerinden dünya konumu sorgusunu ekle. **Test** — 0 ve 39 komşudur, 0–39 arası merkezler benzersizdir. Geçersiz indeks güvenli biçimde reddedilir.
-- [ ] **CE3 · Sıra yönetimi.** GameMode içinde oyuncu ve tur doğrulamasını yap. CU3'teki hesabı kullanarak sunucuda zar sonucunu ve oyuncu indeksini güncelle. **Test** — İki oyuncuyla aynı turda ikinci isteğin ve sıra dışı isteğin reddedildiğini göster.
-- [ ] **CE4 · Satın alma ve kira.** CU4 kurallarını sunucudaki oyuncu durumuna bağla. İşlemin geçerli tur ve kareye ait olduğunu doğrula. **Test** — Aynı satın alma isteğini iki kez gönder. Para bir kez düşmeli ve tek sahip görünmeli.
-- [ ] **CE5 · LAN oturumu.** Kararlaştırılan yöntemle host ve katılma akışını kur. PlayerController üzerinden sunucu isteklerini doğrula. GameState ve PlayerState ile durumu paylaş. **Test** — İki PC'de bir tur tamamla. Beş oyuncu sınırını ve geçersiz sıra isteğini ayrıca kontrol et.
-- [ ] **CE6 · Oturum geçişleri.** Menü, bağlantı, oyun başlangıcı ve ayrılma durumlarını arayüze bildir. **Test** — Başarısız bağlantının ardından uygulamayı kapatmadan tekrar katıl.
-- [ ] **CE7 · Oyun sonu ve kopma.** CU7'deki bitiş kurallarını ve ekibin belirlediği bağlantı kesilme davranışını uygula. **Test** — 4–5 oyuncuyla aktif oyuncu ayrıldığında ve oyun bittiğinde sunucu ile istemcilerde aynı sonucu doğrula.
+## CE0 · İlk inceleme
+
+- [ ] Furkan'ın FU8 PR'ında güncel ortak kuralların korunduğunu ve yalnızca beklenen dosyaların değiştiğini kontrol et.
+- [ ] Cüneyt'in CU8 Ubuntu raporu ile Furkan'ın Windows raporunda aynı commit'in test edildiğini doğrula. Başlangıçta yedi kural ve yedi sunum test dosyası bekleniyor.
+- [ ] Hatalar kapanınca FU8'i birleştir. Furkan'dan Unreal dalını güncelleyip FU9 testini tekrarlamasını iste.
+- [ ] FU9 için motor sürümünü, derleme sonucunu, Editor görüntüsünü ve satın alma/kira testini kontrol et. İkinci Windows bilgisayarında aynı sürümle açılışı doğrula veya beklemede bırak.
+- [ ] Aşama 0 kabul sonucunu kaydet. Editor açılmadan tahta aşamasına onay verme.
+
+## Sonraki incelemeler
+
+[Ortak plandaki kabul ölçütlerini](Plan.md) kullan. Her PR için kapsamı ve test sonucunu birlikte kontrol et. LAN aşamasında iki ayrı PC'nin kayıtlarını iste. Oyun sonu için 4–5 oyunculu denemenin çıktısını incele.
+
+| Bulgu | Düzeltme sorumlusu |
+| --- | --- |
+| Kare, zar, ekonomi, sıra, durum doğrulaması veya kayıt farkı | Cüneyt |
+| Tahta, kamera, arayüz, motor derlemesi, bağlantı veya Unreal ağ kodu | Furkan |
+| İki katmanın farklı sonuç üretmesi | Cüneyt örnek girdiyi ve beklenen sonucu belirler. Furkan Editor çıktısını karşılaştırır. |
+
+## Geri bildirim biçimi
+
+Her bulgu için görev kodunu, commit'i, tekrar adımlarını, beklenen sonucu, gerçekleşen sonucu ve sorumluyu yaz. Düzeltme sonrasında testi tekrar doğrula. Açık bir engel varsa birleştirmeyi beklet.
