@@ -1,0 +1,62 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "CityPawn.generated.h"
+
+class ABoardGenerator;
+class UMaterialInstanceDynamic;
+class USceneComponent;
+class UStaticMeshComponent;
+
+UCLASS()
+class CITYGAMES_API ACityPawn : public APawn
+{
+    GENERATED_BODY()
+
+public:
+    ACityPawn();
+
+    UFUNCTION(BlueprintCallable, Category = "Pawn")
+    bool ConfigureForPlayer(int32 InPlayerId);
+
+    UFUNCTION(BlueprintCallable, Category = "Pawn")
+    bool PlaceOnBoardTile(const ABoardGenerator* Board, int32 TileIndex, int32 SlotInTile = 0, int32 TotalOnTile = 1);
+
+    UFUNCTION(BlueprintCallable, Category = "Pawn")
+    TArray<int32> StartClockwiseMoveToTile(const ABoardGenerator* Board, int32 TargetTileIndex);
+
+    UFUNCTION(BlueprintCallable, Category = "Pawn")
+    bool SnapToTargetTile(const ABoardGenerator* Board, int32 TileIndex, int32 SlotInTile = 0, int32 TotalOnTile = 1);
+
+public:
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pawn")
+    TObjectPtr<USceneComponent> SceneRoot;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pawn")
+    TObjectPtr<UStaticMeshComponent> PawnMesh;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> PawnMaterial;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Pawn")
+    int32 PlayerId = 0;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Pawn")
+    int32 CurrentTileIndex = 0;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Pawn")
+    FString ShortTag;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Pawn")
+    double PawnHeight = 80.0;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Pawn")
+    double PawnRadius = 25.0;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Pawn")
+    TArray<int32> ActiveMovePath;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Pawn")
+    double MoveStepDurationSec = 0.18;
+};

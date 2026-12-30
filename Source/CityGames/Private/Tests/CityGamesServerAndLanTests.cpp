@@ -1,0 +1,309 @@
+#include "CoreMinimal.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Engine/World.h"
+#include "Game/CityGameMode.h"
+#include "Game/CityGameState.h"
+#include "Game/CityPlayerController.h"
+#include "Game/CityPlayerState.h"
+
+namespace
+{
+    struct FCityTestHarness
+    {
+        UWorld* World = nullptr;
+        ACityGameMode* GameMode = nullptr;
+        ACityGameState* GameState = nullptr;
+
+        bool Initialize(const FName WorldName)
+        {
+            World = UWorld::CreateWorld(EWorldType::Game, false, WorldName);
+            if (World == nullptr)
+            {
+                return false;
+            }
+
+            GameMode = NewObject<ACityGameMode>(World);
+            GameState = NewObject<ACityGameState>(World);
+            if (GameMode == nullptr || GameState == nullptr)
+            {
+                World->DestroyWorld(false);
+                World = nullptr;
+                GameMode = nullptr;
+                GameState = nullptr;
+                return false;
+            }
+
+            GameMode->SetOverrideGameState(GameState);
+            return true;
+        }
+
+        ~FCityTestHarness()
+        {
+            if (World != nullptr)
+            {
+                World->DestroyWorld(false);
+                World = nullptr;
+            }
+        }
+    };
+
+    const FCityPlayerSummary* FindSummary(const ACityGameState* State, int32 PlayerId)
+    {
+        if (State == nullptr)
+        {
+            return nullptr;
+        }
+        for (const FCityPlayerSummary& Summary : State->PlayerSummaries)
+        {
+            if (Summary.PlayerId == PlayerId)
+            {
+                return &Summary;
+            }
+        }
+        return nullptr;
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityTurnAuthorityAndWrapAroundTest,
+    "CityGames.FU3.TurnAuthorityAndWrapAround",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityTurnAuthorityAndWrapAroundTest::RunTest(const FString& Parameters)
+{
+    FCityTestHarness Harness;
+    TestTrue(TEXT("Transient world initialized"), Harness.Initialize(TEXT("CityGamesFU3World")));
+    if (Harness.World == nullptr)
+    {
+        return false;
+    }
+
+    const TArray<FString> Names = { TEXT("Ali"), TEXT("Ayse") };
+    TestTrue(TEXT("Start 2-player match"), Harness.GameMode->StartMatchWithPlayers(Names, 1500, 40));
+    TestEqual(TEXT("Active player starts at 0"), Harness.GameState->ActivePlayerId, 0);
+
+    // Out-of-turn request rejected.
+    TestFalse(TEXT("Out-of-turn roll rejected"), Harness.GameMode->HandleRollDiceRequest(1, 2, 3));
+
+    // Invalid dice rejected.
+    TestFalse(TEXT("Invalid dice (0,7) rejected"), Harness.GameMode->HandleRollDiceRequest(0, 0, 7));
+    TestFalse(TEXT("Invalid dice (0,3) rejected"), Harness.GameMode->HandleRollDiceRequest(0, 0, 3));
+
+    // Player 0 rolls (1, 2) -> tile 3 (Liman Yolu, unowned property).
+    TestTrue(TEXT("Player 0 valid roll accepted"), Harness.GameMode->HandleRollDiceRequest(0, 1, 2));
+    TestTrue(TEXT("Pending offer visible on unowned property"), Harness.GameState->PendingOffer.bVisible);
+    TestEqual(TEXT("Pending offer tile index is 3"), Harness.GameState->PendingOffer.TileIndex, 3);
+
+    // Second roll in same turn while pending offer is open must be rejected.
+    TestFalse(TEXT("Second roll while purchase pending rejected"), Harness.GameMode->HandleRollDiceRequest(0, 1, 1));
+
+    // Player 0 declines purchase -> turn moves to player 1.
+    TestTrue(TEXT("Player 0 declines purchase"), Harness.GameMode->HandlePurchaseDecision(0, false));
+    TestFalse(TEXT("Pending offer cleared"), Harness.GameState->PendingOffer.bVisible);
+    TestEqual(TEXT("Turn advances to player 1"), Harness.GameState->ActivePlayerId, 1);
+
+    // Player 1 rolls (1, 1) -> tile 2 (Sehir Fonu 1), turn moves back to player 0.
+    TestTrue(TEXT("Player 1 valid roll accepted"), Harness.GameMode->HandleRollDiceRequest(1, 1, 1));
+    TestEqual(TEXT("Turn returns to player 0"), Harness.GameState->ActivePlayerId, 0);
+
+    // Wrap-around check: tile 39 + (1,1) -> tile 1 with +200 PassStartBonus.
+    TestTrue(TEXT("Set player 0 to tile 39"), Harness.GameMode->SetPlayerTileIndexForTest(0, 39));
+    TestTrue(TEXT("Player 0 wrap-around roll accepted"), Harness.GameMode->HandleRollDiceRequest(0, 1, 1));
+
+    const FCityPlayerSummary* P0 = FindSummary(Harness.GameState, 0);
+    TestNotNull(TEXT("Player 0 summary exists"), P0);
+    if (P0 != nullptr)
+    {
+        TestEqual(TEXT("Wrapped to tile 1"), P0->TileIndex, 1);
+        TestEqual(TEXT("PassStartBonus (+200) awarded"), P0->Balance, 1700);
+    }
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityEconomyPurchaseAndRentTest,
+    "CityGames.FU4.EconomyPurchaseAndRent",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityEconomyPurchaseAndRentTest::RunTest(const FString& Parameters)
+{
+    FCityTestHarness Harness;
+    TestTrue(TEXT("Transient world initialized"), Harness.Initialize(TEXT("CityGamesFU4World")));
+    if (Harness.World == nullptr)
+    {
+        return false;
+    }
+
+    const TArray<FString> Names = { TEXT("Deniz"), TEXT("Ece") };
+    TestTrue(TEXT("Start 2-player economy match"), Harness.GameMode->StartMatchWithPlayers(Names, 500, 40));
+
+    // P0 rolls (1, 2) -> tile 3 (Liman Yolu, price 60, rent 12).
+    TestTrue(TEXT("P0 rolls to Liman Yolu"), Harness.GameMode->HandleRollDiceRequest(0, 1, 2));
+    TestEqual(TEXT("Offer price is 60"), Harness.GameState->PendingOffer.PurchasePrice, 60);
+    TestEqual(TEXT("Offer rent is 12"), Harness.GameState->PendingOffer.RentAmount, 12);
+
+    // Purchase once succeeds.
+    TestTrue(TEXT("P0 purchases Liman Yolu"), Harness.GameMode->HandlePurchaseDecision(0, true));
+    // Double purchase attempt must fail (no double charge).
+    TestFalse(TEXT("Duplicate purchase decision rejected"), Harness.GameMode->HandlePurchaseDecision(0, true));
+
+    TestEqual(TEXT("Tile 3 owned by P0"), Harness.GameState->TileOwners[3], 0);
+    const FCityPlayerSummary* P0AfterBuy = FindSummary(Harness.GameState, 0);
+    TestNotNull(TEXT("P0 summary after buy"), P0AfterBuy);
+    if (P0AfterBuy != nullptr)
+    {
+        TestEqual(TEXT("P0 charged once (440)"), P0AfterBuy->Balance, 440);
+    }
+
+    // P1 rolls (1, 2) -> tile 3 -> rent (12) transferred automatically.
+    TestTrue(TEXT("P1 rolls to Liman Yolu"), Harness.GameMode->HandleRollDiceRequest(1, 1, 2));
+
+    const FCityPlayerSummary* P0AfterRent = FindSummary(Harness.GameState, 0);
+    const FCityPlayerSummary* P1AfterRent = FindSummary(Harness.GameState, 1);
+    TestNotNull(TEXT("P0 summary after rent"), P0AfterRent);
+    TestNotNull(TEXT("P1 summary after rent"), P1AfterRent);
+    if (P0AfterRent != nullptr && P1AfterRent != nullptr)
+    {
+        TestEqual(TEXT("P0 received rent (452)"), P0AfterRent->Balance, 452);
+        TestEqual(TEXT("P1 paid rent (488)"), P1AfterRent->Balance, 488);
+        TestEqual(TEXT("Total money conserved (940)"), P0AfterRent->Balance + P1AfterRent->Balance, 940);
+    }
+
+    // Insufficient funds purchase attempt rejected (property stays unowned).
+    TestTrue(TEXT("Restart with low balance"), Harness.GameMode->StartMatchWithPlayers(Names, 50, 40));
+    TestTrue(TEXT("P0 rolls to tile 3 with 50 cash"), Harness.GameMode->HandleRollDiceRequest(0, 1, 2));
+    TestTrue(TEXT("Low-balance purchase decision processed"), Harness.GameMode->HandlePurchaseDecision(0, true));
+    TestEqual(TEXT("Tile 3 remains unowned"), Harness.GameState->TileOwners[3], -1);
+
+    const FCityPlayerSummary* P0LowFunds = FindSummary(Harness.GameState, 0);
+    TestNotNull(TEXT("P0 low-funds summary exists"), P0LowFunds);
+    if (P0LowFunds != nullptr)
+    {
+        TestEqual(TEXT("P0 balance unchanged (50)"), P0LowFunds->Balance, 50);
+    }
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityLanSessionCapAndErrorRecoveryTest,
+    "CityGames.FU5.LanSessionCapAndErrorRecovery",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityLanSessionCapAndErrorRecoveryTest::RunTest(const FString& Parameters)
+{
+    FCityTestHarness Harness;
+    TestTrue(TEXT("Transient world initialized"), Harness.Initialize(TEXT("CityGamesFU5World")));
+    if (Harness.World == nullptr)
+    {
+        return false;
+    }
+
+    int32 PlayerId = -1;
+    FString Error;
+
+    TestTrue(TEXT("Register host player 0"), Harness.GameMode->RegisterLanPlayer(TEXT("Kurucu"), true, PlayerId, Error));
+    TestEqual(TEXT("Host id is 0"), PlayerId, 0);
+
+    TestFalse(TEXT("Second host rejected"), Harness.GameMode->RegisterLanPlayer(TEXT("IkinciHost"), true, PlayerId, Error));
+    TestFalse(TEXT("Second host returns error"), Error.IsEmpty());
+
+    for (int32 i = 1; i < 5; ++i)
+    {
+        TestTrue(
+            *FString::Printf(TEXT("Register player %d"), i),
+            Harness.GameMode->RegisterLanPlayer(FString::Printf(TEXT("Misafir%d"), i), false, PlayerId, Error));
+        TestEqual(TEXT("Assigned sequential id"), PlayerId, i);
+    }
+
+    // 6th player must be rejected.
+    TestFalse(TEXT("6th LAN player rejected"), Harness.GameMode->RegisterLanPlayer(TEXT("Fazla"), false, PlayerId, Error));
+    TestFalse(TEXT("6th player error message not empty"), Error.IsEmpty());
+
+    TestTrue(TEXT("Start 5-player registered LAN match"), Harness.GameMode->StartRegisteredLanMatch(1500, 40));
+    TestEqual(TEXT("Match phase is InGame"), Harness.GameState->MatchPhase, ECityMatchPhase::InGame);
+    TestEqual(TEXT("5 player summaries replicated"), Harness.GameState->PlayerSummaries.Num(), 5);
+
+    // Controller error recovery test: bad host -> error state -> valid retry -> cleared.
+    ACityPlayerController* Controller = NewObject<ACityPlayerController>(Harness.World);
+    TestNotNull(TEXT("Controller created"), Controller);
+    if (Controller != nullptr)
+    {
+        FString JoinError;
+        TestFalse(TEXT("Invalid host address rejected"), Controller->JoinLanSession(TEXT("bad host"), 7777, JoinError));
+        TestTrue(TEXT("Controller in connection error"), Controller->IsInConnectionError());
+        TestFalse(TEXT("LastLanError populated"), Controller->GetLastLanError().IsEmpty());
+
+        TestTrue(TEXT("Valid host retry succeeds"), Controller->JoinLanSession(TEXT("127.0.0.1"), 7777, JoinError));
+        TestFalse(TEXT("Connection error cleared on retry"), Controller->IsInConnectionError());
+        TestTrue(TEXT("LastLanError cleared on retry"), Controller->GetLastLanError().IsEmpty());
+    }
+
+    // Perform a completed turn and verify deterministic per-turn snapshot export (CU10 / Issue #14).
+    TestTrue(TEXT("Player 0 rolls (1,1) to tile 2"), Harness.GameMode->HandleRollDiceRequest(0, 1, 1));
+    const FString Report = Harness.GameState->ExportTurnLogReport();
+    TestFalse(TEXT("ExportTurnLogReport is non-empty"), Report.IsEmpty());
+    TestTrue(TEXT("Report includes turn entry"), Report.Contains(TEXT("Tur 1")));
+    TestTrue(TEXT("Report includes per-turn Players snapshot"), Report.Contains(TEXT("Players=[")));
+    TestTrue(TEXT("Report includes per-turn Owners snapshot"), Report.Contains(TEXT("Owners=[")));
+    TestEqual(TEXT("Turn 1 log stores 5 player snapshots"), Harness.GameState->TurnLog[0].Players.Num(), 5);
+    TestEqual(TEXT("Turn 1 log stores 40 tile owners"), Harness.GameState->TurnLog[0].TileOwners.Num(), 40);
+
+    // Non-host disconnect (caller passes wrong bWasHost=true, server must ignore and keep match going).
+    TestTrue(TEXT("Non-host player 4 disconnects"), Harness.GameMode->HandlePlayerDisconnect(4, true));
+    TestEqual(TEXT("Match stays InGame because server knows player 4 is not host"), Harness.GameState->MatchPhase, ECityMatchPhase::InGame);
+    TestFalse(TEXT("Repeated disconnect on player 4 rejected"), Harness.GameMode->HandlePlayerDisconnect(4, false));
+
+    // Host disconnect (server verifies player 0 is host even if caller passes bWasHost=false).
+    TestTrue(TEXT("Host player 0 disconnects"), Harness.GameMode->HandlePlayerDisconnect(0, false));
+    TestEqual(TEXT("Match finishes with HostDisconnected"), Harness.GameState->EndReason, ECityEndReason::HostDisconnected);
+    TestEqual(TEXT("No winner on HostDisconnected"), Harness.GameState->WinnerPlayerId, -1);
+    TestFalse(TEXT("Disconnect after Finished rejected"), Harness.GameMode->HandlePlayerDisconnect(1, false));
+    TestFalse(TEXT("RegisterLanPlayer after Finished rejected"), Harness.GameMode->RegisterLanPlayer(TEXT("Late"), false, PlayerId, Error));
+
+    // Issue #13: lobby disconnect must not recycle PlayerId, and host handoff must sync ACityPlayerState::bIsHost.
+    FCityTestHarness LobbyHarness;
+    if (!TestTrue(TEXT("Lobby harness initialized"), LobbyHarness.Initialize(TEXT("CityGamesLobbyDisconnectTest"))))
+    {
+        return false;
+    }
+    int32 L0 = -1, L1 = -1, L2 = -1, L3 = -1;
+    FString LobbyErr;
+    TestTrue(TEXT("Lobby reg 0 host"), LobbyHarness.GameMode->RegisterLanPlayer(TEXT("H"), true, L0, LobbyErr));
+    TestTrue(TEXT("Lobby reg 1"), LobbyHarness.GameMode->RegisterLanPlayer(TEXT("A"), false, L1, LobbyErr));
+    TestTrue(TEXT("Lobby reg 2"), LobbyHarness.GameMode->RegisterLanPlayer(TEXT("B"), false, L2, LobbyErr));
+
+    ACityPlayerState* PS0 = NewObject<ACityPlayerState>(LobbyHarness.World);
+    ACityPlayerState* PS2 = NewObject<ACityPlayerState>(LobbyHarness.World);
+    PS0->CityPlayerId = L0;
+    PS0->bIsHost = true;
+    PS2->CityPlayerId = L2;
+    PS2->bIsHost = false;
+    LobbyHarness.GameState->PlayerArray.Add(PS0);
+    LobbyHarness.GameState->PlayerArray.Add(PS2);
+
+    TestTrue(TEXT("Lobby disconnect player 1"), LobbyHarness.GameMode->HandlePlayerDisconnect(L1, false));
+    TestTrue(TEXT("Lobby reg after disconnect gets monotonic ID 3"), LobbyHarness.GameMode->RegisterLanPlayer(TEXT("C"), false, L3, LobbyErr));
+    TestEqual(TEXT("Monotonic ID is 3 (no collision with 2)"), L3, 3);
+    TestTrue(TEXT("Lobby host 0 disconnects -> handoff to player 2"), LobbyHarness.GameMode->HandlePlayerDisconnect(L0, true));
+    TestTrue(TEXT("New host PlayerState synced bIsHost=true"), PS2->bIsHost);
+
+    // Issue #13 MEDIUM: disconnect while awaiting purchase decision records movement + PassStartBonus in TurnLog.
+    TestTrue(TEXT("Start match with [2, 3]"), LobbyHarness.GameMode->StartRegisteredLanMatch(500, 40));
+    TestEqual(TEXT("Player 2 starts match"), LobbyHarness.GameState->ActivePlayerId, L2);
+    TestTrue(TEXT("Place player 2 on tile 39"), LobbyHarness.GameMode->SetPlayerTileIndexForTest(L2, 39));
+    TestTrue(TEXT("Player 2 rolls (1,1) to tile 1 (+200, awaiting buy)"), LobbyHarness.GameMode->HandleRollDiceRequest(L2, 1, 1));
+    TestTrue(TEXT("Pending offer visible before disconnect"), LobbyHarness.GameState->PendingOffer.bVisible);
+    const int32 TurnsBeforeDisconnect = LobbyHarness.GameState->CompletedTurns;
+    TestTrue(TEXT("Player 2 disconnects while awaiting purchase"), LobbyHarness.GameMode->HandlePlayerDisconnect(L2, true));
+    TestEqual(TEXT("CompletedTurns incremented for pending turn"), LobbyHarness.GameState->CompletedTurns, TurnsBeforeDisconnect + 1);
+    TestTrue(TEXT("TurnLog captured pending turn"), LobbyHarness.GameState->TurnLog.Num() >= 1);
+
+    return true;
+}
+
+#endif

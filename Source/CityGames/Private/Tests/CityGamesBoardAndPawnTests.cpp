@@ -1,0 +1,206 @@
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Board/BoardGenerator.h"
+#include "Engine/World.h"
+#include "Misc/ScopeExit.h"
+#include "Pawn/CityPawn.h"
+
+#include <limits>
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesBoardGeneratorBuildAndResizeTest,
+    "CityGames.FU1.BoardGeneratorBuildAndResize",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesBoardGeneratorBuildAndResizeTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    if (!TestNotNull(TEXT("Transient world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+
+    Board->TileSize = 200.0;
+    Board->RebuildBoard();
+    TestEqual(TEXT("Initial normal tile count"), Board->GetNormalTileInstanceCount(), 36);
+    TestEqual(TEXT("Initial corner tile count"), Board->GetCornerTileInstanceCount(), 4);
+
+    FVector InitialTile0 = FVector::ZeroVector;
+    TestTrue(TEXT("Tile 0 center valid at 200"), Board->GetTileWorldCenter(0, InitialTile0));
+
+    Board->TileSize = 350.0;
+    Board->RebuildBoard();
+    TestEqual(TEXT("Normal tile count after resize to 350"), Board->GetNormalTileInstanceCount(), 36);
+    TestEqual(TEXT("Corner tile count after resize to 350"), Board->GetCornerTileInstanceCount(), 4);
+
+    Board->TileSize = 200.0;
+    Board->RebuildBoard();
+    TestEqual(TEXT("Normal tile count after resize back to 200"), Board->GetNormalTileInstanceCount(), 36);
+    TestEqual(TEXT("Corner tile count after resize back to 200"), Board->GetCornerTileInstanceCount(), 4);
+
+    FVector RestoredTile0 = FVector::ZeroVector;
+    TestTrue(TEXT("Tile 0 center valid after restore"), Board->GetTileWorldCenter(0, RestoredTile0));
+    TestTrue(TEXT("Tile 0 center unchanged after round-trip resize"), RestoredTile0.Equals(InitialTile0, 1e-3));
+
+    FVector Tile39 = FVector::ZeroVector;
+    TestTrue(TEXT("Tile 39 center valid"), Board->GetTileWorldCenter(39, Tile39));
+    TestEqual(TEXT("Distance between tile 0 and tile 39 equals TileSize"), FVector::Distance(RestoredTile0, Tile39), Board->GetTileSize(), 1e-3);
+
+    FVector InvalidPos = FVector::ZeroVector;
+    TestFalse(TEXT("Tile -1 rejected"), Board->GetTileWorldCenter(-1, InvalidPos));
+    TestFalse(TEXT("Tile 40 rejected"), Board->GetTileWorldCenter(40, InvalidPos));
+
+    TestTrue(TEXT("Framed at 1280x720"), Board->AreAllFortyTilesAndFourCornersFramed(1280.0 / 720.0));
+    TestTrue(TEXT("Framed at 1920x1080"), Board->AreAllFortyTilesAndFourCornersFramed(1920.0 / 1080.0));
+
+    // Issue #15: invalid BaseThickness must not wipe existing 40 tiles.
+    for (const double BadThickness : { 0.0, -5.0, std::numeric_limits<double>::quiet_NaN() })
+    {
+        Board->BaseThickness = BadThickness;
+        Board->RebuildBoard();
+        TestEqual(TEXT("Normal tile count preserved on invalid BaseThickness"), Board->GetNormalTileInstanceCount(), 36);
+        TestEqual(TEXT("Corner tile count preserved on invalid BaseThickness"), Board->GetCornerTileInstanceCount(), 4);
+    }
+    Board->BaseThickness = 10.0;
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesPawnPlacementAndMultiPawnTest,
+    "CityGames.FU2.PawnPlacementAndMultiPawn",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesPawnPlacementAndMultiPawnTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    if (!TestNotNull(TEXT("Transient world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+    Board->RebuildBoard();
+
+    TArray<ACityPawn*> Pawns;
+    TSet<FString> UniqueTags;
+    const TArray<FString> ExpectedTags = { TEXT("P1"), TEXT("P2"), TEXT("P3"), TEXT("P4"), TEXT("P5") };
+
+    for (int32 PlayerIdx = 0; PlayerIdx < 5; ++PlayerIdx)
+    {
+        ACityPawn* Pawn = World->SpawnActor<ACityPawn>();
+        if (!TestNotNull(FString::Printf(TEXT("Pawn %d spawned"), PlayerIdx), Pawn))
+        {
+            return false;
+        }
+        TestTrue(FString::Printf(TEXT("ConfigureForPlayer(%d)"), PlayerIdx), Pawn->ConfigureForPlayer(PlayerIdx));
+        TestEqual(FString::Printf(TEXT("ShortTag for player %d"), PlayerIdx), Pawn->ShortTag, ExpectedTags[PlayerIdx]);
+        UniqueTags.Add(Pawn->ShortTag);
+        Pawns.Add(Pawn);
+    }
+    TestEqual(TEXT("Five unique ShortTags"), UniqueTags.Num(), 5);
+    TestFalse(TEXT("Invalid negative player id rejected"), Pawns[0]->ConfigureForPlayer(-1));
+    TestFalse(TEXT("Invalid player id 5 rejected"), Pawns[0]->ConfigureForPlayer(5));
+    TestTrue(TEXT("Restore player 0 profile"), Pawns[0]->ConfigureForPlayer(0));
+
+    const TArray<int32> SampleTiles = { 0, 1, 10, 39 };
+    for (const int32 TileIndex : SampleTiles)
+    {
+        TestTrue(
+            FString::Printf(TEXT("Place pawn 0 on tile %d"), TileIndex),
+            Pawns[0]->PlaceOnBoardTile(Board, TileIndex, 0, 1));
+
+        FVector TileCenter = FVector::ZeroVector;
+        TestTrue(FString::Printf(TEXT("Tile %d center valid"), TileIndex), Board->GetTileWorldCenter(TileIndex, TileCenter));
+
+        const FVector PawnLoc = Pawns[0]->GetActorLocation();
+        TestEqual(FString::Printf(TEXT("Tile %d X matches center"), TileIndex), PawnLoc.X, TileCenter.X, 1e-3);
+        TestEqual(FString::Printf(TEXT("Tile %d Y matches center"), TileIndex), PawnLoc.Y, TileCenter.Y, 1e-3);
+        TestEqual(
+            FString::Printf(TEXT("Tile %d Z on top surface"), TileIndex),
+            PawnLoc.Z,
+            Board->GetTileHeight() + Pawns[0]->PawnHeight * 0.5,
+            1e-3);
+    }
+
+    // Issue #15: verify bottom Z of all 5 pawn shapes (including Player 4 / Star) rests exactly on TileHeight.
+    for (int32 PlayerIdx = 0; PlayerIdx < 5; ++PlayerIdx)
+    {
+        TestTrue(
+            FString::Printf(TEXT("Place player %d on tile 0 for bottom Z check"), PlayerIdx),
+            Pawns[PlayerIdx]->PlaceOnBoardTile(Board, 0, 0, 1));
+        const double BottomZ =
+            Pawns[PlayerIdx]->GetActorLocation().Z +
+            Pawns[PlayerIdx]->PawnMesh->GetRelativeLocation().Z -
+            Pawns[PlayerIdx]->PawnMesh->GetRelativeScale3D().Z * 50.0;
+        TestEqual(
+            FString::Printf(TEXT("Player %d mesh bottom rests on TileHeight"), PlayerIdx),
+            BottomZ,
+            Board->GetTileHeight(),
+            1e-3);
+    }
+
+    constexpr int32 SharedTile = 10;
+    FVector SharedCenter = FVector::ZeroVector;
+    TestTrue(TEXT("Tile 10 center valid"), Board->GetTileWorldCenter(SharedTile, SharedCenter));
+    const double HalfTile = Board->GetTileSize() * 0.5;
+
+    for (int32 SlotIdx = 0; SlotIdx < 5; ++SlotIdx)
+    {
+        TestTrue(
+            FString::Printf(TEXT("Place pawn %d on shared tile 10"), SlotIdx),
+            Pawns[SlotIdx]->PlaceOnBoardTile(Board, SharedTile, SlotIdx, 5));
+
+        const FVector Loc = Pawns[SlotIdx]->GetActorLocation();
+        TestTrue(
+            FString::Printf(TEXT("Pawn %d inside tile 10 X bounds"), SlotIdx),
+            FMath::Abs(Loc.X - SharedCenter.X) + Pawns[SlotIdx]->PawnRadius <= HalfTile + 1e-3);
+        TestTrue(
+            FString::Printf(TEXT("Pawn %d inside tile 10 Y bounds"), SlotIdx),
+            FMath::Abs(Loc.Y - SharedCenter.Y) + Pawns[SlotIdx]->PawnRadius <= HalfTile + 1e-3);
+    }
+
+    for (int32 I = 0; I < 5; ++I)
+    {
+        for (int32 J = I + 1; J < 5; ++J)
+        {
+            const double Dist2D = FVector::Dist2D(Pawns[I]->GetActorLocation(), Pawns[J]->GetActorLocation());
+            TestTrue(
+                FString::Printf(TEXT("Pawns %d and %d separated by >= 2*PawnRadius"), I, J),
+                Dist2D + 1e-3 >= 2.0 * Pawns[I]->PawnRadius);
+        }
+    }
+
+    TestTrue(TEXT("Place pawn 0 at tile 39"), Pawns[0]->PlaceOnBoardTile(Board, 39, 0, 1));
+    const TArray<int32> MovePath = Pawns[0]->StartClockwiseMoveToTile(Board, 1);
+    TestEqual(TEXT("39 -> 1 path length"), MovePath.Num(), 2);
+    if (MovePath.Num() == 2)
+    {
+        TestEqual(TEXT("39 -> 1 first step is 0"), MovePath[0], 0);
+        TestEqual(TEXT("39 -> 1 second step is 1"), MovePath[1], 1);
+    }
+
+    return true;
+}
+
+#endif

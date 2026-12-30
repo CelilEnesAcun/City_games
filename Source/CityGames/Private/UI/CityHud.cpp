@@ -1,0 +1,610 @@
+#include "UI/CityHud.h"
+
+#include "CanvasItem.h"
+#include "Containers/StringConv.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+
+#include "CityEconomyHud.h"
+#include "CityEndGameUi.h"
+#include "CityTurnHud.h"
+#include "CityUiLayoutAnim.h"
+
+#include <string>
+#include <vector>
+
+namespace
+{
+    CityGames::EEndGameReasonUi ToSharedEndReason(ECityEndReason Reason)
+    {
+        switch (Reason)
+        {
+        case ECityEndReason::LastPlayerStanding:
+            return CityGames::EEndGameReasonUi::LastPlayerStanding;
+        case ECityEndReason::MaxRoundsReached:
+            return CityGames::EEndGameReasonUi::MaxRoundsReached;
+        case ECityEndReason::HostDisconnected:
+            return CityGames::EEndGameReasonUi::HostDisconnected;
+        case ECityEndReason::Ongoing:
+        default:
+            return CityGames::EEndGameReasonUi::Ongoing;
+        }
+    }
+
+    ECityEndReason FromSharedEndReason(CityGames::EEndGameReasonUi Reason)
+    {
+        switch (Reason)
+        {
+        case CityGames::EEndGameReasonUi::LastPlayerStanding:
+            return ECityEndReason::LastPlayerStanding;
+        case CityGames::EEndGameReasonUi::MaxRoundsReached:
+            return ECityEndReason::MaxRoundsReached;
+        case CityGames::EEndGameReasonUi::HostDisconnected:
+            return ECityEndReason::HostDisconnected;
+        case CityGames::EEndGameReasonUi::Ongoing:
+        default:
+            return ECityEndReason::Ongoing;
+        }
+    }
+
+    std::vector<CityGames::FPlayerStandingUi> ToSharedStandings(
+        const TArray<FCityPlayerSummary>& Players,
+        bool bAssignSequentialRanks)
+    {
+        std::vector<CityGames::FPlayerStandingUi> Result;
+        Result.reserve(static_cast<std::size_t>(Players.Num()));
+
+        for (int32 Index = 0; Index < Players.Num(); ++Index)
+        {
+            const FCityPlayerSummary& Src = Players[Index];
+            CityGames::FPlayerStandingUi Dst;
+            Dst.PlayerId = Src.PlayerId;
+            Dst.Name = std::string(TCHAR_TO_UTF8(*Src.DisplayName));
+            Dst.Balance = Src.Balance;
+            Dst.PropertyValue = Src.PropertyValue;
+            Dst.NetWorth = static_cast<std::int64_t>(Src.NetWorth);
+            Dst.bBankrupt = Src.bBankrupt;
+            Dst.bDisconnected = Src.bDisconnected;
+            Dst.Rank = bAssignSequentialRanks ? (Index + 1) : 0;
+            Result.push_back(Dst);
+        }
+
+        return Result;
+    }
+
+    const FCityPlayerSummary* FindPlayerById(const TArray<FCityPlayerSummary>& Players, int32 PlayerId)
+    {
+        for (const FCityPlayerSummary& Player : Players)
+        {
+            if (Player.PlayerId == PlayerId)
+            {
+                return &Player;
+            }
+        }
+        return nullptr;
+    }
+
+    TArray<FCityPlayerSummary> FromSharedStandings(
+        const std::vector<CityGames::FPlayerStandingUi>& Standings,
+        const TArray<FCityPlayerSummary>& SourcePlayers)
+    {
+        TArray<FCityPlayerSummary> Result;
+        Result.Reserve(static_cast<int32>(Standings.size()));
+
+        for (const CityGames::FPlayerStandingUi& Src : Standings)
+        {
+            FCityPlayerSummary Dst;
+            if (const FCityPlayerSummary* Existing = FindPlayerById(SourcePlayers, Src.PlayerId))
+            {
+                Dst = *Existing;
+            }
+
+            Dst.PlayerId = Src.PlayerId;
+            Dst.DisplayName = FString(UTF8_TO_TCHAR(Src.Name.c_str()));
+            Dst.Balance = Src.Balance;
+            Dst.PropertyValue = Src.PropertyValue;
+            Dst.NetWorth = static_cast<int64>(Src.NetWorth);
+            Dst.bBankrupt = Src.bBankrupt;
+            Dst.bDisconnected = Src.bDisconnected;
+            Result.Add(Dst);
+        }
+
+        return Result;
+    }
+
+    CityGames::FEndGameScreenState BuildSharedEndScreenFromHud(const ACityHud& Hud)
+    {
+        CityGames::FEndGameScreenState State;
+        State.bShowEndScreen = Hud.bShowEndScreen;
+        State.bReturnToMenuEnabled = Hud.bReturnToMenuEnabled;
+        State.bRollButtonEnabled = Hud.bRollButtonEnabled;
+        State.bPurchaseModalOpen = Hud.bPurchaseModalOpen;
+        State.bRentModalOpen = Hud.bRentModalOpen;
+        State.Reason = ToSharedEndReason(Hud.EndReason);
+        State.WinnerPlayerId = Hud.WinnerPlayerId;
+        State.Standings = ToSharedStandings(Hud.SortedStandings, true);
+        State.BannerMessage = std::string(TCHAR_TO_UTF8(*Hud.BannerMessage));
+        return State;
+    }
+
+    void ApplySharedScreenToHud(
+        ACityHud& Hud,
+        const CityGames::FEndGameScreenState& State,
+        const TArray<FCityPlayerSummary>& SourcePlayers)
+    {
+        Hud.bShowEndScreen = State.bShowEndScreen;
+        Hud.bReturnToMenuEnabled = State.bReturnToMenuEnabled;
+        Hud.bRollButtonEnabled = State.bRollButtonEnabled;
+        Hud.bPurchaseModalOpen = State.bPurchaseModalOpen;
+        Hud.bRentModalOpen = State.bRentModalOpen;
+        Hud.EndReason = FromSharedEndReason(State.Reason);
+        Hud.WinnerPlayerId = State.WinnerPlayerId;
+        Hud.BannerMessage = FString(UTF8_TO_TCHAR(State.BannerMessage.c_str()));
+        Hud.SortedStandings = FromSharedStandings(State.Standings, SourcePlayers);
+        if (!Hud.bPurchaseModalOpen)
+        {
+            Hud.ActiveOffer = FCityPendingOffer();
+        }
+    }
+
+    void DrawPanelRect(UCanvas* Canvas, const CityGames::FRect2D& Rect, const FLinearColor& FillColor, const FLinearColor& BorderColor)
+    {
+        if (!Canvas)
+        {
+            return;
+        }
+
+        FCanvasTileItem FillItem(
+            FVector2D(static_cast<float>(Rect.X), static_cast<float>(Rect.Y)),
+            FVector2D(static_cast<float>(Rect.Width), static_cast<float>(Rect.Height)),
+            FillColor);
+        FillItem.BlendMode = SE_BLEND_Translucent;
+        Canvas->DrawItem(FillItem);
+
+        const float BorderThickness = 2.0f;
+        FCanvasTileItem TopBorder(
+            FVector2D(static_cast<float>(Rect.X), static_cast<float>(Rect.Y)),
+            FVector2D(static_cast<float>(Rect.Width), BorderThickness),
+            BorderColor);
+        TopBorder.BlendMode = SE_BLEND_Translucent;
+        Canvas->DrawItem(TopBorder);
+
+        FCanvasTileItem BottomBorder(
+            FVector2D(static_cast<float>(Rect.X), static_cast<float>(Rect.Y + Rect.Height - BorderThickness)),
+            FVector2D(static_cast<float>(Rect.Width), BorderThickness),
+            BorderColor);
+        BottomBorder.BlendMode = SE_BLEND_Translucent;
+        Canvas->DrawItem(BottomBorder);
+
+        FCanvasTileItem LeftBorder(
+            FVector2D(static_cast<float>(Rect.X), static_cast<float>(Rect.Y)),
+            FVector2D(BorderThickness, static_cast<float>(Rect.Height)),
+            BorderColor);
+        LeftBorder.BlendMode = SE_BLEND_Translucent;
+        Canvas->DrawItem(LeftBorder);
+
+        FCanvasTileItem RightBorder(
+            FVector2D(static_cast<float>(Rect.X + Rect.Width - BorderThickness), static_cast<float>(Rect.Y)),
+            FVector2D(BorderThickness, static_cast<float>(Rect.Height)),
+            BorderColor);
+        RightBorder.BlendMode = SE_BLEND_Translucent;
+        Canvas->DrawItem(RightBorder);
+    }
+
+    void DrawPanelText(
+        UCanvas* Canvas,
+        UFont* Font,
+        const FString& Text,
+        const FLinearColor& Color,
+        double X,
+        double Y,
+        double MaxWidth = 0.0,
+        double MaxBottomY = 0.0)
+    {
+        if (!Canvas || !Font || Text.IsEmpty())
+        {
+            return;
+        }
+
+        if (MaxBottomY > 0.0 && Y + 14.0 > MaxBottomY)
+        {
+            return;
+        }
+
+        FString Clipped = Text;
+        if (MaxWidth > 0.0)
+        {
+            float TextW = 0.0f;
+            float TextH = 0.0f;
+            Canvas->TextSize(Font, Clipped, TextW, TextH);
+            if (TextW > static_cast<float>(MaxWidth))
+            {
+                const FString Ellipsis = TEXT("...");
+                while (Clipped.Len() > 0)
+                {
+                    Clipped.LeftChopInline(1);
+                    Canvas->TextSize(Font, Clipped + Ellipsis, TextW, TextH);
+                    if (TextW <= static_cast<float>(MaxWidth))
+                    {
+                        Clipped += Ellipsis;
+                        break;
+                    }
+                }
+            }
+        }
+
+        const FColor PrevColor = Canvas->DrawColor;
+        Canvas->DrawColor = Color.ToFColor(true);
+        Canvas->DrawText(Font, Clipped, static_cast<float>(X), static_cast<float>(Y));
+        Canvas->DrawColor = PrevColor;
+    }
+}
+
+void ACityHud::DrawHUD()
+{
+    Super::DrawHUD();
+
+    if (!Canvas)
+    {
+        return;
+    }
+
+    const CityGames::FScreenResolution Res{static_cast<int>(Canvas->SizeX), static_cast<int>(Canvas->SizeY)};
+    const CityGames::FHudLayoutZones Zones = CityGames::ComputeHudLayout(Res);
+    if (!CityGames::VerifyHudLayoutNonOverlapping(Zones, Res))
+    {
+        return;
+    }
+
+    UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+    const FLinearColor PanelBg(0.05f, 0.08f, 0.12f, 0.86f);
+    const FLinearColor PanelBorder(0.40f, 0.65f, 0.85f, 0.90f);
+    const FLinearColor ModalBg(0.08f, 0.10f, 0.16f, 0.94f);
+    const FLinearColor ModalBorder(0.95f, 0.78f, 0.28f, 0.95f);
+    const FLinearColor TextPrimary(0.95f, 0.97f, 1.0f, 1.0f);
+    const FLinearColor TextAccent(0.98f, 0.84f, 0.36f, 1.0f);
+    constexpr double Pad = 12.0;
+    constexpr double LineStep = 20.0;
+
+    // Top-left: Active turn panel
+    DrawPanelRect(Canvas, Zones.ActiveTurnPanel, PanelBg, PanelBorder);
+    const double TurnMaxW = Zones.ActiveTurnPanel.Width - Pad * 2.0;
+    const double TurnMaxY = Zones.ActiveTurnPanel.Y + Zones.ActiveTurnPanel.Height - Pad;
+    DrawPanelText(Canvas, Font, TEXT("AKTIF TUR"), TextAccent, Zones.ActiveTurnPanel.X + Pad, Zones.ActiveTurnPanel.Y + Pad, TurnMaxW, TurnMaxY);
+    DrawPanelText(
+        Canvas,
+        Font,
+        FString::Printf(TEXT("Aktif Oyuncu: %d | Yerel: %d"), ActivePlayerId, LocalPlayerId),
+        TextPrimary,
+        Zones.ActiveTurnPanel.X + Pad,
+        Zones.ActiveTurnPanel.Y + Pad + LineStep,
+        TurnMaxW,
+        TurnMaxY);
+    if (!BannerMessage.IsEmpty())
+    {
+        DrawPanelText(
+            Canvas,
+            Font,
+            BannerMessage,
+            TextPrimary,
+            Zones.ActiveTurnPanel.X + Pad,
+            Zones.ActiveTurnPanel.Y + Pad + LineStep * 2.0,
+            TurnMaxW,
+            TurnMaxY);
+    }
+
+    // Bottom-left: Dice button and server dice faces
+    DrawPanelRect(Canvas, Zones.DiceActionPanel, PanelBg, PanelBorder);
+    const double DiceMaxW = Zones.DiceActionPanel.Width - Pad * 2.0;
+    const double DiceMaxY = Zones.DiceActionPanel.Y + Zones.DiceActionPanel.Height - Pad;
+    DrawPanelText(Canvas, Font, TEXT("ZAR ALANI"), TextAccent, Zones.DiceActionPanel.X + Pad, Zones.DiceActionPanel.Y + Pad, DiceMaxW, DiceMaxY);
+    DrawPanelText(
+        Canvas,
+        Font,
+        bRollButtonEnabled ? TEXT("[ZAR AT] Aktif") : TEXT("[ZAR AT] Kapali"),
+        bRollButtonEnabled ? FLinearColor(0.35f, 0.92f, 0.45f, 1.0f) : FLinearColor(0.65f, 0.65f, 0.68f, 1.0f),
+        Zones.DiceActionPanel.X + Pad,
+        Zones.DiceActionPanel.Y + Pad + LineStep,
+        DiceMaxW,
+        DiceMaxY);
+
+    int32 DiceTotal = 0;
+    if (FormatServerDice(LastServerDie1, LastServerDie2, DiceTotal))
+    {
+        DrawPanelText(
+            Canvas,
+            Font,
+            FString::Printf(TEXT("Zar: %d + %d = %d"), LastServerDie1, LastServerDie2, DiceTotal),
+            TextPrimary,
+            Zones.DiceActionPanel.X + Pad,
+            Zones.DiceActionPanel.Y + Pad + LineStep * 2.0,
+            DiceMaxW,
+            DiceMaxY);
+    }
+    else
+    {
+        DrawPanelText(
+            Canvas,
+            Font,
+            TEXT("Zar: -"),
+            TextPrimary,
+            Zones.DiceActionPanel.X + Pad,
+            Zones.DiceActionPanel.Y + Pad + LineStep * 2.0,
+            DiceMaxW,
+            DiceMaxY);
+    }
+
+    // Right: Player list and balances
+    DrawPanelRect(Canvas, Zones.PlayerListPanel, PanelBg, PanelBorder);
+    const double ListMaxW = Zones.PlayerListPanel.Width - Pad * 2.0;
+    const double ListMaxY = Zones.PlayerListPanel.Y + Zones.PlayerListPanel.Height - Pad;
+    DrawPanelText(Canvas, Font, TEXT("OYUNCULAR"), TextAccent, Zones.PlayerListPanel.X + Pad, Zones.PlayerListPanel.Y + Pad, ListMaxW, ListMaxY);
+    double PlayerRowY = Zones.PlayerListPanel.Y + Pad + LineStep;
+    for (int32 Index = 0; Index < SortedStandings.Num(); ++Index)
+    {
+        if (PlayerRowY + LineStep > ListMaxY)
+        {
+            break;
+        }
+        const FCityPlayerSummary& Player = SortedStandings[Index];
+        const FString StatusTag = Player.bDisconnected
+            ? TEXT(" [Koptu]")
+            : (Player.bBankrupt ? TEXT(" [Iflas]") : TEXT(""));
+        DrawPanelText(
+            Canvas,
+            Font,
+            FString::Printf(
+                TEXT("%d. %s | Nakit: %d | Servet: %lld%s"),
+                Index + 1,
+                *Player.DisplayName,
+                Player.Balance,
+                static_cast<long long>(Player.NetWorth),
+                *StatusTag),
+            Player.bIsActiveTurn ? TextAccent : TextPrimary,
+            Zones.PlayerListPanel.X + Pad,
+            PlayerRowY,
+            ListMaxW,
+            ListMaxY);
+        PlayerRowY += LineStep;
+    }
+
+    // Center 9x9 safe area: Purchase / Rent / End-game modal
+    if (bShowEndScreen || bPurchaseModalOpen || bRentModalOpen)
+    {
+        DrawPanelRect(Canvas, Zones.ModalDialogZone, ModalBg, ModalBorder);
+        const double ModalMaxW = Zones.ModalDialogZone.Width - Pad * 2.0;
+        const double ModalMaxY = Zones.ModalDialogZone.Y + Zones.ModalDialogZone.Height - Pad;
+        double ModalY = Zones.ModalDialogZone.Y + Pad;
+
+        if (bShowEndScreen)
+        {
+            DrawPanelText(Canvas, Font, TEXT("OYUN SONU"), TextAccent, Zones.ModalDialogZone.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+            ModalY += LineStep;
+            if (!BannerMessage.IsEmpty())
+            {
+                DrawPanelText(Canvas, Font, BannerMessage, TextPrimary, Zones.ModalDialogZone.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+                ModalY += LineStep;
+            }
+            DrawPanelText(
+                Canvas,
+                Font,
+                WinnerPlayerId >= 0
+                    ? FString::Printf(TEXT("Kazanan Oyuncu ID: %d"), WinnerPlayerId)
+                    : TEXT("Kazanan yok"),
+                TextAccent,
+                Zones.ModalDialogZone.X + Pad,
+                ModalY,
+                ModalMaxW,
+                ModalMaxY);
+            ModalY += LineStep;
+
+            for (int32 Index = 0; Index < SortedStandings.Num(); ++Index)
+            {
+                if (ModalY + LineStep > ModalMaxY - LineStep)
+                {
+                    break;
+                }
+                const FCityPlayerSummary& Player = SortedStandings[Index];
+                DrawPanelText(
+                    Canvas,
+                    Font,
+                    FString::Printf(TEXT("#%d %s (ID %d) - Servet: %lld"), Index + 1, *Player.DisplayName, Player.PlayerId, static_cast<long long>(Player.NetWorth)),
+                    TextPrimary,
+                    Zones.ModalDialogZone.X + Pad,
+                    ModalY,
+                    ModalMaxW,
+                    ModalMaxY);
+                ModalY += LineStep;
+            }
+
+            if (bReturnToMenuEnabled)
+            {
+                DrawPanelText(
+                    Canvas,
+                    Font,
+                    TEXT("[Ana Menuye Don]"),
+                    TextAccent,
+                    Zones.ModalDialogZone.X + Pad,
+                    ModalMaxY - LineStep,
+                    ModalMaxW,
+                    ModalMaxY);
+            }
+        }
+        else if (bPurchaseModalOpen)
+        {
+            DrawPanelText(Canvas, Font, TEXT("SATIN ALMA TEKLIFI"), TextAccent, Zones.ModalDialogZone.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+            ModalY += LineStep;
+            DrawPanelText(
+                Canvas,
+                Font,
+                FString::Printf(TEXT("Kare #%d: %s"), ActiveOffer.TileIndex, *ActiveOffer.TileName),
+                TextPrimary,
+                Zones.ModalDialogZone.X + Pad,
+                ModalY,
+                ModalMaxW,
+                ModalMaxY);
+            ModalY += LineStep;
+            DrawPanelText(
+                Canvas,
+                Font,
+                FString::Printf(TEXT("Fiyat: %d | Kira: %d"), ActiveOffer.PurchasePrice, ActiveOffer.RentAmount),
+                TextPrimary,
+                Zones.ModalDialogZone.X + Pad,
+                ModalY,
+                ModalMaxW,
+                ModalMaxY);
+        }
+        else if (bRentModalOpen)
+        {
+            DrawPanelText(Canvas, Font, TEXT("KIRA BILDIRIMI"), TextAccent, Zones.ModalDialogZone.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+            ModalY += LineStep;
+            DrawPanelText(Canvas, Font, BannerMessage, TextPrimary, Zones.ModalDialogZone.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+        }
+    }
+}
+
+bool ACityHud::ComputeAndVerifyLayout(int32 ViewportWidth, int32 ViewportHeight) const
+{
+    const CityGames::FScreenResolution Res{ViewportWidth, ViewportHeight};
+    const CityGames::FHudLayoutZones Zones = CityGames::ComputeHudLayout(Res);
+    return CityGames::VerifyHudLayoutNonOverlapping(Zones, Res);
+}
+
+bool ACityHud::FormatServerDice(int32 ServerDie1, int32 ServerDie2, int32& OutTotal) const
+{
+    const CityGames::FDicePresentation Presentation = CityGames::BuildDicePresentation(ServerDie1, ServerDie2);
+    OutTotal = Presentation.bValid ? Presentation.Total : 0;
+    return Presentation.bValid;
+}
+
+TArray<int32> ACityHud::BuildWrapAnimationPath(int32 FromTile, int32 ToTile, double StepDurationSec) const
+{
+    const CityGames::FMoveAnimationTrack Track = CityGames::BuildPawnMoveAnimation(FromTile, ToTile, StepDurationSec);
+    TArray<int32> Result;
+    Result.Reserve(static_cast<int32>(Track.StepTiles.size()));
+    for (int Tile : Track.StepTiles)
+    {
+        Result.Add(Tile);
+    }
+    return Result;
+}
+
+bool ACityHud::EvaluateRollButtonEnabled(int32 InLocalPlayerId, int32 InActivePlayerId, int32 TurnNumber, bool bRollInFlight) const
+{
+    const CityGames::FTurnHudState TurnHud = CityGames::BuildTurnHudState(
+        InLocalPlayerId,
+        InActivePlayerId,
+        TurnNumber,
+        bRollInFlight,
+        LastServerDie1,
+        LastServerDie2);
+    return TurnHud.bRollButtonEnabled;
+}
+
+void ACityHud::OpenPurchaseModal(const FCityPendingOffer& Offer)
+{
+    if (Offer.bVisible)
+    {
+        bRentModalOpen = false;
+    }
+    bPurchaseModalOpen = Offer.bVisible;
+    ActiveOffer = Offer.bVisible ? Offer : FCityPendingOffer();
+}
+
+void ACityHud::OpenRentModal(const FString& Banner)
+{
+    bPurchaseModalOpen = false;
+    ActiveOffer = FCityPendingOffer();
+    bRentModalOpen = true;
+    BannerMessage = Banner;
+}
+
+void ACityHud::CloseAllModals()
+{
+    bPurchaseModalOpen = false;
+    bRentModalOpen = false;
+    ActiveOffer = FCityPendingOffer();
+}
+
+void ACityHud::ApplyEndGameSnapshot(ECityEndReason Reason, const TArray<FCityPlayerSummary>& Players)
+{
+    const std::vector<CityGames::FPlayerStandingUi> SharedPlayers = ToSharedStandings(Players, false);
+    const CityGames::FEndGameScreenState ScreenState = CityGames::BuildEndGameScreen(ToSharedEndReason(Reason), SharedPlayers);
+    ApplySharedScreenToHud(*this, ScreenState, Players);
+}
+
+void ACityHud::ApplyDisconnectCleanup(int32 DisconnectedPlayerId, bool /*bWasHost*/, TArray<FCityPlayerSummary>& InOutPlayers)
+{
+    const FCityPlayerSummary* MatchedPlayer = nullptr;
+    for (const FCityPlayerSummary& Player : InOutPlayers)
+    {
+        if (Player.PlayerId == DisconnectedPlayerId)
+        {
+            MatchedPlayer = &Player;
+            break;
+        }
+    }
+
+    if (MatchedPlayer == nullptr ||
+        MatchedPlayer->bDisconnected ||
+        bShowEndScreen ||
+        EndReason != ECityEndReason::Ongoing)
+    {
+        return;
+    }
+
+    const bool bAuthoritativeHost = MatchedPlayer->bIsHost;
+    CityGames::FEndGameScreenState ScreenState = BuildSharedEndScreenFromHud(*this);
+    std::vector<CityGames::FPlayerStandingUi> SharedPlayers = ToSharedStandings(InOutPlayers, false);
+
+    CityGames::ApplyPlayerDisconnectCleanup(ScreenState, DisconnectedPlayerId, bAuthoritativeHost, SharedPlayers);
+
+    for (const CityGames::FPlayerStandingUi& SharedPlayer : SharedPlayers)
+    {
+        for (FCityPlayerSummary& Player : InOutPlayers)
+        {
+            if (Player.PlayerId == SharedPlayer.PlayerId)
+            {
+                Player.bDisconnected = SharedPlayer.bDisconnected;
+                Player.PropertyValue = SharedPlayer.PropertyValue;
+                if (Player.bDisconnected)
+                {
+                    Player.OwnedPropertyCount = 0;
+                }
+                Player.NetWorth = static_cast<int64>(CityGames::ComputeStandingNetWorth64(Player.Balance, Player.PropertyValue));
+            }
+        }
+    }
+
+    ApplySharedScreenToHud(*this, ScreenState, InOutPlayers);
+    if (!ScreenState.bShowEndScreen)
+    {
+        BannerMessage = TEXT("Bir oyuncunun bağlantısı koptu. Sunucudan yeni tur bekleniyor.");
+    }
+}
+
+void ACityHud::TriggerReturnToMainMenu()
+{
+    const CityGames::FEndGameScreenState ResetState = CityGames::ResetForMainMenu();
+    const TArray<FCityPlayerSummary> EmptyPlayers;
+    ApplySharedScreenToHud(*this, ResetState, EmptyPlayers);
+    BannerMessage.Empty();
+    SortedStandings.Empty();
+    ActiveOffer = FCityPendingOffer();
+    LastServerDie1 = 0;
+    LastServerDie2 = 0;
+    LocalPlayerId = -1;
+    ActivePlayerId = -1;
+}
+
+bool ACityHud::MatchesEndScreenState(const ACityHud* Other) const
+{
+    if (!Other)
+    {
+        return false;
+    }
+
+    const CityGames::FEndGameScreenState SelfState = BuildSharedEndScreenFromHud(*this);
+    const CityGames::FEndGameScreenState OtherState = BuildSharedEndScreenFromHud(*Other);
+    return CityGames::AreEndScreensIdentical(SelfState, OtherState);
+}
