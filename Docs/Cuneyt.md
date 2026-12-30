@@ -54,7 +54,7 @@ PASS: 40 unique tiles, 4 corners, closed route, invalid indices rejected.
 
 ### 5. İlk katkını gönder
 
-- [ ] **CU0 · Köşe dönüşlerini test et.** [Tests/CityRouteTests.cpp](../Tests/CityRouteTests.cpp) içindeki `Examples` dizisine köşelerin hemen öncesini ve sonrasını ekle. İlk sonucu doğruladıktan sonra aşağıdaki altı örneği ekleyip tekrar çalıştır. Geçici olarak bir beklentiyi değiştirerek testin hatayı yakaladığını gör. Doğru değeri geri yükle ve testi yeniden geçir.
+- [x] **CU0 · Köşe dönüşlerini test et.** [Tests/CityRouteTests.cpp](../Tests/CityRouteTests.cpp) içindeki `Examples` dizisine köşelerin hemen öncesini ve sonrasını ekle. İlk sonucu doğruladıktan sonra aşağıdaki altı örneği ekleyip tekrar çalıştır. Geçici olarak bir beklentiyi değiştirerek testin hatayı yakaladığını gör. Doğru değeri geri yükle ve testi yeniden geçir.
 
 | İndeks | Beklenen (X, Y) |
 | --- | --- |
