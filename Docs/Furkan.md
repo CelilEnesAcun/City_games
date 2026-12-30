@@ -4,7 +4,7 @@
 
 İlk dalın `docs/board-view`. Çalışmanı Celil inceler. Sonraki her madde için ayrı bir dal ve Pull Request aç.
 
-- [ ] **FU0 · Görünüm taslağı ve Git LFS.** `Docs/TahtaGorunumu.md` içinde üstten kamera, dört köşenin görünürlüğü, piyonların ayırt edilmesi ve arayüz alanı için basit bir çizim veya metin taslağı hazırla. **Test** — Aşağıdaki komutta iki dosya türü için de `filter: lfs` görünmeli. [Ortak plandaki](Plan.md) komutlarla başlangıç dalını aç. CU0 testlerini Windows'ta G++ ile doğrula. `.uproject` eklendiğinde Windows'ta derle ve Editor açılışını CE0 incelemesine yaz.
+- [x] **FU0 · Görünüm taslağı ve Git LFS.** `Docs/TahtaGorunumu.md` içinde üstten kamera, dört köşenin görünürlüğü, piyonların ayırt edilmesi ve arayüz alanı için basit bir çizim veya metin taslağı hazırla. **Test** — Aşağıdaki komutta iki dosya türü için de `filter: lfs` görünmeli. [Ortak plandaki](Plan.md) komutlarla başlangıç dalını aç. CU0 testlerini Windows'ta G++ ile doğrula. `.uproject` eklendiğinde Windows'ta derle ve Editor açılışını CE0 incelemesine yaz.
 - [ ] **FU1 · İlk ortak harita.** CE1 hazır olunca tahta aktörünü haritaya yerleştir. Kamera, ışık ve basit materyalleri ekle. **Test** — Dört köşe ve tüm kareler aynı anda görünür. Editor ve oyun görüntülerini incelemeye ekle.
 - [ ] **FU2 · Piyon.** CE2 konum sorgusuyla basit bir Pawn'ı kare merkezine yerleştir. Oyuncular için farklı renk veya şekiller kullan. **Test** — 0, 1, 10 ve 39 numaralı karelerde piyon yüzeyin üstünde ve merkezde görünür.
 - [ ] **FU3 · Zar ve sıra ekranı.** Sıradaki oyuncuyu göster, zar düğmesini oyuncunun yetkisine göre etkinleştir. Piyonu sunucunun belirlediği hedefe ilerlet. **Test** — Bekleyen oyuncunun düğmesi kapalıdır. 39'dan 1'e geçerken piyon 0 üzerinden ilerler.
