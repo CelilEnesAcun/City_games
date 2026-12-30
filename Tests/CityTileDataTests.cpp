@@ -149,6 +149,48 @@ namespace
                 return false;
             }
         }
+        {
+            auto Tiles = MakeDefaultVector();
+            Tiles[1].Name = "   ";
+            const auto Result = ValidateTileDefinitions(Tiles);
+            if (Result.bValid ||
+                Result.Error != ETileValidationError::EmptyName ||
+                Result.ProblemIndex != 1)
+            {
+                std::cerr << "Whitespace-only tile name was not rejected\n";
+                return false;
+            }
+        }
+        {
+            auto Tiles = MakeDefaultVector();
+            Tiles[1].GroupId = -1;
+            const auto Result = ValidateTileDefinitions(Tiles);
+            if (Result.bValid ||
+                Result.Error != ETileValidationError::NegativeAmount ||
+                Result.ProblemIndex != 1)
+            {
+                std::cerr << "Negative GroupId was not rejected\n";
+                return false;
+            }
+        }
+        {
+            auto Tiles = MakeDefaultVector();
+            Tiles[0].PurchasePrice = 100;
+            if (ValidateTileDefinitions(Tiles).Error != ETileValidationError::InvalidPrice)
+            {
+                std::cerr << "Non-property tile with positive price was accepted\n";
+                return false;
+            }
+        }
+        {
+            auto Tiles = MakeDefaultVector();
+            Tiles[0].BaseRent = 25;
+            if (ValidateTileDefinitions(Tiles).Error != ETileValidationError::InvalidPrice)
+            {
+                std::cerr << "Non-property tile with positive rent was accepted\n";
+                return false;
+            }
+        }
         return true;
     }
 }

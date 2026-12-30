@@ -5,6 +5,8 @@
 #include "CityTileData.h"
 
 #include <array>
+#include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace CityGames
@@ -69,6 +71,8 @@ namespace CityGames
         int BalanceAfter = 0;
         int WinnerPlayerId = -1;
         EGameEndReason EndReason = EGameEndReason::Ongoing;
+        int AmountDeducted = 0;
+        int AmountCredited = 0;
     };
 
     [[nodiscard]] inline std::optional<FGameState> MakeInitialGameState(
@@ -115,7 +119,7 @@ namespace CityGames
         }
     }
 
-    [[nodiscard]] inline int ComputeNetWorth(
+    [[nodiscard]] inline std::int64_t ComputeNetWorth64(
         const FGameState& State,
         int PlayerId,
         const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles)
@@ -135,16 +139,33 @@ namespace CityGames
         {
             return 0;
         }
-        int AssetValue = 0;
+        std::int64_t AssetValue = 0;
         for (int Tile = 0; Tile < TileCount; ++Tile)
         {
             const auto Slot = static_cast<std::size_t>(Tile);
             if (State.Owners[Slot] == PlayerId)
             {
-                AssetValue += Tiles[Slot].PurchasePrice;
+                AssetValue += static_cast<std::int64_t>(Tiles[Slot].PurchasePrice);
             }
         }
-        return Cash + AssetValue;
+        return static_cast<std::int64_t>(Cash) + AssetValue;
+    }
+
+    [[nodiscard]] inline int ComputeNetWorth(
+        const FGameState& State,
+        int PlayerId,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles)
+    {
+        const std::int64_t Total = ComputeNetWorth64(State, PlayerId, Tiles);
+        if (Total > (std::numeric_limits<int>::max)())
+        {
+            return (std::numeric_limits<int>::max)();
+        }
+        if (Total < (std::numeric_limits<int>::min)())
+        {
+            return (std::numeric_limits<int>::min)();
+        }
+        return static_cast<int>(Total);
     }
 
     inline void EvaluateGameEnd(
@@ -180,15 +201,17 @@ namespace CityGames
             State.bFinished = true;
             State.EndReason = EGameEndReason::MaxRoundsReached;
             int BestPlayerId = -1;
-            int BestWorth = -1;
+            std::int64_t BestWorth = -1;
             for (const auto& Player : State.Players)
             {
                 if (Player.bBankrupt || Player.bDisconnected)
                 {
                     continue;
                 }
-                const int Worth = ComputeNetWorth(State, Player.PlayerId, Tiles);
-                if (BestPlayerId == -1 || Worth > BestWorth)
+                const std::int64_t Worth = ComputeNetWorth64(State, Player.PlayerId, Tiles);
+                if (BestPlayerId == -1 ||
+                    Worth > BestWorth ||
+                    (Worth == BestWorth && Player.PlayerId < BestPlayerId))
                 {
                     BestPlayerId = Player.PlayerId;
                     BestWorth = Worth;
@@ -321,25 +344,38 @@ namespace CityGames
         ActivePlayer.TileIndex = Move->NewIndex;
         if (Move->bPassedStart)
         {
-            ActivePlayer.Balance += PassStartBonus;
+            ActivePlayer.Balance = SafeAddInt(ActivePlayer.Balance, PassStartBonus);
             Result.bPassedStart = true;
         }
 
-        auto ApplyCharge = [&](int Amount, FGamePlayer* Recipient)
+        auto ApplyCharge = [&](int Amount, FGamePlayer* Recipient) -> int
         {
             const bool bCannotPay = ActivePlayer.Balance < Amount;
-            const int Paid = bCannotPay ? ActivePlayer.Balance : Amount;
-            ActivePlayer.Balance -= Paid;
+            const int Available = ActivePlayer.Balance > 0 ? ActivePlayer.Balance : 0;
+            int Paid = bCannotPay ? Available : Amount;
+            int Credited = 0;
             if (Recipient)
             {
-                Recipient->Balance += Paid;
+                const int RecipientHeadroom = Recipient->Balance >= 0
+                    ? ((std::numeric_limits<int>::max)() - Recipient->Balance)
+                    : (std::numeric_limits<int>::max)();
+                if (Paid > RecipientHeadroom)
+                {
+                    Paid = RecipientHeadroom;
+                }
+                Recipient->Balance = SafeAddInt(Recipient->Balance, Paid);
+                Credited = Paid;
             }
+            ActivePlayer.Balance = Available - Paid;
+            Result.AmountDeducted = Paid;
+            Result.AmountCredited = Credited;
             if (bCannotPay)
             {
                 ActivePlayer.bBankrupt = true;
                 ReleasePlayerProperties(State, ActivePlayer.PlayerId);
                 Result.bBankrupted = true;
             }
+            return Paid;
         };
 
         switch (Tile.Kind)
@@ -354,29 +390,30 @@ namespace CityGames
                     ActivePlayer.Balance -= Tile.PurchasePrice;
                     State.Owners[TileSlot] = ActivePlayer.PlayerId;
                     Result.bPurchased = true;
+                    Result.AmountDeducted = Tile.PurchasePrice;
                 }
             }
             else if (RentRecipient && Tile.BaseRent > 0)
             {
-                Result.bPaidRent = true;
-                ApplyCharge(Tile.BaseRent, RentRecipient);
+                const int Paid = ApplyCharge(Tile.BaseRent, RentRecipient);
+                Result.bPaidRent = (Paid > 0);
             }
             break;
         }
         case ETileKind::Tax:
-            ApplyCharge(TaxAmount, nullptr);
+            (void)ApplyCharge(TaxAmount, nullptr);
             break;
         case ETileKind::Chance:
-            ActivePlayer.Balance += ChanceReward;
+            ActivePlayer.Balance = SafeAddInt(ActivePlayer.Balance, ChanceReward);
             break;
         case ETileKind::Community:
-            ApplyCharge(CommunityCost, nullptr);
+            (void)ApplyCharge(CommunityCost, nullptr);
             break;
         case ETileKind::GoToPenalty:
             ActivePlayer.TileIndex = PenaltyTileIndex;
             ActivePlayer.SkipTurns = 1;
             Result.bSentToPenalty = true;
-            ApplyCharge(PenaltyFine, nullptr);
+            (void)ApplyCharge(PenaltyFine, nullptr);
             break;
         case ETileKind::Start:
         case ETileKind::FreeParking:

@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 
 namespace
 {
@@ -108,13 +109,66 @@ namespace
         }
         return true;
     }
+
+    bool CheckCu8PurchaseAndRentScenario()
+    {
+        auto State = MakeEconomyState(2, 500);
+        const auto Buy = PurchaseProperty(State, 0, 3); // Liman Yolu: price 60, rent 12.
+        if (Buy.Status != EEconomyStatus::Success || Buy.Amount != 60 ||
+            State.FindPlayer(0)->Balance != 440 || State.FindPlayer(1)->Balance != 500)
+        {
+            std::cerr << "CU8 scenario purchase failed\n";
+            return false;
+        }
+        const auto Rent = PayRent(State, 1, 3);
+        if (Rent.Status != EEconomyStatus::Success || Rent.Amount != 12 ||
+            State.FindPlayer(0)->Balance != 452 || State.FindPlayer(1)->Balance != 488 ||
+            State.TotalMoney() != 940)
+        {
+            std::cerr << "CU8 scenario rent failed\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool CheckOverflowSafety()
+    {
+        constexpr int IntMax = std::numeric_limits<int>::max();
+        auto State = MakeEconomyState(2, IntMax);
+        if (State.TotalMoney() != IntMax)
+        {
+            std::cerr << "TotalMoney overflow clamp failed\n";
+            return false;
+        }
+        State.Owners[1] = 0;
+        State.FindPlayer(0)->Balance = IntMax - 5;
+        State.FindPlayer(1)->Balance = 100;
+        const auto Rent = PayRent(State, 1, 1);
+        if (Rent.Status != EEconomyStatus::Success ||
+            Rent.Amount != 5 ||
+            State.FindPlayer(0)->Balance != IntMax ||
+            State.FindPlayer(1)->Balance != 95)
+        {
+            std::cerr << "PayRent overflow conservation guard failed\n";
+            return false;
+        }
+        const auto NegativeInit = MakeEconomyState(2, -50);
+        if (NegativeInit.FindPlayer(0)->Balance != 0 || NegativeInit.FindPlayer(1)->Balance != 0)
+        {
+            std::cerr << "MakeEconomyState did not clamp negative initial balance\n";
+            return false;
+        }
+        return true;
+    }
 }
 
 int main()
 {
     if (!CheckPurchaseAndDuplicate() ||
         !CheckInsufficientFundsAndOwnTile() ||
-        !CheckRentConservation())
+        !CheckRentConservation() ||
+        !CheckCu8PurchaseAndRentScenario() ||
+        !CheckOverflowSafety())
     {
         return EXIT_FAILURE;
     }

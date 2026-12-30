@@ -174,7 +174,10 @@ namespace
         if (CityGames::GetTileCenter(-1, Spacing) ||
             CityGames::GetTileCenter(TileCount, Spacing) ||
             CityGames::GetTileCenter(0, 0.0) ||
-            CityGames::GetTileCenter(0, -1.0))
+            CityGames::GetTileCenter(0, -1.0) ||
+            CityGames::GetTileCenter(0, std::numeric_limits<double>::quiet_NaN()) ||
+            CityGames::GetTileCenter(0, std::numeric_limits<double>::infinity()) ||
+            CityGames::GetTileCenter(0, std::numeric_limits<double>::max()))
         {
             std::cerr << "Accepted invalid GetTileCenter arguments\n";
             return false;
