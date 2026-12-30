@@ -3,6 +3,7 @@
 #include "Game/CityGameState.h"
 #include "Game/CityPlayerController.h"
 #include "Game/CityPlayerState.h"
+#include "UI/CityHud.h"
 #include "CityDiceMovement.h"
 #include "CityEconomy.h"
 #include "CityGameRules.h"
@@ -134,6 +135,8 @@ ACityGameMode::ACityGameMode()
     GameStateClass = ACityGameState::StaticClass();
     PlayerStateClass = ACityPlayerState::StaticClass();
     PlayerControllerClass = ACityPlayerController::StaticClass();
+    HUDClass = ACityHud::StaticClass();
+    DefaultPawnClass = nullptr;
 }
 
 ACityGameMode::ACityGameMode(FVTableHelper& Helper)

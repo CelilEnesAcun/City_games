@@ -6,9 +6,12 @@
 #include "Components/SceneComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Pawn/CityPawn.h"
 
 #include "CityBoardView.h"
 
@@ -72,6 +75,24 @@ ABoardGenerator::ABoardGenerator()
     FillLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("FillLight"));
     FillLight->SetupAttachment(SceneRoot);
     FillLight->SetMobility(EComponentMobility::Movable);
+
+    auto InitCornerLabel = [this](const TCHAR* Name, const FColor& TextColor) -> TObjectPtr<UTextRenderComponent>
+    {
+        UTextRenderComponent* Label = CreateDefaultSubobject<UTextRenderComponent>(Name);
+        Label->SetupAttachment(SceneRoot);
+        Label->SetMobility(EComponentMobility::Movable);
+        Label->SetHorizontalAlignment(EHTA_Center);
+        Label->SetVerticalAlignment(EVRTA_TextCenter);
+        Label->SetWorldSize(50.0f);
+        Label->SetTextRenderColor(TextColor);
+        Label->SetRelativeRotation(FRotator(90.0, 90.0, 0.0));
+        return Label;
+    };
+
+    CornerLabel0 = InitCornerLabel(TEXT("CornerLabel0"), FColor::White);
+    CornerLabel10 = InitCornerLabel(TEXT("CornerLabel10"), FColor(20, 24, 30));
+    CornerLabel20 = InitCornerLabel(TEXT("CornerLabel20"), FColor(20, 24, 30));
+    CornerLabel30 = InitCornerLabel(TEXT("CornerLabel30"), FColor(20, 24, 30));
 }
 
 void ABoardGenerator::OnConstruction(const FTransform& Transform)
@@ -247,6 +268,25 @@ void ABoardGenerator::RebuildBoard()
         FillLight->SetIntensity(static_cast<float>(Lighting.FillIntensity));
     }
 
+    auto UpdateCornerLabel = [&Config](UTextRenderComponent* Label, int32 TileIndex, const TCHAR* Text)
+    {
+        if (!Label)
+        {
+            return;
+        }
+        if (const auto Center = CityGames::TileIndexToWorldCenter(TileIndex, Config); Center.has_value())
+        {
+            Label->SetRelativeLocation(FVector(Center->X, Center->Y, Config.TileHeight + 3.0));
+            Label->SetText(FText::FromString(Text));
+            Label->SetRelativeRotation(FRotator(90.0, 90.0, 0.0));
+        }
+    };
+
+    UpdateCornerLabel(CornerLabel0, 0, TEXT("0 START"));
+    UpdateCornerLabel(CornerLabel10, 10, TEXT("10"));
+    UpdateCornerLabel(CornerLabel20, 20, TEXT("20"));
+    UpdateCornerLabel(CornerLabel30, 30, TEXT("30"));
+
     UE_LOG(LogTemp, Log, TEXT("ABoardGenerator rebuilt: %d normal tiles, %d corners."),
         GetNormalTileInstanceCount(),
         GetCornerTileInstanceCount());
@@ -313,4 +353,134 @@ FVector ABoardGenerator::GetRecommendedCameraWorldLocation() const
 
     const CityGames::FCameraFrameSetup Frame = CityGames::ComputeTopDownCameraFrame(Config);
     return GetActorTransform().TransformPosition(FVector(Frame.Location.X, Frame.Location.Y, Frame.Location.Z));
+}
+
+void ABoardGenerator::ClearVisualPawns()
+{
+    for (auto& Pair : VisualPawns)
+    {
+        if (Pair.Value && IsValid(Pair.Value))
+        {
+            Pair.Value->Destroy();
+        }
+    }
+    VisualPawns.Empty();
+}
+
+void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries)
+{
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
+    TSet<int32> ActivePlayerIds;
+    TMap<int32, TArray<int32>> PlayersByTile;
+
+    for (const FCityPlayerSummary& Summary : Summaries)
+    {
+        if (Summary.bDisconnected || Summary.PlayerId < 0)
+        {
+            continue;
+        }
+        ActivePlayerIds.Add(Summary.PlayerId);
+        PlayersByTile.FindOrAdd(Summary.TileIndex).Add(Summary.PlayerId);
+    }
+
+    // Remove pawns for players that disconnected or are no longer listed.
+    TArray<int32> ToRemove;
+    for (const auto& Pair : VisualPawns)
+    {
+        if (!ActivePlayerIds.Contains(Pair.Key) || !IsValid(Pair.Value))
+        {
+            ToRemove.Add(Pair.Key);
+        }
+    }
+    for (const int32 Id : ToRemove)
+    {
+        if (TObjectPtr<ACityPawn>* Existing = VisualPawns.Find(Id))
+        {
+            if (*Existing && IsValid(*Existing))
+            {
+                (*Existing)->Destroy();
+            }
+        }
+        VisualPawns.Remove(Id);
+    }
+
+    // Spawn and deterministically place active pawns per tile.
+    for (auto& Group : PlayersByTile)
+    {
+        const int32 TileIndex = Group.Key;
+        TArray<int32>& Occupants = Group.Value;
+        Occupants.Sort();
+        const int32 TotalOnTile = Occupants.Num();
+
+        for (int32 SlotIdx = 0; SlotIdx < TotalOnTile; ++SlotIdx)
+        {
+            const int32 PlayerId = Occupants[SlotIdx];
+            ACityPawn* Pawn = nullptr;
+            if (TObjectPtr<ACityPawn>* Existing = VisualPawns.Find(PlayerId))
+            {
+                Pawn = Existing->Get();
+            }
+            if (!Pawn || !IsValid(Pawn))
+            {
+                FActorSpawnParameters SpawnParams;
+                SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+                Pawn = World->SpawnActor<ACityPawn>(GetActorLocation(), GetActorRotation(), SpawnParams);
+                if (!Pawn)
+                {
+                    continue;
+                }
+                const int32 ProfileId = (PlayerId >= 0 && PlayerId < 5) ? PlayerId : (PlayerId % 5);
+                Pawn->ConfigureForPlayer(ProfileId);
+                VisualPawns.Add(PlayerId, Pawn);
+            }
+
+            Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile);
+        }
+    }
+}
+
+void ABoardGenerator::SpawnShowcasePawns(bool bFiveOnSameTile)
+{
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
+    ClearVisualPawns();
+
+    auto SpawnOne = [this, World](int32 PlayerId, int32 TileIndex, int32 SlotInTile, int32 TotalOnTile)
+    {
+        FActorSpawnParameters SpawnParams;
+        SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        ACityPawn* Pawn = World->SpawnActor<ACityPawn>(GetActorLocation(), GetActorRotation(), SpawnParams);
+        if (!Pawn)
+        {
+            return;
+        }
+        Pawn->ConfigureForPlayer(PlayerId);
+        Pawn->PlaceOnBoardTile(this, TileIndex, SlotInTile, TotalOnTile);
+        VisualPawns.Add(PlayerId, Pawn);
+    };
+
+    if (bFiveOnSameTile)
+    {
+        for (int32 Id = 0; Id < 5; ++Id)
+        {
+            SpawnOne(Id, 10, Id, 5);
+        }
+    }
+    else
+    {
+        const int32 CornerTiles[4] = { 0, 1, 10, 39 };
+        for (int32 Id = 0; Id < 4; ++Id)
+        {
+            SpawnOne(Id, CornerTiles[Id], 0, 1);
+        }
+    }
 }

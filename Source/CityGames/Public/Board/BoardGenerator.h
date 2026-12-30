@@ -2,8 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "CityGamesTypes.h"
 #include "BoardGenerator.generated.h"
 
+class ACityPawn;
 class UCameraComponent;
 class UDirectionalLightComponent;
 class UInstancedStaticMeshComponent;
@@ -11,6 +13,7 @@ class UMaterialInstanceDynamic;
 class USceneComponent;
 class USkyLightComponent;
 class UStaticMeshComponent;
+class UTextRenderComponent;
 
 UCLASS()
 class CITYGAMES_API ABoardGenerator : public AActor
@@ -40,6 +43,15 @@ public:
     UFUNCTION(BlueprintPure, Category = "Board")
     FVector GetRecommendedCameraWorldLocation() const;
 
+    UFUNCTION(BlueprintCallable, Category = "Board")
+    void SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries);
+
+    UFUNCTION(BlueprintCallable, Category = "Board")
+    void SpawnShowcasePawns(bool bFiveOnSameTile);
+
+    UFUNCTION(BlueprintCallable, Category = "Board")
+    void ClearVisualPawns();
+
     double GetTileSize() const { return TileSize; }
     double GetTileHeight() const { return TileHeight; }
 
@@ -68,6 +80,21 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board")
     TObjectPtr<USkyLightComponent> FillLight;
 
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board")
+    TObjectPtr<UTextRenderComponent> CornerLabel0;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board")
+    TObjectPtr<UTextRenderComponent> CornerLabel10;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board")
+    TObjectPtr<UTextRenderComponent> CornerLabel20;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board")
+    TObjectPtr<UTextRenderComponent> CornerLabel30;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<ACityPawn>> VisualPawns;
+
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> BaseMaterial;
 
@@ -90,13 +117,13 @@ public:
     double BaseThickness = 10.0;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout")
-    double CameraPitchDeg = 70.0;
+    double CameraPitchDeg = 76.0;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout")
     double VerticalFovDeg = 50.0;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout")
-    double SafeMarginRatio = 0.05;
+    double SafeMarginRatio = 0.14;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout")
     double AspectRatio = 16.0 / 9.0;

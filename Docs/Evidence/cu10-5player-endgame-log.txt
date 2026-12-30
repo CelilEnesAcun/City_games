@@ -1,0 +1,33 @@
+=== CityGames Mac Raporu ===
+Durum: Finished | Tur: 12/12 | AktifOyuncu: -1 | Kazanan: 0 | BitisNedeni: MaxRoundsReached
+SonZar: (1, 1) | Bilgi: Oyuncu 3: Sans Karti 1: +100 odul.
+--- Oyuncular ---
+P0 [Ali] | Kare=3 | Bakiye=664 | MulkSayisi=1 | MulkDegeri=60 | NetDeger=724 | Host=1 | Iflas=0 | Kopuk=0 | Aktif=0
+P1 [Ayse] | Kare=7 | Bakiye=563 | MulkSayisi=0 | MulkDegeri=0 | NetDeger=563 | Host=0 | Iflas=0 | Kopuk=0 | Aktif=0
+P2 [Deniz] | Kare=9 | Bakiye=450 | MulkSayisi=1 | MulkDegeri=200 | NetDeger=650 | Host=0 | Iflas=0 | Kopuk=0 | Aktif=0
+P3 [Ece] | Kare=7 | Bakiye=563 | MulkSayisi=0 | MulkDegeri=0 | NetDeger=563 | Host=0 | Iflas=0 | Kopuk=0 | Aktif=0
+P4 [Mert] | Kare=0 | Bakiye=500 | MulkSayisi=0 | MulkDegeri=0 | NetDeger=500 | Host=0 | Iflas=0 | Kopuk=1 | Aktif=0
+--- Mulk Sahiplikleri ---
+Kare 3 -> Oyuncu 0
+Kare 5 -> Oyuncu 2
+--- Tur Gunlugu ---
+Tur 1 | Oyuncu 0 | Zar=(1,2) | YeniKare=3 | Players=[P0@3:$440,P1@0:$500,P2@0:$500,P3@0:$500,P4@0:$500] | Owners=[-1,-1,-1,0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Liman Yolu mulku 60 karsiliginda satin alindi.
+Tur 2 | Oyuncu 1 | Zar=(1,2) | YeniKare=3 | Players=[P0@3:$452,P1@3:$488,P2@0:$500,P3@0:$500,P4@0:$500] | Owners=[-1,-1,-1,0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Liman Yolu karesinde Oyuncu 0'e 12 kira odendi.
+Tur 3 | Oyuncu 2 | Zar=(2,3) | YeniKare=5 | Players=[P0@3:$452,P1@3:$488,P2@5:$300,P3@0:$500,P4@0:$500] | Owners=[-1,-1,-1,0,-1,2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Kuzey Istasyonu mulku 200 karsiliginda satin alindi.
+Tur 4 | Oyuncu 3 | Zar=(1,2) | YeniKare=3 | Players=[P0@3:$464,P1@3:$488,P2@5:$300,P3@3:$488,P4@0:$500] | Owners=[-1,-1,-1,0,-1,2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Liman Yolu karesinde Oyuncu 0'e 12 kira odendi.
+Tur 5 | Oyuncu 0 | Zar=(1,1) | YeniKare=1 | Players=[P0@1:$664,P1@3:$488,P2@5:$300,P3@3:$488,P4@0:$500] | Owners=[-1,-1,-1,0,-1,2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Baslangic gecildi (+200). Kiyi Sokagi satin alinmadi.
+Tur 6 | Oyuncu 1 | Zar=(1,1) | YeniKare=5 | Players=[P0@1:$664,P1@5:$463,P2@5:$325,P3@3:$488,P4@0:$500] | Owners=[-1,-1,-1,0,-1,2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Kuzey Istasyonu karesinde Oyuncu 2'e 25 kira odendi.
+Tur 7 | Oyuncu 2 | Zar=(1,1) | YeniKare=7 | Players=[P0@1:$664,P1@5:$463,P2@7:$425,P3@3:$488,P4@0:$500] | Owners=[-1,-1,-1,0,-1,2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Sans Karti 1: +100 odul.
+Tur 8 | Oyuncu 3 | Zar=(1,1) | YeniKare=5 | Players=[P0@1:$664,P1@5:$463,P2@7:$450,P3@5:$463,P4@0:$500] | Owners=[-1,-1,-1,0,-1,2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Kuzey Istasyonu karesinde Oyuncu 2'e 25 kira odendi.
+Tur 9 | Oyuncu 0 | Zar=(1,1) | YeniKare=3 | Players=[P0@3:$664,P1@5:$463,P2@7:$450,P3@5:$463,P4@0:$500] | Owners=[-1,-1,-1,0,-1,2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Kendi mulkune (Liman Yolu) geldi.
+Tur 10 | Oyuncu 1 | Zar=(1,1) | YeniKare=7 | Players=[P0@3:$664,P1@7:$563,P2@7:$450,P3@5:$463,P4@0:$500] | Owners=[-1,-1,-1,0,-1,2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Sans Karti 1: +100 odul.
+Tur 11 | Oyuncu 2 | Zar=(1,1) | YeniKare=9 | Players=[P0@3:$664,P1@7:$563,P2@9:$450,P3@5:$463,P4@0:$500] | Owners=[-1,-1,-1,0,-1,2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Kemerli Meydan satin alinmadi.
+Tur 12 | Oyuncu 3 | Zar=(1,1) | YeniKare=7 | Players=[P0@3:$664,P1@7:$563,P2@9:$450,P3@7:$563,P4@0:$500] | Owners=[-1,-1,-1,0,-1,2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Sans Karti 1: +100 odul.
+
+--- ACityHud EndGame Ekrani Siralamasi ---
+EndScreenVisible=1 | WinnerPlayerId=0 | Banner=Oyun bitti: Maksimum tur sayısına ulaşıldı.
+#1 P0 [Ali] | Nakit=664 | MulkDegeri=60 | NetDeger=724 | Iflas=0 | Kopuk=0
+#2 P2 [Deniz] | Nakit=450 | MulkDegeri=200 | NetDeger=650 | Iflas=0 | Kopuk=0
+#3 P1 [Ayse] | Nakit=563 | MulkDegeri=0 | NetDeger=563 | Iflas=0 | Kopuk=0
+#4 P3 [Ece] | Nakit=563 | MulkDegeri=0 | NetDeger=563 | Iflas=0 | Kopuk=0
+#5 P4 [Mert] | Nakit=500 | MulkDegeri=0 | NetDeger=500 | Iflas=0 | Kopuk=1

@@ -17,5 +17,10 @@ public class CityGames : ModuleRules
             "SlateCore",
             "UMG"
         });
+
+        if (target.bBuildEditor)
+        {
+            PrivateDependencyModuleNames.Add("UnrealEd");
+        }
     }
 }

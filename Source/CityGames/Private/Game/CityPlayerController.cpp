@@ -1,14 +1,22 @@
 #include "Game/CityPlayerController.h"
 
+#include "Board/BoardGenerator.h"
 #include "Game/CityGameMode.h"
 #include "Game/CityGameState.h"
 #include "Game/CityPlayerState.h"
+#include "UI/CityHud.h"
 #include "CityEconomyHud.h"
 #include "CityLanLobbyUi.h"
 #include "CityTurnHud.h"
 
 #include "Engine/World.h"
+#include "HAL/PlatformMisc.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "Net/UnrealNetwork.h"
+#include "UnrealClient.h"
 
 #include <string>
 
@@ -29,6 +37,277 @@ ACityPlayerController::ACityPlayerController(FVTableHelper& Helper)
 }
 
 ACityPlayerController::~ACityPlayerController() = default;
+
+void ACityPlayerController::BeginPlay()
+{
+    Super::BeginPlay();
+
+    if (IsLocalController())
+    {
+        bAutoManageActiveCameraTarget = false;
+        bShowMouseCursor = true;
+
+        if (AActor* Board = UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass()))
+        {
+            SetViewTarget(Board);
+        }
+
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
+        const TCHAR* CmdLine = FCommandLine::Get();
+        if (FParse::Value(CmdLine, TEXT("CityCaptureMode="), CaptureMode) &&
+            FParse::Value(CmdLine, TEXT("CityCaptureOut="), CaptureOutPath))
+        {
+            bCaptureActive = true;
+            bCaptureScenePrepared = false;
+            bCaptureRequested = false;
+            CaptureTimerSec = 0.0f;
+            bShowcasePawnsLocked = true;
+            UE_LOG(LogTemp, Log, TEXT("CityCapture enabled: mode=%s out=%s"), *CaptureMode, *CaptureOutPath);
+        }
+
+        if (FParse::Value(CmdLine, TEXT("CityLanAutoRole="), LanAutoRole) &&
+            FParse::Value(CmdLine, TEXT("CityLanLogOut="), LanAutoLogOutPath))
+        {
+            bLanAutoActive = true;
+            bLanAutoStarted = false;
+            bLanAutoLogWritten = false;
+            LanAutoElapsedSec = 0.0f;
+            LanAutoPostLogSec = 0.0f;
+            UE_LOG(LogTemp, Log, TEXT("CityLanAuto enabled: role=%s out=%s"), *LanAutoRole, *LanAutoLogOutPath);
+        }
+#endif
+    }
+}
+
+void ACityPlayerController::PlayerTick(float DeltaTime)
+{
+    Super::PlayerTick(DeltaTime);
+
+    if (!IsLocalController())
+    {
+        return;
+    }
+
+    if (AActor* CurrentTarget = GetViewTarget(); !Cast<ABoardGenerator>(CurrentTarget))
+    {
+        if (AActor* Board = UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass()))
+        {
+            bAutoManageActiveCameraTarget = false;
+            SetViewTarget(Board);
+        }
+    }
+
+    if (!bShowcasePawnsLocked)
+    {
+        UWorld* World = GetWorld();
+        ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+        ABoardGenerator* Board = World ? Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass())) : nullptr;
+        if (GS && Board && GS->PlayerSummaries.Num() > 0)
+        {
+            uint32 Hash = GetTypeHash(GS->PlayerSummaries.Num());
+            for (const FCityPlayerSummary& S : GS->PlayerSummaries)
+            {
+                Hash = HashCombine(Hash, GetTypeHash(S.PlayerId));
+                Hash = HashCombine(Hash, GetTypeHash(S.TileIndex));
+                Hash = HashCombine(Hash, GetTypeHash(S.bDisconnected ? 1 : 0));
+            }
+            if (Hash != LastSyncedSummaryHash)
+            {
+                LastSyncedSummaryHash = Hash;
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+            }
+        }
+    }
+
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
+    HandleAutomationTick(DeltaTime);
+#endif
+}
+
+void ACityPlayerController::HandleAutomationTick(float DeltaTime)
+{
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
+    if (bCaptureActive)
+    {
+        if (!bCaptureScenePrepared)
+        {
+            ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass()));
+            ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>();
+            ACityGameState* GS = World->GetGameState<ACityGameState>();
+            ACityHud* Hud = Cast<ACityHud>(GetHUD());
+            if (!Board || !GS || !Hud)
+            {
+                return;
+            }
+
+            SetViewTarget(Board);
+            const TArray<FString> FiveNames = { TEXT("Ali"), TEXT("Ayse"), TEXT("Deniz"), TEXT("Ece"), TEXT("Mert") };
+
+            if (CaptureMode.Equals(TEXT("board_hud"), ESearchCase::IgnoreCase))
+            {
+                if (GM)
+                {
+                    GM->StartMatchWithPlayers(FiveNames, 1500, 40);
+                    GM->HandleRollDiceRequest(0, 1, 2);
+                    GM->HandlePurchaseDecision(0, true);
+                    GM->HandleRollDiceRequest(1, 2, 3);
+                    GM->HandlePurchaseDecision(1, true);
+                }
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+            }
+            else if (CaptureMode.Equals(TEXT("hud_modal"), ESearchCase::IgnoreCase))
+            {
+                if (GM)
+                {
+                    GM->StartMatchWithPlayers(FiveNames, 1500, 40);
+                    GM->HandleRollDiceRequest(0, 1, 2); // tile 3 unowned offer modal
+                }
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+            }
+            else if (CaptureMode.Equals(TEXT("pawns_corners"), ESearchCase::IgnoreCase))
+            {
+                if (GM)
+                {
+                    GM->StartMatchWithPlayers({ TEXT("P1"), TEXT("P2"), TEXT("P3"), TEXT("P4") }, 1500, 40);
+                    GM->SetPlayerTileIndexForTest(0, 0);
+                    GM->SetPlayerTileIndexForTest(1, 1);
+                    GM->SetPlayerTileIndexForTest(2, 10);
+                    GM->SetPlayerTileIndexForTest(3, 39);
+                }
+                Board->SpawnShowcasePawns(false);
+            }
+            else if (CaptureMode.Equals(TEXT("pawns_five"), ESearchCase::IgnoreCase))
+            {
+                if (GM)
+                {
+                    GM->StartMatchWithPlayers(FiveNames, 1500, 40);
+                    for (int32 i = 0; i < 5; ++i)
+                    {
+                        GM->SetPlayerTileIndexForTest(i, 10);
+                    }
+                }
+                Board->SpawnShowcasePawns(true);
+            }
+            else if (CaptureMode.Equals(TEXT("endgame_5p"), ESearchCase::IgnoreCase))
+            {
+                if (GM)
+                {
+                    GM->StartMatchWithPlayers(FiveNames, 500, 2);
+                    GM->HandleRollDiceRequest(0, 1, 2);
+                    GM->HandlePurchaseDecision(0, true);
+                    GM->HandleRollDiceRequest(1, 1, 2);
+                }
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+                Hud->ApplyEndGameSnapshot(ECityEndReason::MaxRoundsReached, GS->PlayerSummaries);
+                GS->MatchPhase = ECityMatchPhase::Finished;
+                GS->EndReason = ECityEndReason::MaxRoundsReached;
+                GS->WinnerPlayerId = Hud->WinnerPlayerId;
+            }
+
+            bCaptureScenePrepared = true;
+            CaptureTimerSec = 0.0f;
+            return;
+        }
+
+        CaptureTimerSec += DeltaTime;
+        if (!bCaptureRequested && CaptureTimerSec >= 1.2f)
+        {
+            FPaths::MakeStandardFilename(CaptureOutPath);
+            FScreenshotRequest::RequestScreenshot(CaptureOutPath, /*bShowUI=*/true, /*bAddFilenameSuffix=*/false);
+            bCaptureRequested = true;
+            CaptureTimerSec = 0.0f;
+            UE_LOG(LogTemp, Log, TEXT("CityCapture requested screenshot: %s"), *CaptureOutPath);
+        }
+        else if (bCaptureRequested && (CaptureTimerSec >= 2.0f || (CaptureTimerSec >= 0.4f && FPaths::FileExists(CaptureOutPath))))
+        {
+            UE_LOG(LogTemp, Log, TEXT("CityCapture done (exists=%d): %s"), FPaths::FileExists(CaptureOutPath) ? 1 : 0, *CaptureOutPath);
+            bCaptureActive = false;
+            FPlatformMisc::RequestExit(false);
+        }
+    }
+
+    if (bLanAutoActive)
+    {
+        LanAutoElapsedSec += DeltaTime;
+        ACityGameState* GS = World->GetGameState<ACityGameState>();
+        ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>();
+
+        if (LanAutoElapsedSec > 35.0f)
+        {
+            if (GS && !bLanAutoLogWritten)
+            {
+                GS->SaveTurnLogReportToFile(LanAutoLogOutPath);
+                bLanAutoLogWritten = true;
+            }
+            UE_LOG(LogTemp, Warning, TEXT("CityLanAuto timeout on role=%s"), *LanAutoRole);
+            bLanAutoActive = false;
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+
+        if (LanAutoRole.Equals(TEXT("host"), ESearchCase::IgnoreCase))
+        {
+            if (!bLanAutoStarted && GM && GS && GS->PlayerArray.Num() >= 2)
+            {
+                if (GM->StartRegisteredLanMatch(500, 40))
+                {
+                    // Deterministic CU10 sequence matching FU4/FU3 verification.
+                    GM->HandleRollDiceRequest(0, 1, 2);       // P0 -> tile 3 (Liman Yolu, 60)
+                    GM->HandlePurchaseDecision(0, true);      // P0 buys tile 3 (500 -> 440)
+                    GM->HandleRollDiceRequest(1, 1, 2);       // P1 -> tile 3 pays 12 rent (452 / 488)
+                    GM->SetPlayerTileIndexForTest(0, 39);     // Prepare 39 -> 0 -> 1 wrap-around
+                    GM->HandleRollDiceRequest(0, 1, 1);       // P0 -> tile 1 (+200 PassStartBonus -> 652)
+                    GM->HandlePurchaseDecision(0, false);     // Complete turn 3
+                    bLanAutoStarted = true;
+                    LanAutoPostLogSec = 0.0f;
+                    UE_LOG(LogTemp, Log, TEXT("CityLanAuto host completed 3 deterministic turns."));
+                }
+            }
+            else if (bLanAutoStarted)
+            {
+                LanAutoPostLogSec += DeltaTime;
+                if (!bLanAutoLogWritten && LanAutoPostLogSec >= 1.0f && GS)
+                {
+                    const bool bSaved = GS->SaveTurnLogReportToFile(LanAutoLogOutPath);
+                    UE_LOG(LogTemp, Log, TEXT("CityLanAuto host saved log (%d): %s"), bSaved ? 1 : 0, *LanAutoLogOutPath);
+                    bLanAutoLogWritten = true;
+                    LanAutoPostLogSec = 0.0f;
+                }
+                else if (bLanAutoLogWritten && LanAutoPostLogSec >= 3.0f)
+                {
+                    bLanAutoActive = false;
+                    FPlatformMisc::RequestExit(false);
+                }
+            }
+        }
+        else if (LanAutoRole.Equals(TEXT("client"), ESearchCase::IgnoreCase))
+        {
+            if (GS && GS->CompletedTurns >= 3)
+            {
+                LanAutoPostLogSec += DeltaTime;
+                if (!bLanAutoLogWritten && LanAutoPostLogSec >= 1.0f)
+                {
+                    const bool bSaved = GS->SaveTurnLogReportToFile(LanAutoLogOutPath);
+                    UE_LOG(LogTemp, Log, TEXT("CityLanAuto client saved log (%d): %s"), bSaved ? 1 : 0, *LanAutoLogOutPath);
+                    bLanAutoLogWritten = true;
+                    LanAutoPostLogSec = 0.0f;
+                }
+                else if (bLanAutoLogWritten && LanAutoPostLogSec >= 2.5f)
+                {
+                    bLanAutoActive = false;
+                    FPlatformMisc::RequestExit(false);
+                }
+            }
+        }
+    }
+#endif
+}
 
 bool ACityPlayerController::HostLanSession(const FString& HostName, int32 Port, FString& OutError)
 {
@@ -202,6 +481,113 @@ void ACityPlayerController::ClientNotifyJoinRejected_Implementation(const FStrin
 {
     UE_LOG(LogTemp, Warning, TEXT("ACityPlayerController: join rejected: %s"), *Reason);
     NotifyConnectionFailed(Reason);
+}
+
+void ACityPlayerController::ServerStartLanMatch_Implementation(int32 InitialBalance, int32 MaxTurns)
+{
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
+    const ACityPlayerState* CityPS = GetPlayerState<ACityPlayerState>();
+    if (!CityPS || !CityPS->bIsHost)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("ACityPlayerController::ServerStartLanMatch rejected: caller is not host."));
+        return;
+    }
+
+    if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+    {
+        GM->StartRegisteredLanMatch(InitialBalance, MaxTurns);
+    }
+}
+
+void ACityPlayerController::CityStartMatch(int32 InitialBalance, int32 MaxTurns)
+{
+    ServerStartLanMatch(InitialBalance, MaxTurns);
+}
+
+void ACityPlayerController::CityStartDemoMatch(int32 PlayerCount, int32 InitialBalance, int32 MaxTurns)
+{
+    UWorld* World = GetWorld();
+    ACityGameMode* GM = World ? World->GetAuthGameMode<ACityGameMode>() : nullptr;
+    if (!GM)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("CityStartDemoMatch requires server authority."));
+        return;
+    }
+
+    const int32 ClampedCount = FMath::Clamp(PlayerCount, 2, 5);
+    TArray<FString> Names;
+    Names.Reserve(ClampedCount);
+    for (int32 Idx = 0; Idx < ClampedCount; ++Idx)
+    {
+        Names.Add(FString::Printf(TEXT("Oyuncu%d"), Idx + 1));
+    }
+    GM->StartMatchWithPlayers(Names, InitialBalance, MaxTurns);
+}
+
+void ACityPlayerController::CityRoll()
+{
+    ServerRequestRollDice();
+}
+
+void ACityPlayerController::CityBuy()
+{
+    ServerRequestPurchaseDecision(true);
+}
+
+void ACityPlayerController::CityPass()
+{
+    ServerRequestPurchaseDecision(false);
+}
+
+void ACityPlayerController::CityExportLog(const FString& FileName)
+{
+    UWorld* World = GetWorld();
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (!GS)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("CityExportLog failed: no ACityGameState."));
+        return;
+    }
+
+    const FString SafeName = FileName.IsEmpty() ? TEXT("turn_log.txt") : FPaths::GetCleanFilename(FileName);
+    const FString FullPath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("CityGamesLogs"), SafeName);
+    if (GS->SaveTurnLogReportToFile(FullPath))
+    {
+        UE_LOG(LogTemp, Log, TEXT("CityExportLog saved: %s"), *FullPath);
+    }
+    else
+    {
+        UE_LOG(LogTemp, Warning, TEXT("CityExportLog failed to save: %s"), *FullPath);
+    }
+}
+
+void ACityPlayerController::CityHostLan(int32 Port)
+{
+    FString Error;
+    if (!HostLanSession(TEXT("Host"), Port, Error))
+    {
+        UE_LOG(LogTemp, Warning, TEXT("CityHostLan rejected: %s"), *Error);
+        return;
+    }
+
+    ClientTravel(TEXT("/Game/Maps/CityBoardMap?listen"), TRAVEL_Absolute);
+}
+
+void ACityPlayerController::CityJoinLan(const FString& Address, int32 Port)
+{
+    FString Error;
+    if (!JoinLanSession(Address, Port, Error))
+    {
+        UE_LOG(LogTemp, Warning, TEXT("CityJoinLan rejected: %s"), *Error);
+        return;
+    }
+
+    ClientTravel(FString::Printf(TEXT("%s:%d"), *Address, Port), TRAVEL_Absolute);
 }
 
 int32 ACityPlayerController::ResolveEffectivePlayerId() const

@@ -3,6 +3,7 @@
 #include "Board/BoardGenerator.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -40,6 +41,7 @@ namespace
 ACityPawn::ACityPawn()
 {
     PrimaryActorTick.bCanEverTick = false;
+    SetActorEnableCollision(false);
 
     SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
     RootComponent = SceneRoot;
@@ -47,6 +49,17 @@ ACityPawn::ACityPawn()
     PawnMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PawnMesh"));
     PawnMesh->SetupAttachment(SceneRoot);
     PawnMesh->SetMobility(EComponentMobility::Movable);
+    PawnMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+    LabelComponent = CreateDefaultSubobject<UTextRenderComponent>(TEXT("LabelComponent"));
+    LabelComponent->SetupAttachment(SceneRoot);
+    LabelComponent->SetMobility(EComponentMobility::Movable);
+    LabelComponent->SetHorizontalAlignment(EHTA_Center);
+    LabelComponent->SetVerticalAlignment(EVRTA_TextCenter);
+    LabelComponent->SetWorldSize(42.0f);
+    LabelComponent->SetTextRenderColor(FColor::White);
+    LabelComponent->SetRelativeRotation(FRotator(90.0, 90.0, 0.0));
+    LabelComponent->SetRelativeLocation(FVector(0.0, 0.0, PawnHeight * 0.65 + 24.0));
 }
 
 bool ACityPawn::ConfigureForPlayer(int32 InPlayerId)
@@ -78,6 +91,13 @@ bool ACityPawn::ConfigureForPlayer(int32 InPlayerId)
         PawnMesh->SetRelativeScale3D(FVector(RadiusScale, RadiusScale, HeightScale));
         const double MeshRelativeZ = (HeightScale * BasicShapeSizeCm - PawnHeight) * 0.5;
         PawnMesh->SetRelativeLocation(FVector(0.0, 0.0, MeshRelativeZ));
+
+        if (LabelComponent)
+        {
+            LabelComponent->SetText(FText::FromString(ShortTag));
+            LabelComponent->SetRelativeLocation(FVector(0.0, 0.0, MeshRelativeZ + HeightScale * BasicShapeSizeCm * 0.5 + 24.0));
+            LabelComponent->SetRelativeRotation(FRotator(90.0, 90.0, 0.0));
+        }
 
         if (!PawnMaterial)
         {

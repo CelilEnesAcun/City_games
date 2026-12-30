@@ -100,19 +100,19 @@ Aşağıdaki taslak `16:9` ekranda 11×11 tahta, 4 köşe indeksi ve çevresinde
 - [x] `docs/board-view` dalı açıldı ve `Docs/Furkan.md` içinde yalnızca `FU0` işaretlendi.
 
 ### FU1 · İlk ortak harita
-- [ ] 4 köşe (`0, 10, 20, 30`) ve 36 normal kare olmak üzere toplam 40 kare eksiksiz görünüyor.
-- [ ] `0 → 9`, `10 → 19`, `20 → 29`, `30 → 39` sıralaması saat yönünde ve `39 → 0` kapanışı doğru.
-- [ ] Kamera kadrajında 4 köşe ve 40 karenin tamamı kesilmeden tek ekranda yer alıyor.
-- [ ] Taban, normal kareler, köşeler ve ışıklandırma birbirinden net biçimde ayrılıyor.
-- [ ] Hem Editor hem oyun modundan alınan ekran görüntüleri PR/incelemeye eklendi.
+- [x] 4 köşe (`0, 10, 20, 30`) ve 36 normal kare olmak üzere toplam 40 kare eksiksiz görünüyor.
+- [x] `0 → 9`, `10 → 19`, `20 → 29`, `30 → 39` sıralaması saat yönünde ve `39 → 0` kapanışı doğru.
+- [x] Kamera kadrajında 4 köşe ve 40 karenin tamamı kesilmeden tek ekranda yer alıyor.
+- [x] Taban, normal kareler, köşeler ve ışıklandırma birbirinden net biçimde ayrılıyor.
+- [x] Hem Editor hem oyun modundan alınan ekran görüntüleri PR/incelemeye eklendi.
 
 ### FU2 · Piyon yerleşimi
-- [ ] `0`, `1`, `10` ve `39` numaralı karelerde piyonlar kare yüzeyinin üstünde (gömülmeden/uçmadan) ve merkezde görünüyor.
-- [ ] 4–5 oyuncu piyonu yalnızca renkle değil şekil ve kısa etiketle de ayırt ediliyor.
-- [ ] Aynı karede 4–5 piyon olduğunda alt-ofset yerleşimi çakışma yapmadan kare içinde kalıyor.
+- [x] `0`, `1`, `10` ve `39` numaralı karelerde piyonlar kare yüzeyinin üstünde (gömülmeden/uçmadan) ve merkezde görünüyor.
+- [x] 4–5 oyuncu piyonu yalnızca renkle değil şekil ve kısa etiketle de ayırt ediliyor.
+- [x] Aynı karede 4–5 piyon olduğunda alt-ofset yerleşimi çakışma yapmadan kare içinde kalıyor.
 
 ### FU6 · Görsel iyileştirme ve çözünürlük kontrolü
-- [ ] `1280×720` çözünürlükte hiçbir HUD düğmesi/paneli birbiriyle veya 40 kareyle örtüşmüyor.
-- [ ] `1920×1080` çözünürlükte hiçbir HUD düğmesi/paneli birbiriyle veya 40 kareyle örtüşmüyor.
-- [ ] Zar yüzleri sunucunun gönderdiği sonuçla birebir eşleşiyor.
+- [x] `1280×720` çözünürlükte hiçbir HUD düğmesi/paneli birbiriyle veya 40 kareyle örtüşmüyor.
+- [x] `1920×1080` çözünürlükte hiçbir HUD düğmesi/paneli birbiriyle veya 40 kareyle örtüşmüyor.
+- [x] Zar yüzleri sunucunun gönderdiği sonuçla birebir eşleşiyor.
 - [ ] `39 → 0 → 1` hareket animasyonu `0` köşesinden geçerek akıcı ve anlaşılır oynuyor.

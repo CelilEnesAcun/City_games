@@ -23,6 +23,8 @@ public:
     UFUNCTION(BlueprintPure, Category = "CityGames|Player")
     int32 GetEffectiveCityPlayerId() const;
 
+    virtual void BeginPlay() override;
+    virtual void PlayerTick(float DeltaTime) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
     UPROPERTY(BlueprintReadOnly, Category = "CityGames|LAN")
@@ -64,8 +66,53 @@ public:
     UFUNCTION(Client, Reliable)
     void ClientNotifyJoinRejected(const FString& Reason);
 
+    UFUNCTION(Server, Reliable)
+    void ServerStartLanMatch(int32 InitialBalance, int32 MaxTurns);
+
+    UFUNCTION(Exec)
+    void CityStartMatch(int32 InitialBalance = 1500, int32 MaxTurns = 40);
+
+    UFUNCTION(Exec)
+    void CityStartDemoMatch(int32 PlayerCount = 5, int32 InitialBalance = 1500, int32 MaxTurns = 40);
+
+    UFUNCTION(Exec)
+    void CityRoll();
+
+    UFUNCTION(Exec)
+    void CityBuy();
+
+    UFUNCTION(Exec)
+    void CityPass();
+
+    UFUNCTION(Exec)
+    void CityExportLog(const FString& FileName = TEXT("turn_log.txt"));
+
+    UFUNCTION(Exec)
+    void CityHostLan(int32 Port = 7777);
+
+    UFUNCTION(Exec)
+    void CityJoinLan(const FString& Address, int32 Port = 7777);
+
 private:
     int32 ResolveEffectivePlayerId() const;
+    void HandleAutomationTick(float DeltaTime);
 
     TUniquePtr<FCityLanClientState> LanClientState;
+    bool bShowcasePawnsLocked = false;
+    uint32 LastSyncedSummaryHash = 0;
+
+    bool bCaptureActive = false;
+    bool bCaptureScenePrepared = false;
+    bool bCaptureRequested = false;
+    float CaptureTimerSec = 0.0f;
+    FString CaptureMode;
+    FString CaptureOutPath;
+
+    bool bLanAutoActive = false;
+    bool bLanAutoStarted = false;
+    bool bLanAutoLogWritten = false;
+    float LanAutoElapsedSec = 0.0f;
+    float LanAutoPostLogSec = 0.0f;
+    FString LanAutoRole;
+    FString LanAutoLogOutPath;
 };

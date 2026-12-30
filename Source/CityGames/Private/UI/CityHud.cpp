@@ -1,9 +1,13 @@
 #include "UI/CityHud.h"
 
+#include "Game/CityGameState.h"
+#include "Game/CityPlayerController.h"
+
 #include "CanvasItem.h"
 #include "Containers/StringConv.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
 
 #include "CityEconomyHud.h"
 #include "CityEndGameUi.h"
@@ -240,6 +244,46 @@ namespace
     }
 }
 
+void ACityHud::SyncFromGameState()
+{
+    UWorld* World = GetWorld();
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (!GS || GS->MatchPhase == ECityMatchPhase::MainMenu)
+    {
+        return;
+    }
+
+    ActivePlayerId = GS->ActivePlayerId;
+    LastServerDie1 = GS->LastDie1;
+    LastServerDie2 = GS->LastDie2;
+
+    if (const ACityPlayerController* PC = Cast<ACityPlayerController>(GetOwningPlayerController()))
+    {
+        LocalPlayerId = PC->GetEffectiveCityPlayerId();
+        bRollButtonEnabled = PC->CanLocalPlayerRoll(GS);
+    }
+
+    if (GS->MatchPhase == ECityMatchPhase::Finished)
+    {
+        if (!bShowEndScreen || EndReason != GS->EndReason || SortedStandings.Num() != GS->PlayerSummaries.Num())
+        {
+            ApplyEndGameSnapshot(GS->EndReason, GS->PlayerSummaries);
+        }
+        return;
+    }
+
+    BannerMessage = GS->LastStatusBanner;
+    SortedStandings = GS->PlayerSummaries;
+    if (GS->PendingOffer.bVisible)
+    {
+        OpenPurchaseModal(GS->PendingOffer);
+    }
+    else if (bPurchaseModalOpen)
+    {
+        CloseAllModals();
+    }
+}
+
 void ACityHud::DrawHUD()
 {
     Super::DrawHUD();
@@ -249,6 +293,8 @@ void ACityHud::DrawHUD()
         return;
     }
 
+    SyncFromGameState();
+
     const CityGames::FScreenResolution Res{static_cast<int>(Canvas->SizeX), static_cast<int>(Canvas->SizeY)};
     const CityGames::FHudLayoutZones Zones = CityGames::ComputeHudLayout(Res);
     if (!CityGames::VerifyHudLayoutNonOverlapping(Zones, Res))
@@ -256,15 +302,16 @@ void ACityHud::DrawHUD()
         return;
     }
 
-    UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+    const bool bLargeViewport = Canvas->SizeX >= 1600.0f;
+    UFont* Font = GEngine ? (bLargeViewport ? GEngine->GetMediumFont() : GEngine->GetSmallFont()) : nullptr;
     const FLinearColor PanelBg(0.05f, 0.08f, 0.12f, 0.86f);
     const FLinearColor PanelBorder(0.40f, 0.65f, 0.85f, 0.90f);
     const FLinearColor ModalBg(0.08f, 0.10f, 0.16f, 0.94f);
     const FLinearColor ModalBorder(0.95f, 0.78f, 0.28f, 0.95f);
     const FLinearColor TextPrimary(0.95f, 0.97f, 1.0f, 1.0f);
     const FLinearColor TextAccent(0.98f, 0.84f, 0.36f, 1.0f);
-    constexpr double Pad = 12.0;
-    constexpr double LineStep = 20.0;
+    const double Pad = bLargeViewport ? 16.0 : 12.0;
+    const double LineStep = bLargeViewport ? 26.0 : 20.0;
 
     // Top-left: Active turn panel
     DrawPanelRect(Canvas, Zones.ActiveTurnPanel, PanelBg, PanelBorder);

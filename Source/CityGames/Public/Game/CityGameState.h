@@ -55,5 +55,8 @@ public:
     UFUNCTION(BlueprintPure, Category = "CityGames|State")
     FString ExportTurnLogReport() const;
 
+    UFUNCTION(BlueprintCallable, Category = "CityGames|State")
+    bool SaveTurnLogReportToFile(const FString& FilePath) const;
+
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 };
