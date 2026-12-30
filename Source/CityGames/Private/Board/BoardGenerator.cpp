@@ -101,6 +101,18 @@ void ABoardGenerator::OnConstruction(const FTransform& Transform)
     RebuildBoard();
 }
 
+void ABoardGenerator::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    ClearVisualPawns();
+    Super::EndPlay(EndPlayReason);
+}
+
+void ABoardGenerator::Destroyed()
+{
+    ClearVisualPawns();
+    Super::Destroyed();
+}
+
 void ABoardGenerator::RebuildBoard()
 {
     CityGames::FBoardLayoutConfig Config;
@@ -114,6 +126,7 @@ void ABoardGenerator::RebuildBoard()
 
     if (!(BaseThickness > 0.0) || !std::isfinite(BaseThickness))
     {
+        // Intentionally preserves the existing 40 tile instances on invalid input (Issue #15).
         UE_LOG(LogTemp, Warning, TEXT("ABoardGenerator::RebuildBoard skipped: invalid BaseThickness."));
         return;
     }
@@ -411,6 +424,12 @@ void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSumma
         {
             continue;
         }
+        FVector ValidCenter = FVector::ZeroVector;
+        if (!GetTileWorldCenter(Summary.TileIndex, ValidCenter))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("ABoardGenerator::SyncVisualPawnsFromSummaries skipped player %d: invalid TileIndex %d."), Summary.PlayerId, Summary.TileIndex);
+            continue;
+        }
         ActivePlayerIds.Add(Summary.PlayerId);
         PlayersByTile.FindOrAdd(Summary.TileIndex).Add(Summary.PlayerId);
     }
@@ -448,6 +467,7 @@ void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSumma
         {
             const int32 PlayerId = Occupants[SlotIdx];
             ACityPawn* Pawn = nullptr;
+            bool bNewlySpawned = false;
             if (TObjectPtr<ACityPawn>* Existing = VisualPawns.Find(PlayerId))
             {
                 Pawn = Existing->Get();
@@ -463,10 +483,24 @@ void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSumma
                 }
                 const int32 ProfileId = (PlayerId >= 0 && PlayerId < 5) ? PlayerId : (PlayerId % 5);
                 Pawn->ConfigureForPlayer(ProfileId);
-                VisualPawns.Add(PlayerId, Pawn);
+                bNewlySpawned = true;
             }
 
-            Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile);
+            if (!Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile))
+            {
+                UE_LOG(LogTemp, Warning, TEXT("ABoardGenerator::SyncVisualPawnsFromSummaries failed to place player %d on tile %d."), PlayerId, TileIndex);
+                Pawn->Destroy();
+                if (!bNewlySpawned)
+                {
+                    VisualPawns.Remove(PlayerId);
+                }
+                continue;
+            }
+
+            if (bNewlySpawned)
+            {
+                VisualPawns.Add(PlayerId, Pawn);
+            }
         }
     }
 }

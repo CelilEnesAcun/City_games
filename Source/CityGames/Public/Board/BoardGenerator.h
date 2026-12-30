@@ -24,6 +24,8 @@ public:
     ABoardGenerator();
 
     virtual void OnConstruction(const FTransform& Transform) override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    virtual void Destroyed() override;
 
     UFUNCTION(BlueprintCallable, Category = "Board")
     void RebuildBoard();

@@ -227,6 +227,21 @@ bool FCityGamesPawnPlacementAndMultiPawnTest::RunTest(const FString&)
     Board->TileSize = 200.0;
     Board->ClearVisualPawns();
 
+    // Issue #20: invalid TileIndex must not leave orphan pawns at (0,0,0).
+    TArray<FCityPlayerSummary> InvalidList;
+    FCityPlayerSummary BadTileHigh;
+    BadTileHigh.PlayerId = 0;
+    BadTileHigh.DisplayName = TEXT("BadHigh");
+    BadTileHigh.TileIndex = 99;
+    InvalidList.Add(BadTileHigh);
+    FCityPlayerSummary BadTileLow;
+    BadTileLow.PlayerId = 1;
+    BadTileLow.DisplayName = TEXT("BadLow");
+    BadTileLow.TileIndex = -1;
+    InvalidList.Add(BadTileLow);
+    Board->SyncVisualPawnsFromSummaries(InvalidList);
+    TestEqual(TEXT("Invalid TileIndex spawns zero orphan pawns"), Board->VisualPawns.Num(), 0);
+
     return true;
 }
 

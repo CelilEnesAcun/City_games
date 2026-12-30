@@ -14,16 +14,15 @@ if not defined HOST_IP (
 
 set "PORT=%~2"
 if not defined PORT set "PORT=7777"
-for /f "delims=0123456789" %%C in ("%PORT%") do (
-    echo Invalid port "%PORT%". Expected an integer between 1 and 65535. 1>&2
+
+powershell -NoProfile -NonInteractive -Command "if ($env:HOST_IP -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]*$') { exit 1 }"
+if errorlevel 1 (
+    echo Invalid host address. Expected a hostname or IPv4 address using only A-Z, 0-9, '.', or '-'. 1>&2
     exit /b 1
 )
-if %PORT% LSS 1 (
-    echo Invalid port "%PORT%". Expected an integer between 1 and 65535. 1>&2
-    exit /b 1
-)
-if %PORT% GTR 65535 (
-    echo Invalid port "%PORT%". Expected an integer between 1 and 65535. 1>&2
+powershell -NoProfile -NonInteractive -Command "if ($env:PORT -notmatch '^[1-9][0-9]{0,4}$' -or [int]$env:PORT -gt 65535) { exit 1 }"
+if errorlevel 1 (
+    echo Invalid port. Expected an integer between 1 and 65535 without leading zeros. 1>&2
     exit /b 1
 )
 

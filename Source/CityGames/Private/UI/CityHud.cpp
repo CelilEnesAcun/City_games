@@ -272,6 +272,15 @@ void ACityHud::SyncFromGameState()
         return;
     }
 
+    if (bShowEndScreen || EndReason != ECityEndReason::Ongoing)
+    {
+        bShowEndScreen = false;
+        bReturnToMenuEnabled = false;
+        EndReason = ECityEndReason::Ongoing;
+        WinnerPlayerId = -1;
+        LastSyncedStateHash = 0;
+    }
+
     uint32 StateHash = GetTypeHash(static_cast<uint8>(GS->MatchPhase));
     StateHash = HashCombine(StateHash, GetTypeHash(GS->ActivePlayerId));
     StateHash = HashCombine(StateHash, GetTypeHash(GS->CompletedTurns));
@@ -283,8 +292,11 @@ void ACityHud::SyncFromGameState()
     for (const FCityPlayerSummary& Summary : GS->PlayerSummaries)
     {
         StateHash = HashCombine(StateHash, GetTypeHash(Summary.PlayerId));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.DisplayName));
         StateHash = HashCombine(StateHash, GetTypeHash(Summary.TileIndex));
         StateHash = HashCombine(StateHash, GetTypeHash(Summary.Balance));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.OwnedPropertyCount));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.PropertyValue));
         StateHash = HashCombine(StateHash, GetTypeHash(Summary.NetWorth));
         StateHash = HashCombine(StateHash, GetTypeHash(Summary.bDisconnected ? 1 : 0));
         StateHash = HashCombine(StateHash, GetTypeHash(Summary.bBankrupt ? 1 : 0));

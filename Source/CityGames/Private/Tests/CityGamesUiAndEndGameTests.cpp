@@ -96,6 +96,42 @@ bool FCityGamesHudLayoutAndDiceTest::RunTest(const FString&)
         TestFalse(TEXT("Purchase modal cleared when PendingOffer hidden"), Hud->IsPurchaseModalOpen());
         TestTrue(TEXT("Rent modal preserved when PendingOffer hidden"), Hud->IsRentModalOpen());
         TestEqual(TEXT("Rent modal banner preserved"), Hud->GetBannerMessage(), FString(TEXT("Kira odendi")));
+
+        // Issue #20: Finished -> InGame transition must clear stuck end-screen modal state, and hash must catch name/property edits.
+        FCityPlayerSummary P0;
+        P0.PlayerId = 0;
+        P0.DisplayName = TEXT("EskiAd");
+        P0.Balance = 500;
+        P0.OwnedPropertyCount = 0;
+        P0.PropertyValue = 0;
+        P0.NetWorth = 500;
+        GS->PlayerSummaries = { P0 };
+        GS->MatchPhase = ECityMatchPhase::Finished;
+        GS->EndReason = ECityEndReason::MaxRoundsReached;
+        Hud->SyncFromGameState();
+        TestTrue(TEXT("End screen shown in Finished phase"), Hud->IsEndScreenVisible());
+
+        GS->MatchPhase = ECityMatchPhase::InGame;
+        GS->EndReason = ECityEndReason::Ongoing;
+        Hud->bRentModalOpen = false;
+        Hud->SyncFromGameState();
+        TestFalse(TEXT("End screen cleared on Finished -> InGame"), Hud->IsEndScreenVisible());
+        TestFalse(TEXT("Return to menu cleared on Finished -> InGame"), Hud->IsReturnToMenuEnabled());
+        TestTrue(TEXT("EndReason reset to Ongoing"), Hud->GetEndReason() == ECityEndReason::Ongoing);
+        TestEqual(TEXT("Winner reset to -1"), Hud->GetWinnerPlayerId(), -1);
+
+        GS->PlayerSummaries[0].DisplayName = TEXT("YeniAd");
+        GS->PlayerSummaries[0].OwnedPropertyCount = 2;
+        GS->PlayerSummaries[0].PropertyValue = 160;
+        Hud->SyncFromGameState();
+        const TArray<FCityPlayerSummary> UpdatedStandings = Hud->GetSortedStandings();
+        TestEqual(TEXT("Updated standings count"), UpdatedStandings.Num(), 1);
+        if (UpdatedStandings.Num() == 1)
+        {
+            TestEqual(TEXT("Hash updated DisplayName"), UpdatedStandings[0].DisplayName, FString(TEXT("YeniAd")));
+            TestEqual(TEXT("Hash updated OwnedPropertyCount"), UpdatedStandings[0].OwnedPropertyCount, 2);
+            TestEqual(TEXT("Hash updated PropertyValue"), UpdatedStandings[0].PropertyValue, 160);
+        }
     }
 
     World->DestroyWorld(false);
