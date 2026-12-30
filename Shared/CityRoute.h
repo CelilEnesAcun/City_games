@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 
 namespace CityGames
@@ -13,6 +14,22 @@ namespace CityGames
     {
         int X;
         int Y;
+    };
+
+    [[nodiscard]] constexpr bool operator==(const FGridPosition& Lhs, const FGridPosition& Rhs)
+    {
+        return Lhs.X == Rhs.X && Lhs.Y == Rhs.Y;
+    }
+
+    [[nodiscard]] constexpr bool operator!=(const FGridPosition& Lhs, const FGridPosition& Rhs)
+    {
+        return !(Lhs == Rhs);
+    }
+
+    struct FWorldPoint
+    {
+        double X;
+        double Y;
     };
 
     // Each edge owns its starting corner. The next corner starts a new edge.
@@ -35,5 +52,53 @@ namespace CityGames
         default:
             return FGridPosition{0, EdgeLength - Offset};
         }
+    }
+
+    [[nodiscard]] constexpr bool IsCornerTile(int TileIndex)
+    {
+        return TileIndex >= 0 && TileIndex < TileCount && (TileIndex % EdgeLength == 0);
+    }
+
+    // Returns edge index 0..3 (top, right, bottom, left), or -1 if invalid.
+    [[nodiscard]] constexpr int GetEdgeIndex(int TileIndex)
+    {
+        if (TileIndex < 0 || TileIndex >= TileCount)
+        {
+            return -1;
+        }
+        return TileIndex / EdgeLength;
+    }
+
+    [[nodiscard]] constexpr std::array<FGridPosition, TileCount> BuildRouteReferenceTable()
+    {
+        std::array<FGridPosition, TileCount> Table{};
+        for (int Index = 0; Index < TileCount; ++Index)
+        {
+            const auto Pos = GetTilePosition(Index);
+            Table[static_cast<std::size_t>(Index)] = Pos ? *Pos : FGridPosition{-1, -1};
+        }
+        return Table;
+    }
+
+    inline constexpr std::array<FGridPosition, TileCount> RouteReferenceTable =
+        BuildRouteReferenceTable();
+
+    // Returns centered 2D world coordinates for tile center, or std::nullopt if invalid.
+    [[nodiscard]] constexpr std::optional<FWorldPoint> GetTileCenter(int TileIndex, double TileSpacing)
+    {
+        if (TileSpacing <= 0.0)
+        {
+            return std::nullopt;
+        }
+        const auto Tile = GetTilePosition(TileIndex);
+        if (!Tile)
+        {
+            return std::nullopt;
+        }
+        const double HalfSpan = static_cast<double>(EdgeLength) / 2.0;
+        return FWorldPoint{
+            (static_cast<double>(Tile->X) - HalfSpan) * TileSpacing,
+            (static_cast<double>(Tile->Y) - HalfSpan) * TileSpacing
+        };
     }
 }
