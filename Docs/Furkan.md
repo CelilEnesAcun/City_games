@@ -4,12 +4,16 @@
 
 **Sorumluluk** Windows derlemesi, Unreal projesi, tahta, piyonlar, arayüz ve ağ bağlantıları. Cüneyt ortak kuralları ve Ubuntu testlerini yürütür. Celil teslimleri inceler.
 
-## FU8 · Mevcut sunum dalını incelemeye hazırla
+## FU8 · PR #2 için düzeltmeler
 
-- [ ] [Sunum dalındaki](https://github.com/CelilEnesAcun/City_games/tree/feat/fu1-fu7-presentation) yedi commit'i koru. Güncel `main`i bu dala al. Çakışma olursa ortak hesapları Cüneyt ile karşılaştır.
-- [ ] Windows'ta yedi kural ve yedi sunum test dosyasını ayrı ayrı derle ve çalıştır. Hata varsa hangi dosyada ve hangi adımda oluştuğunu kaydet.
-- [ ] [Sunum PR'ını aç](https://github.com/CelilEnesAcun/City_games/compare/main...feat/fu1-fu7-presentation). Açıklamaya test edilen commit'i, derleyici sürümünü ve sonuçları ekle. Cüneyt aynı commit'i Ubuntu'da sınasın. İncelemeyi Celil'den iste.
-- [ ] Sunum hesaplarındaki düzeltmeleri kendi dalına gönder. Yeni commit oluştuğunda Cüneyt'e güncel sürümü bildir.
+[FurkanS19](https://github.com/FurkanS19) · [PR #2](https://github.com/CelilEnesAcun/City_games/pull/2) açık. Aynı PR ve `feat/fu1-fu7-presentation` dalı üzerinden devam et. Cüneyt ortak kuralları, sen arayüzü ve Windows doğrulamasını üstleniyorsun.
+
+- [x] Sunum kodunu ve testlerini gönder. `6da1f43` için Windows'ta G++ 16.2.0 ile 14/14 ve sıfır uyarı bildirildi.
+- [ ] **FU4 · Kısmi bakiye güncellemesi.** `ApplyServerEconomyUpdate` içinde ana oyuncu 99 listede yokken karşı taraf geçerli olsun. Hiçbir bakiye, mülk sayısı, açık teklif veya bildirim değişmemeli. Geçerli kira işleminde iki bakiye de güncellenmeli.
+- [ ] **FU5 · Kurucu kontrolü.** İki istemcide aynı oyuncu listesini kullanıp yalnızca `bIsHost` değerlerini değiştir. `AreClientLobbyViewsConsistent` farkı yakalamalı. Geçerli listede yalnızca bağlı kurucunun oyunu başlatabildiğini göster.
+- [ ] **FU7 · Eşit servet.** Cüneyt'in [CU9 örneklerini](Cuneyt.md) kullan. Oyuncu sırası değiştiğinde sonuç ekranı sunucudan farklı bir kazanan seçmemeli. Eşitlik kuralını iki yerde ayrı ayrı belirleme. CU8 ile gelen 64 bit servet hesabını, toplamı 32 bit sınırını geçen bir oyuncuyla da karşılaştır.
+- [ ] **FU7 · Kazanan yok.** Herkes iflas ettiğinde veya ayrıldığında `WinnerPlayerId == -1` ise kazanan ilan etme. Kurucu koptuğunda bağlantı mesajını koru. İki durumun metnini de test et.
+- [ ] Her düzeltme için ilgili sunum testine bir örnek ekle. CU8 ortak düzeltmeleri kabul edilince güncel `main`i dalına al. Windows'ta tüm testleri ve `min`/`max` makro kontrolünü tekrarla. Son SHA, derleyici, geçen/toplam ve uyarı sayısını PR #2'ye yaz. Aynı SHA'yı Ubuntu'da doğrulaması için @cuneyt-g13'e ilet.
 
 ## FU9 · Unreal projesini çalıştır
 

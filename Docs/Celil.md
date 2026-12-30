@@ -6,9 +6,10 @@
 
 ## CE0 · İlk inceleme
 
-- [ ] Furkan'ın FU8 PR'ında güncel ortak kuralların korunduğunu ve yalnızca beklenen dosyaların değiştiğini kontrol et.
-- [ ] Cüneyt'in CU8 Ubuntu raporu ile Furkan'ın Windows raporunda aynı commit'in test edildiğini doğrula. Başlangıçta yedi kural ve yedi sunum test dosyası bekleniyor.
-- [ ] Hatalar kapanınca FU8'i birleştir. Furkan'dan Unreal dalını güncelleyip FU9 testini tekrarlamasını iste.
+- [ ] Cüneyt'in CU8 düzeltme PR'ını ve testlerini incele. Eşit servet ve para aktarımı örneklerinde beklenen sonuçları kontrol et.
+- [ ] [PR #2'de](https://github.com/CelilEnesAcun/City_games/pull/2) geçersiz bakiye güncellemesi, farklı kurucu, eşit servet ve kazanan olmayan bitiş için düzeltme ve testleri incele.
+- [ ] CU8 ortak değişiklikleri alındıktan sonra Ubuntu ve Windows raporlarının aynı son commit'i ve aynı test listesini kapsadığını doğrula. İlk sürümde yedi kural ve yedi sunum testi var.
+- [ ] Açık bulguları ilgili geliştiriciye geri gönder. Kabulden sonra Furkan'ın güncel `main` ile FU9 testini tekrar ettiğini kontrol et.
 - [ ] FU9 için motor sürümünü, derleme sonucunu, Editor görüntüsünü ve satın alma/kira testini kontrol et. İkinci Windows bilgisayarında aynı sürümle açılışı doğrula veya beklemede bırak.
 - [ ] Aşama 0 kabul sonucunu kaydet. Editor açılmadan tahta aşamasına onay verme.
 
