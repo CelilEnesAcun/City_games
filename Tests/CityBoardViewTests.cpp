@@ -163,7 +163,12 @@ namespace
             }
         }
 
-        for (double BadSize : {0.0, -1.0, -200.0, std::numeric_limits<double>::quiet_NaN()})
+        for (double BadSize : {
+                 0.0,
+                 -1.0,
+                 -200.0,
+                 std::numeric_limits<double>::quiet_NaN(),
+                 (std::numeric_limits<double>::max)()})
         {
             FBoardLayoutConfig BadConfig{};
             BadConfig.TileSize = BadSize;
@@ -177,6 +182,29 @@ namespace
                 std::cerr << "Expected empty layout for invalid tile size\n";
                 return false;
             }
+        }
+
+        // Issue #7: huge TileSize and NaN TileHeight must yield finite, non-visible camera frames.
+        FBoardLayoutConfig OverflowCamera{};
+        OverflowCamera.TileSize = (std::numeric_limits<double>::max)() / 10.0;
+        const auto OverflowFrame = ComputeTopDownCameraFrame(OverflowCamera);
+        if (OverflowFrame.bAllFortyTilesVisible || OverflowFrame.bAllFourCornersVisible ||
+            !std::isfinite(OverflowFrame.Location.X) ||
+            !std::isfinite(OverflowFrame.Location.Y) ||
+            !std::isfinite(OverflowFrame.Location.Z))
+        {
+            std::cerr << "Camera overflow produced non-finite frame\n";
+            return false;
+        }
+
+        FBoardLayoutConfig NanHeightCamera{};
+        NanHeightCamera.TileHeight = std::numeric_limits<double>::quiet_NaN();
+        const auto NanFrame = ComputeTopDownCameraFrame(NanHeightCamera);
+        if (NanFrame.bAllFortyTilesVisible || NanFrame.bAllFourCornersVisible ||
+            !std::isfinite(NanFrame.LookAtTarget.Z))
+        {
+            std::cerr << "NaN TileHeight leaked into camera LookAtTarget\n";
+            return false;
         }
         return true;
     }

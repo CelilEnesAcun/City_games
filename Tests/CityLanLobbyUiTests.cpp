@@ -175,6 +175,29 @@ int main()
     assert(!ClientState.bCanStartMatch);
     assert(AreClientLobbyViewsConsistent(HostState, ClientState));
 
+    // Issue #10: RFC 1035 DNS length limits (label <= 63, total <= 253) and 0-host roster rejection
+    const std::string Label63(63, 'a');
+    const std::string Label64(64, 'a');
+    const std::string Label100(100, 'a');
+    assert(ValidateHostAddress(Label63 + ".lan", 7777));
+    assert(!ValidateHostAddress(Label64 + ".lan", 7777));
+    assert(!ValidateHostAddress(Label100 + ".lan", 7777));
+
+    const std::string MaxHost253 = Label63 + "." + Label63 + "." + Label63 + "." + std::string(61, 'b');
+    const std::string OverHost254 = Label63 + "." + Label63 + "." + Label63 + "." + std::string(62, 'b');
+    assert(MaxHost253.size() == 253);
+    assert(OverHost254.size() == 254);
+    assert(ValidateHostAddress(MaxHost253, 7777));
+    assert(!ValidateHostAddress(OverHost254, 7777));
+    assert(!ValidateHostAddress(std::string(300, 'c'), 7777));
+
+    const std::vector<FLanPlayerSlot> ZeroHostRoster = {
+        {1, "Ayse", false, false, true},
+        {2, "Mehmet", false, false, true}
+    };
+    assert(!ApplyServerRosterSnapshot(HostState, ZeroHostRoster, 2, false));
+    assert(HostState.Players.size() == 3);
+
     std::cout << "PASS: FU5 LAN lobby UI, two-client consistency, and error recovery verified.\n";
     return 0;
 }

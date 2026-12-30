@@ -207,6 +207,22 @@ namespace
             return false;
         }
 
+        // Issue #9: negative balances or owned property counts must be rejected without mutating HUD state.
+        ApplyServerEconomyUpdate(Snapshot, 1, -100, -5, -1, 0, "Negatif bakiye ve mulk");
+        ApplyServerEconomyUpdate(Snapshot, 1, 800, -1, -1, 0, "Negatif mulk");
+        ApplyServerEconomyUpdate(Snapshot, 1, 800, 2, 2, -50, "Negatif karsi bakiye");
+        if (Snapshot.Players[0].Balance != PrevPrimaryBalance ||
+            Snapshot.Players[0].OwnedPropertyCount != PrevPrimaryOwned ||
+            Snapshot.Players[1].Balance != PrevCounterpartyBalance ||
+            Snapshot.Players[1].OwnedPropertyCount != PrevCounterpartyOwned ||
+            !Snapshot.Prompt.bVisible ||
+            !Snapshot.Prompt.bBuyButtonEnabled ||
+            Snapshot.LastTransactionBanner != PrevBanner)
+        {
+            std::cerr << "Negative economy update must not alter balances, prompt, or banner\n";
+            return false;
+        }
+
         return true;
     }
 }

@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <string_view>
 #include <vector>
 
@@ -166,6 +167,23 @@ namespace
             ComputePawnPlacement(0, 0, 0, 2, 80.0, 50.0).has_value())    // 2 pawns overlap at r=50
         {
             std::cerr << "Accepted invalid slot, count, or pawn dimensions\n";
+            return false;
+        }
+
+        // Issue #8: extreme TileSize / TileHeight / PawnHeight must not return ±inf coordinates.
+        FBoardLayoutConfig MaxSizeConfig{};
+        MaxSizeConfig.TileSize = (std::numeric_limits<double>::max)();
+        if (ComputePawnPlacement(0, 0, 0, 1, 80.0, 25.0, MaxSizeConfig).has_value())
+        {
+            std::cerr << "Accepted overflowing TileSize in ComputePawnPlacement\n";
+            return false;
+        }
+
+        FBoardLayoutConfig MaxHeightConfig{};
+        MaxHeightConfig.TileHeight = (std::numeric_limits<double>::max)();
+        if (ComputePawnPlacement(0, 0, 0, 1, (std::numeric_limits<double>::max)(), 25.0, MaxHeightConfig).has_value())
+        {
+            std::cerr << "Accepted overflowing TileHeight/PawnHeight in ComputePawnPlacement\n";
             return false;
         }
         return true;

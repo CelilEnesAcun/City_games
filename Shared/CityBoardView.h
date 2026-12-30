@@ -3,6 +3,7 @@
 #include "CityRoute.h"
 
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -75,11 +76,18 @@ namespace CityGames
         return TileIndex >= 0 && TileIndex < TileCount && (TileIndex % EdgeLength) == 0;
     }
 
+    [[nodiscard]] inline bool IsValidBoardTileSize(double TileSize)
+    {
+        return (TileSize > 0.0) &&
+               std::isfinite(TileSize) &&
+               (TileSize <= ((std::numeric_limits<double>::max)() / 5.5));
+    }
+
     [[nodiscard]] inline std::optional<FVec3> TileIndexToWorldCenter(
         int TileIndex,
         const FBoardLayoutConfig& Config = {})
     {
-        if (!(Config.TileSize > 0.0) || !std::isfinite(Config.TileSize) ||
+        if (!IsValidBoardTileSize(Config.TileSize) ||
             !std::isfinite(Config.TileHeight))
         {
             return std::nullopt;
@@ -91,17 +99,20 @@ namespace CityGames
             return std::nullopt;
         }
 
-        return FVec3{
-            (static_cast<double>(Grid->X) - 5.0) * Config.TileSize,
-            (static_cast<double>(Grid->Y) - 5.0) * Config.TileSize,
-            Config.TileHeight
-        };
+        const double WorldX = (static_cast<double>(Grid->X) - 5.0) * Config.TileSize;
+        const double WorldY = (static_cast<double>(Grid->Y) - 5.0) * Config.TileSize;
+        if (!std::isfinite(WorldX) || !std::isfinite(WorldY))
+        {
+            return std::nullopt;
+        }
+
+        return FVec3{WorldX, WorldY, Config.TileHeight};
     }
 
     [[nodiscard]] inline std::vector<FTileVisualTransform> BuildBoardVisualLayout(
         const FBoardLayoutConfig& Config = {})
     {
-        if (!(Config.TileSize > 0.0) || !std::isfinite(Config.TileSize) ||
+        if (!IsValidBoardTileSize(Config.TileSize) ||
             !std::isfinite(Config.TileHeight))
         {
             return {};
@@ -147,11 +158,7 @@ namespace CityGames
         const FBoardLayoutConfig& Config = {})
     {
         FCameraFrameSetup Result{};
-        Result.LookAtTarget = FVec3{0.0, 0.0, Config.TileHeight};
-        Result.PitchDeg = Config.CameraPitchDeg;
-        Result.VerticalFovDeg = Config.VerticalFovDeg;
-
-        if (!(Config.TileSize > 0.0) || !std::isfinite(Config.TileSize) ||
+        if (!IsValidBoardTileSize(Config.TileSize) ||
             !std::isfinite(Config.TileHeight) ||
             !(Config.CameraPitchDeg > 0.0 && Config.CameraPitchDeg <= 90.0) ||
             !(Config.VerticalFovDeg > 0.0 && Config.VerticalFovDeg < 180.0) ||
@@ -160,6 +167,10 @@ namespace CityGames
         {
             return Result;
         }
+
+        Result.LookAtTarget = FVec3{0.0, 0.0, Config.TileHeight};
+        Result.PitchDeg = Config.CameraPitchDeg;
+        Result.VerticalFovDeg = Config.VerticalFovDeg;
 
         constexpr double Pi = 3.14159265358979323846;
         const double PitchRad = Config.CameraPitchDeg * (Pi / 180.0);
@@ -184,11 +195,19 @@ namespace CityGames
         const FVec3 Right{1.0, 0.0, 0.0};
         const FVec3 Up{0.0, -SinPitch, CosPitch};
 
-        Result.Location = FVec3{
+        const FVec3 Location{
             Result.LookAtTarget.X - Forward.X * Distance,
             Result.LookAtTarget.Y - Forward.Y * Distance,
             Result.LookAtTarget.Z - Forward.Z * Distance
         };
+        if (!std::isfinite(Distance) ||
+            !std::isfinite(Location.X) ||
+            !std::isfinite(Location.Y) ||
+            !std::isfinite(Location.Z))
+        {
+            return FCameraFrameSetup{};
+        }
+        Result.Location = Location;
 
         auto IsPointVisibleInSafeNdc = [&](const FVec3& Point) -> bool
         {

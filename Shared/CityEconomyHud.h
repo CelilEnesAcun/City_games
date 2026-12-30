@@ -135,9 +135,14 @@ namespace CityGames
         int CounterpartyNewBalance,
         std::string_view BannerMessage)
     {
+        const bool bNeedsCounterparty = (CounterpartyId >= 0) && (CounterpartyId != PlayerId);
+        if (NewOwnedCount < 0 || NewBalance < 0 || (bNeedsCounterparty && CounterpartyNewBalance < 0))
+        {
+            return;
+        }
+
         FPlayerBalanceEntry* PrimaryEntry = nullptr;
         FPlayerBalanceEntry* CounterpartyEntry = nullptr;
-        const bool bNeedsCounterparty = (CounterpartyId >= 0) && (CounterpartyId != PlayerId);
 
         for (FPlayerBalanceEntry& Entry : Snapshot.Players)
         {
