@@ -71,6 +71,8 @@ namespace CityGames
         int BalanceAfter = 0;
         int WinnerPlayerId = -1;
         EGameEndReason EndReason = EGameEndReason::Ongoing;
+        int AmountDeducted = 0;
+        int AmountCredited = 0;
     };
 
     [[nodiscard]] inline std::optional<FGameState> MakeInitialGameState(
@@ -155,13 +157,13 @@ namespace CityGames
         const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles)
     {
         const std::int64_t Total = ComputeNetWorth64(State, PlayerId, Tiles);
-        if (Total > std::numeric_limits<int>::max())
+        if (Total > (std::numeric_limits<int>::max)())
         {
-            return std::numeric_limits<int>::max();
+            return (std::numeric_limits<int>::max)();
         }
-        if (Total < std::numeric_limits<int>::min())
+        if (Total < (std::numeric_limits<int>::min)())
         {
-            return std::numeric_limits<int>::min();
+            return (std::numeric_limits<int>::min)();
         }
         return static_cast<int>(Total);
     }
@@ -207,7 +209,9 @@ namespace CityGames
                     continue;
                 }
                 const std::int64_t Worth = ComputeNetWorth64(State, Player.PlayerId, Tiles);
-                if (BestPlayerId == -1 || Worth > BestWorth)
+                if (BestPlayerId == -1 ||
+                    Worth > BestWorth ||
+                    (Worth == BestWorth && Player.PlayerId < BestPlayerId))
                 {
                     BestPlayerId = Player.PlayerId;
                     BestWorth = Worth;
@@ -349,27 +353,27 @@ namespace CityGames
             const bool bCannotPay = ActivePlayer.Balance < Amount;
             const int Available = ActivePlayer.Balance > 0 ? ActivePlayer.Balance : 0;
             int Paid = bCannotPay ? Available : Amount;
+            int Credited = 0;
             if (Recipient)
             {
                 const int RecipientHeadroom = Recipient->Balance >= 0
-                    ? (std::numeric_limits<int>::max() - Recipient->Balance)
-                    : std::numeric_limits<int>::max();
+                    ? ((std::numeric_limits<int>::max)() - Recipient->Balance)
+                    : (std::numeric_limits<int>::max)();
                 if (Paid > RecipientHeadroom)
                 {
                     Paid = RecipientHeadroom;
                 }
                 Recipient->Balance = SafeAddInt(Recipient->Balance, Paid);
+                Credited = Paid;
             }
+            ActivePlayer.Balance = Available - Paid;
+            Result.AmountDeducted = Paid;
+            Result.AmountCredited = Credited;
             if (bCannotPay)
             {
-                ActivePlayer.Balance = 0;
                 ActivePlayer.bBankrupt = true;
                 ReleasePlayerProperties(State, ActivePlayer.PlayerId);
                 Result.bBankrupted = true;
-            }
-            else
-            {
-                ActivePlayer.Balance -= Paid;
             }
             return Paid;
         };
@@ -386,6 +390,7 @@ namespace CityGames
                     ActivePlayer.Balance -= Tile.PurchasePrice;
                     State.Owners[TileSlot] = ActivePlayer.PlayerId;
                     Result.bPurchased = true;
+                    Result.AmountDeducted = Tile.PurchasePrice;
                 }
             }
             else if (RentRecipient && Tile.BaseRent > 0)

@@ -105,7 +105,8 @@ namespace
             B[0].Owners[6] = 1;
             const auto Diff = FindFirstTurnDiff(A, B);
             if (!Diff || Diff->Field != EDiffField::Ownership || Diff->RecordIndex != 0 ||
-                Diff->SubjectId != 6 || Diff->ExpectedValue != 0 || Diff->ActualValue != 1)
+                Diff->TurnNumber != 1 || Diff->SubjectId != 6 ||
+                Diff->ExpectedValue != 0 || Diff->ActualValue != 1 || Diff->Message.empty())
             {
                 std::cerr << "Failed to detect Ownership diff\n";
                 return false;

@@ -15,13 +15,13 @@ namespace CityGames
     [[nodiscard]] constexpr int SafeAddInt(int Lhs, int Rhs)
     {
         const std::int64_t Sum = static_cast<std::int64_t>(Lhs) + static_cast<std::int64_t>(Rhs);
-        if (Sum > std::numeric_limits<int>::max())
+        if (Sum > (std::numeric_limits<int>::max)())
         {
-            return std::numeric_limits<int>::max();
+            return (std::numeric_limits<int>::max)();
         }
-        if (Sum < std::numeric_limits<int>::min())
+        if (Sum < (std::numeric_limits<int>::min)())
         {
-            return std::numeric_limits<int>::min();
+            return (std::numeric_limits<int>::min)();
         }
         return static_cast<int>(Sum);
     }
@@ -91,13 +91,13 @@ namespace CityGames
             {
                 Total += static_cast<std::int64_t>(Player.Balance);
             }
-            if (Total > std::numeric_limits<int>::max())
+            if (Total > (std::numeric_limits<int>::max)())
             {
-                return std::numeric_limits<int>::max();
+                return (std::numeric_limits<int>::max)();
             }
-            if (Total < std::numeric_limits<int>::min())
+            if (Total < (std::numeric_limits<int>::min)())
             {
-                return std::numeric_limits<int>::min();
+                return (std::numeric_limits<int>::min)();
             }
             return static_cast<int>(Total);
         }
@@ -227,8 +227,8 @@ namespace CityGames
         }
 
         const int OwnerHeadroom = Owner->Balance >= 0
-            ? (std::numeric_limits<int>::max() - Owner->Balance)
-            : std::numeric_limits<int>::max();
+            ? ((std::numeric_limits<int>::max)() - Owner->Balance)
+            : (std::numeric_limits<int>::max)();
         const int Transfer = OwnerHeadroom < Tile.BaseRent ? OwnerHeadroom : Tile.BaseRent;
         Visitor->Balance -= Transfer;
         Owner->Balance = SafeAddInt(Owner->Balance, Transfer);
