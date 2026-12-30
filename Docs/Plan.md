@@ -8,11 +8,11 @@
 
 | Kişi | İlk görev | İlk dal | İnceleyen |
 | --- | --- | --- | --- |
-| [Celil](Celil.md) | CE0 · Ortak sürümü ekiple belirle, tek C++ projesini oluştur ve derle. | `setup/ue-project` | Furkan |
+| [Celil](Celil.md) | CE0 · UE 5.6.1 ile CityGames C++ projesini oluştur ve Windows derlemesini doğrula. | `setup/ue-project` | Furkan |
 | [Cüneyt](Cuneyt.md) | CU0 · Ubuntu'da rota testlerini çalıştır ve altı köşe geçişi örneği ekle. | `test/ubuntu-route` | Furkan |
 | [Furkan](Furkan.md) | FU0 · Git LFS'yi doğrula, ilk tahta görünümünün taslağını ve görsel kontrol listesini hazırla. | `docs/board-view` | Celil |
 
-Üç görev de hemen başlayabilir. İlk ortak kod `setup/ue-project` dalında. Cüneyt [Ubuntu adımlarını](Cuneyt.md) izler. Celil ve Furkan Windows'ta derleme ve Editor testini yapar. Ortak Unreal projesini yalnızca Celil oluşturur. İlk rota testlerinin geçmesi CE0'ın tamamlandığı anlamına gelmez.
+Üç görev de hemen başlayabilir. Ortak rota kodu `main` dalında. Unreal projesinin inceleme dalı `setup/ue-project`. Cüneyt [Ubuntu adımlarını](Cuneyt.md) izler. Celil ve Furkan Windows'ta derleme ve Editor testini yapar. Ortak Unreal projesini yalnızca Celil oluşturur. İlk rota testlerinin geçmesi CE0'ın tamamlandığı anlamına gelmez.
 
 ## Birleştirme sırası
 
@@ -20,7 +20,7 @@ Aynı satırdaki görevler, dosyaları farklıysa paralel hazırlanabilir. Önce
 
 | Aşama | Önerilen birleştirme sırası | Birlikte kabul testi |
 | --- | --- | --- |
-| 0 · Kurulum | CU0 ve FU0, ardından CE0 | Rota testleri iki işletim sisteminde geçer. Celil ve Furkan aynı UE5 sürümüyle Editor'ü açar. |
+| 0 · Kurulum | CU0 ve FU0, ardından CE0 | Rota testleri iki işletim sisteminde geçer. Celil ve Furkan UE 5.6.1 ile Editor'ü açar. |
 | 1 · Tahta | CE1 ve CU1, ardından FU1 | Ortak haritada 40 kare ve 4 köşe görünür. Ölçüyü değiştirip geri alınca kare sayısı sabit kalır. |
 | 2 · Piyon | CU2 → CE2 → FU2 | Piyon 0, 1, 10 ve 39 numaralı karelerin merkezinde görünür. |
 | 3 · Tur | CU3 → CE3 → FU3 | İki test oyuncusu dönüşümlü hareket eder. Sırası gelmeyen oyuncunun isteği konumu değiştirmez. |
@@ -52,6 +52,6 @@ Bu kopyada önce [rota testlerini](../README.md) çalıştırın. `.uproject` ek
 ## Ortak kararlar
 
 - Celil proje ayarlarını, sunucu tarafındaki oyun akışını ve ağ bağlantısını yönetir. Cüneyt veri modellerini, kural hesaplarını ve otomatik testleri üstlenir. Furkan ortak haritayı, piyonları, kamera ve arayüzü yönetir.
-- `Shared/` ve `Tests/` standart C++17 kullanır. Buraya Unreal, Windows veya Linux'a özgü bağımlılık eklemeyin. Gerçek modül adı CE0'da belli olur. C++ klasörlerini o modülün altında ihtiyaç oldukça açın. Gerekli `Build.cs` değişikliklerini Celil ile koordine edin.
+- `Shared/` ve `Tests/` standart C++17 kullanır. Buraya Unreal, Windows veya Linux'a özgü bağımlılık eklemeyin. Unreal modülü `Source/CityGames/` altında yer alır. C++ klasörlerini o modülün altında ihtiyaç oldukça açın. Gerekli `Build.cs` değişikliklerini Celil ile koordine edin.
 - Oyun durumu sunucuda değişir. Ekran oyuncunun isteğini gönderir ve sunucudan gelen sonucu gösterir. Kare konumu için tek kaynak mantıksal kare indeksidir.
-- UE5 alt sürümünü CE0 öncesinde, özgün mülk adlarını ve tutarları 4. aşama öncesinde, LAN bağlantı yöntemini ve ayrılma davranışını 5. aşama öncesinde ekipçe belirleyin.
+- Windows sürümü **Unreal Engine 5.6.1**. Özgün mülk adlarını ve tutarları 4. aşama öncesinde, LAN bağlantı yöntemini ve ayrılma davranışını 5. aşama öncesinde ekipçe belirleyin.

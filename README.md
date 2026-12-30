@@ -4,7 +4,17 @@ Windows için Unreal Engine 5 ve C++ ile geliştireceğimiz sıra tabanlı bir �
 
 **Ekibe yeni katıldıysan bu depoyu kendi bilgisayarına SSH ile bir kez klonla.** Herkes kendi GitHub hesabını ve kendi bilgisayarındaki SSH anahtarını kullanır. Klonlama, proje dosyalarını ve sürüm geçmişini indirir. Sonraki güncellemeleri aynı klasörde `git pull` ile alırsın. ZIP indirmen veya yeni bir GitHub deposu açman gerekmez.
 
-Proje planı ve kişisel görev listeleri `Docs/` klasöründe. Unreal projesi henüz eklenmedi. Windows'ta 1–4. adımları izle. **Ubuntu kullanıyorsan doğrudan [Cüneyt'in kurulum ve görev rehberine](Docs/Cuneyt.md) geç.**
+Proje planı ve kişisel görev listeleri `Docs/` klasöründe. Unreal projesinin ilk inceleme dalı `setup/ue-project`. Windows'ta 1–4. adımları izle. **Ubuntu kullanıyorsan doğrudan [Cüneyt'in kurulum ve görev rehberine](Docs/Cuneyt.md) geç.**
+
+## Windows için ortak sürüm · Unreal Engine 5.6.1
+
+**Celil ve Furkan** Epic Games Launcher → Unreal Engine → Kitaplık bölümünde **5.6.1** sürümünü kursun. Proje ve C++ modül adı `CityGames`. Ortak proje dosyası depo kökünde `CityGames.uproject` olacak. İkinci bir proje oluşturma veya projeyi daha yeni bir motor sürümüne dönüştürme.
+
+- Windows araçları — Visual Studio 2022 Build Tools 17.14, MSVC v143 x64/x86 ve Windows SDK 10.0.22621.0. Kod editörü VS Code.
+- **Furkan** — İlk Editor kontrolü için [CE0 dalını aç](Docs/Plan.md#ce0-dalını-birleşmeden-önce-deneme). Dalda proje dosyası yayımlandığında derleme adımlarını o dalın README'sinden izle.
+- **Cüneyt** — Ubuntu'daki C++17 ve G++ testleri aynı şekilde devam ediyor.
+
+[UE 5.6.1 sürüm duyurusu](https://forums.unrealengine.com/t/5-6-1-hotfix-released/2639316) · [Epic'in Windows araçları tablosu](https://dev.epicgames.com/documentation/en-us/unreal-engine/setting-up-visual-studio-development-environment-for-cplusplus-projects-in-unreal-engine?application_version=5.6)
 
 ## Üç kişilik çalışma planı
 
@@ -158,7 +168,7 @@ git config --local --get user.email
 
 [VS Code](https://code.visualstudio.com/) kullanıyorsan `code .` komutuyla bu klasörü aç. Komut tanınmazsa **File → Open Folder** menüsünden `City_games` klasörünü seç.
 
-**İlk kurulum tamamlandı.** Henüz `.uproject` dosyası görmemen normal. Ekip ortak Unreal projesini eklediğinde 8. adımdaki komutlarla indirebilirsin. Ayrı bir Unreal projesi oluşturma.
+**İlk kurulum tamamlandı.** Ortak proje `main` dalına birleştirildiğinde 8. adımdaki komutlarla güncelle. Ayrı bir Unreal projesi oluşturma.
 
 ## Ekip çalışması · Her yeni görevde
 
