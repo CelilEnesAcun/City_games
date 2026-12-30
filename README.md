@@ -211,6 +211,5 @@ Bu işlem `main` dalında birleştirilen değişiklikleri indirir. Yeni bir gör
 | `git pull --ff-only` duruyor veya gönderim reddediliyor | `git status -sb` çıktısını ve hata mesajını ekiple paylaş. Dosyalarını silme veya zorla gönderim yapma. |
 
 
-
-ben cuneyt tamam 
 ben furkan
+"
