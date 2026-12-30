@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <limits>
 
 using namespace CityGames;
 
@@ -54,13 +55,18 @@ int main()
     assert(SampleAnimatedTile(WrapTrack, 0.36) == 1);
     assert(SampleAnimatedTile(WrapTrack, 1.0) == 1);
 
-    // Invalid tracks
+    // Invalid tracks & NaN/Inf guards
     const FMoveAnimationTrack SameTile = BuildPawnMoveAnimation(5, 5);
     assert(SameTile.StepTiles.empty());
     assert(!SampleAnimatedTile(SameTile, 0.1).has_value());
     assert(BuildPawnMoveAnimation(-1, 2).StepTiles.empty());
     assert(BuildPawnMoveAnimation(2, 40).StepTiles.empty());
     assert(BuildPawnMoveAnimation(2, 5, 0.0).StepTiles.empty());
+    assert(BuildPawnMoveAnimation(0, 5, 1e308).StepTiles.empty());
+    assert(!SampleAnimatedTile(WrapTrack, std::numeric_limits<double>::quiet_NaN()).has_value());
+    assert(!SampleAnimatedTile(WrapTrack, std::numeric_limits<double>::infinity()).has_value());
+    const FMoveAnimationTrack NanTrack{{0, 1, 2}, std::numeric_limits<double>::quiet_NaN(), 0.54};
+    assert(!SampleAnimatedTile(NanTrack, 0.1).has_value());
 
     std::cout << "PASS: FU6 1280x720 & 1920x1080 layout non-overlap, dice faces, and animations verified.\n";
     return 0;

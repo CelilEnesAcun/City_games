@@ -75,13 +75,15 @@ namespace CityGames
             (TileIndex >= 0) &&
             (TileIndex < TileCount) &&
             bTileUnowned &&
-            (PurchasePrice > 0);
-        Prompt.bCanAfford = (LocalBalance >= PurchasePrice);
+            (PurchasePrice > 0) &&
+            (RentAmount >= 0) &&
+            (LocalBalance >= 0);
+        Prompt.bCanAfford = Prompt.bVisible && (LocalBalance >= PurchasePrice);
         Prompt.bBuyButtonEnabled = Prompt.bVisible && Prompt.bCanAfford && !bRequestPending;
 
         if (!Prompt.bVisible)
         {
-            if (LocalPlayerId != ActivePlayerId)
+            if (LocalPlayerId >= 0 && LocalPlayerId != ActivePlayerId)
             {
                 Prompt.Message = "Satın alma işlemi yalnızca sıradaki oyuncu içindir.";
             }
@@ -133,17 +135,24 @@ namespace CityGames
         int CounterpartyNewBalance,
         std::string_view BannerMessage)
     {
+        bool bFoundPrimary = false;
         for (FPlayerBalanceEntry& Entry : Snapshot.Players)
         {
             if (Entry.PlayerId == PlayerId)
             {
                 Entry.Balance = NewBalance;
                 Entry.OwnedPropertyCount = NewOwnedCount;
+                bFoundPrimary = true;
             }
             else if (CounterpartyId >= 0 && Entry.PlayerId == CounterpartyId)
             {
                 Entry.Balance = CounterpartyNewBalance;
             }
+        }
+
+        if (!bFoundPrimary)
+        {
+            return;
         }
 
         Snapshot.LastTransactionBanner = std::string(BannerMessage);

@@ -189,8 +189,14 @@ namespace CityGames
             Track.StepTiles.push_back((FromTileIndex + Step) % TileCount);
         }
 
+        const double TotalDurationSec = static_cast<double>(Steps) * StepDurationSec;
+        if (!std::isfinite(TotalDurationSec))
+        {
+            return FMoveAnimationTrack{};
+        }
+
         Track.StepDurationSec = StepDurationSec;
-        Track.TotalDurationSec = static_cast<double>(Steps) * StepDurationSec;
+        Track.TotalDurationSec = TotalDurationSec;
         return Track;
     }
 
@@ -198,12 +204,15 @@ namespace CityGames
         const FMoveAnimationTrack& Track,
         double ElapsedSec)
     {
-        if (Track.StepTiles.empty())
+        if (Track.StepTiles.empty() ||
+            !std::isfinite(Track.StepDurationSec) || Track.StepDurationSec <= 0.0 ||
+            !std::isfinite(Track.TotalDurationSec) || Track.TotalDurationSec < 0.0 ||
+            !std::isfinite(ElapsedSec))
         {
             return std::nullopt;
         }
 
-        if (ElapsedSec <= 0.0 || Track.StepDurationSec <= 0.0)
+        if (ElapsedSec <= 0.0)
         {
             return Track.StepTiles.front();
         }

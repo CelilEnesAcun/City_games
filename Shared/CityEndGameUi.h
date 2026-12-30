@@ -96,9 +96,18 @@ namespace CityGames
         State.bPurchaseModalOpen = false;
         State.bRentModalOpen = false;
 
-        if (!State.Standings.empty())
+        State.WinnerPlayerId = -1;
+        if (Reason == EEndGameReasonUi::LastPlayerStanding ||
+            Reason == EEndGameReasonUi::MaxRoundsReached)
         {
-            State.WinnerPlayerId = State.Standings.front().PlayerId;
+            for (const FPlayerStandingUi& Player : State.Standings)
+            {
+                if (!Player.bBankrupt && !Player.bDisconnected)
+                {
+                    State.WinnerPlayerId = Player.PlayerId;
+                    break;
+                }
+            }
         }
 
         switch (Reason)
@@ -125,15 +134,27 @@ namespace CityGames
         bool bWasHost,
         std::vector<FPlayerStandingUi>& Players)
     {
+        if (State.bShowEndScreen || State.Reason != EEndGameReasonUi::Ongoing)
+        {
+            return;
+        }
+
         State.bPurchaseModalOpen = false;
         State.bRentModalOpen = false;
 
+        bool bFoundPlayer = false;
         for (FPlayerStandingUi& Player : Players)
         {
             if (Player.PlayerId == DisconnectedPlayerId)
             {
                 Player.bDisconnected = true;
+                bFoundPlayer = true;
             }
+        }
+
+        if (!bFoundPlayer)
+        {
+            return;
         }
 
         if (bWasHost)

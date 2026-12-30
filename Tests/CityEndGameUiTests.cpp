@@ -86,8 +86,33 @@ int main()
     assert(!HostDropState.bPurchaseModalOpen);
     assert(!HostDropState.bRentModalOpen);
     assert(HostDropState.Reason == EEndGameReasonUi::HostDisconnected);
-    assert(HostDropState.WinnerPlayerId == 2);
+    assert(HostDropState.WinnerPlayerId == -1);
     assert(!HostDropState.BannerMessage.empty());
+
+    // Calling disconnect cleanup on already-finished game must not overwrite reason or winner
+    ApplyPlayerDisconnectCleanup(HostDropState, 2, false, HostDropMatch);
+    assert(HostDropState.Reason == EEndGameReasonUi::HostDisconnected);
+    assert(HostDropState.WinnerPlayerId == -1);
+
+    // Calling disconnect cleanup for unknown player id must not end an ongoing game
+    std::vector<FPlayerStandingUi> OngoingPlayers = {
+        {1, "Host", 1500, 0, 0, false, false, 0},
+        {2, "Guest", 1500, 0, 0, false, false, 0}
+    };
+    FEndGameScreenState OngoingState;
+    OngoingState.bPurchaseModalOpen = true;
+    ApplyPlayerDisconnectCleanup(OngoingState, 999, true, OngoingPlayers);
+    assert(!OngoingState.bShowEndScreen);
+    assert(OngoingState.Reason == EEndGameReasonUi::Ongoing);
+    assert(!OngoingState.bPurchaseModalOpen);
+
+    // When all players are bankrupt/disconnected, WinnerPlayerId must be -1
+    const std::vector<FPlayerStandingUi> NoActivePlayers = {
+        {1, "A", 0, 0, 0, true, false, 0},
+        {2, "B", 100, 0, 0, false, true, 0}
+    };
+    const FEndGameScreenState NoWinner = BuildEndGameScreen(EEndGameReasonUi::LastPlayerStanding, NoActivePlayers);
+    assert(NoWinner.WinnerPlayerId == -1);
 
     // ResetForMainMenu clears all flags and state
     const FEndGameScreenState ResetState = ResetForMainMenu();

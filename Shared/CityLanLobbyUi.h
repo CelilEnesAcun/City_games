@@ -231,18 +231,48 @@ namespace CityGames
             return false;
         }
 
-        std::vector<FLanPlayerSlot> UpdatedRoster = Roster;
-        for (FLanPlayerSlot& Slot : UpdatedRoster)
+        std::vector<FLanPlayerSlot> UpdatedRoster;
+        UpdatedRoster.reserve(Roster.size());
+        int ConnectedCount = 0;
+        bool bLocalIsConnectedHost = false;
+
+        for (std::size_t i = 0; i < Roster.size(); ++i)
         {
+            const FLanPlayerSlot& Incoming = Roster[i];
+            if (Incoming.PlayerId < 0)
+            {
+                return false;
+            }
+            for (const FLanPlayerSlot& Existing : UpdatedRoster)
+            {
+                if (Existing.PlayerId == Incoming.PlayerId)
+                {
+                    return false;
+                }
+            }
+
+            FLanPlayerSlot Slot = Incoming;
             Slot.bIsActiveTurn = (Slot.PlayerId == ActivePlayerId);
+            if (Slot.bConnected)
+            {
+                ++ConnectedCount;
+                if (State.LocalPlayerId >= 0 && Slot.PlayerId == State.LocalPlayerId && Slot.bIsHost)
+                {
+                    bLocalIsConnectedHost = true;
+                }
+            }
+            UpdatedRoster.push_back(std::move(Slot));
         }
 
         State.Players = std::move(UpdatedRoster);
         State.ActivePlayerId = ActivePlayerId;
         State.Screen = bMatchStarted ? ELanScreenState::InGame : ELanScreenState::ConnectedLobby;
 
-        const int PlayerCount = static_cast<int>(State.Players.size());
-        State.bCanStartMatch = (!bMatchStarted && PlayerCount >= MinLanPlayers && PlayerCount <= MaxLanPlayers);
+        State.bCanStartMatch =
+            (!bMatchStarted &&
+             bLocalIsConnectedHost &&
+             ConnectedCount >= MinLanPlayers &&
+             ConnectedCount <= MaxLanPlayers);
         State.ErrorMessage.clear();
         return true;
     }

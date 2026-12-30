@@ -98,9 +98,15 @@ namespace
         const FPropertyOfferPrompt BadTileLow = BuildPurchasePrompt(1, 1, -1, "X", 400, 50, 1500, true, false);
         const FPropertyOfferPrompt BadTileHigh = BuildPurchasePrompt(1, 1, TileCount, "X", 400, 50, 1500, true, false);
         const FPropertyOfferPrompt ZeroPrice = BuildPurchasePrompt(1, 1, 5, "X", 0, 50, 1500, true, false);
+        const FPropertyOfferPrompt NegPrice = BuildPurchasePrompt(1, 1, 5, "X", -100, 50, 0, true, false);
+        const FPropertyOfferPrompt NegRent = BuildPurchasePrompt(1, 1, 5, "X", 100, -50, 500, true, false);
+        const FPropertyOfferPrompt NegBalance = BuildPurchasePrompt(1, 1, 5, "X", 100, 20, -200, true, false);
         const FPropertyOfferPrompt BadPlayer = BuildPurchasePrompt(-1, -1, 5, "X", 400, 50, 1500, true, false);
         if (OwnedPrompt.bVisible || BadTileLow.bVisible || BadTileHigh.bVisible ||
-            ZeroPrice.bVisible || BadPlayer.bVisible)
+            ZeroPrice.bVisible || ZeroPrice.bCanAfford ||
+            NegPrice.bVisible || NegPrice.bCanAfford ||
+            NegRent.bVisible || NegBalance.bVisible ||
+            BadPlayer.bVisible || BadPlayer.bCanAfford)
         {
             std::cerr << "Invalid prompt conditions must remain hidden\n";
             return false;
@@ -165,6 +171,16 @@ namespace
             Snapshot.Players[1].Balance != 1750)
         {
             std::cerr << "Bank update altered unexpected player fields\n";
+            return false;
+        }
+
+        // Unknown player update must not close an open prompt or overwrite the banner.
+        Snapshot.Prompt = BuildPurchasePrompt(1, 1, 5, "Kadikoy", 400, 50, 850, true, false);
+        const std::string PrevBanner = Snapshot.LastTransactionBanner;
+        ApplyServerEconomyUpdate(Snapshot, 99, 0, 0, -1, 0, "Gecersiz oyuncu");
+        if (!Snapshot.Prompt.bVisible || Snapshot.LastTransactionBanner != PrevBanner)
+        {
+            std::cerr << "Unknown player update must not alter prompt or banner\n";
             return false;
         }
 

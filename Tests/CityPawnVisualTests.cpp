@@ -159,7 +159,11 @@ namespace
             ComputePawnPlacement(0, 0, 2, 2).has_value() ||
             ComputePawnPlacement(0, 0, 0, 6).has_value() ||
             ComputePawnPlacement(0, 0, 0, 1, 0.0, 25.0).has_value() ||
-            ComputePawnPlacement(0, 0, 0, 1, 80.0, 0.0).has_value())
+            ComputePawnPlacement(0, 0, 0, 1, 80.0, 0.0).has_value() ||
+            ComputePawnPlacement(0, 0, 0, 1, 80.0, 100.0).has_value() || // == 0.5 * TileSize
+            ComputePawnPlacement(0, 0, 0, 1, 80.0, 120.0).has_value() || // > 0.5 * TileSize
+            ComputePawnPlacement(0, 0, 0, 5, 80.0, 40.0).has_value() ||  // 5 pawns overlap at r=40
+            ComputePawnPlacement(0, 0, 0, 2, 80.0, 50.0).has_value())    // 2 pawns overlap at r=50
         {
             std::cerr << "Accepted invalid slot, count, or pawn dimensions\n";
             return false;

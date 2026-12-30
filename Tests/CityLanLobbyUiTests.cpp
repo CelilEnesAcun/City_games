@@ -66,10 +66,36 @@ int main()
     assert(ApplyServerRosterSnapshot(ClientState, TwoPlayerRoster, 2, false));
     assert(HostState.Screen == ELanScreenState::ConnectedLobby);
     assert(HostState.bCanStartMatch);
-    assert(ClientState.bCanStartMatch);
+    assert(!ClientState.bCanStartMatch); // non-host / unassigned client cannot start
+    ClientState.LocalPlayerId = 2;
+    assert(ApplyServerRosterSnapshot(ClientState, TwoPlayerRoster, 2, false));
+    assert(!ClientState.bCanStartMatch); // non-host player 2 still cannot start
     assert(AreClientLobbyViewsConsistent(HostState, ClientState));
     assert(!HostState.Players[0].bIsActiveTurn);
     assert(HostState.Players[1].bIsActiveTurn);
+
+    // Reject duplicate or negative PlayerId roster snapshots
+    const std::vector<FLanPlayerSlot> DuplicateIdRoster = {
+        {1, "Ayse", true, false, true},
+        {1, "Clone", false, false, true}
+    };
+    assert(!ApplyServerRosterSnapshot(HostState, DuplicateIdRoster, 1, false));
+    const std::vector<FLanPlayerSlot> NegativeIdRoster = {
+        {-1, "Bad", true, false, true},
+        {2, "Mehmet", false, false, true}
+    };
+    assert(!ApplyServerRosterSnapshot(HostState, NegativeIdRoster, 2, false));
+    assert(HostState.Players.size() == 2);
+
+    // Disconnected guest means fewer than MinLanPlayers connected -> host cannot start
+    const std::vector<FLanPlayerSlot> OneDisconnectedRoster = {
+        {1, "Ayse", true, false, true},
+        {2, "Mehmet", false, false, false}
+    };
+    assert(ApplyServerRosterSnapshot(HostState, OneDisconnectedRoster, 1, false));
+    assert(!HostState.bCanStartMatch);
+    assert(ApplyServerRosterSnapshot(HostState, TwoPlayerRoster, 2, false));
+    assert(HostState.bCanStartMatch);
 
     // Match start keeps both views consistent
     assert(ApplyServerRosterSnapshot(HostState, TwoPlayerRoster, 1, true));

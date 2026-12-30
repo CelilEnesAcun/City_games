@@ -134,7 +134,8 @@ namespace CityGames
         if (!(PawnHeight > 0.0) || !std::isfinite(PawnHeight) ||
             !(PawnRadius > 0.0) || !std::isfinite(PawnRadius) ||
             !(Config.TileSize > 0.0) || !std::isfinite(Config.TileSize) ||
-            !std::isfinite(Config.TileHeight))
+            !std::isfinite(Config.TileHeight) ||
+            PawnRadius >= 0.5 * Config.TileSize)
         {
             return std::nullopt;
         }
@@ -146,6 +147,25 @@ namespace CityGames
         }
 
         const FVec3 Offset = ComputeMultiPawnOffset(SlotInTile, TotalOnTile, Config.TileSize, PawnRadius);
+        if (TotalOnTile > 1)
+        {
+            const double MinSpacing = 2.0 * PawnRadius;
+            for (int OtherSlot = 0; OtherSlot < TotalOnTile; ++OtherSlot)
+            {
+                if (OtherSlot == SlotInTile)
+                {
+                    continue;
+                }
+                const FVec3 OtherOffset =
+                    ComputeMultiPawnOffset(OtherSlot, TotalOnTile, Config.TileSize, PawnRadius);
+                const double Dx = Offset.X - OtherOffset.X;
+                const double Dy = Offset.Y - OtherOffset.Y;
+                if ((Dx * Dx + Dy * Dy) + 1e-9 < (MinSpacing * MinSpacing))
+                {
+                    return std::nullopt;
+                }
+            }
+        }
         const FVec3 WorldPosition{
             Center->X + Offset.X,
             Center->Y + Offset.Y,
