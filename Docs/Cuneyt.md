@@ -85,6 +85,6 @@ Her aşamada yeni bir dal aç. Yalnızca `Shared/` altındaki ortak hesapları v
 - [x] **CU2 · Kare verisi.** Özgün geçici adlarla kare verilerini ve doğrulayıcıyı hazırla. **Test** — Eksik, aralık dışı ve tekrarlanan indeksler reddedilir. 40 doğru kayıt kabul edilir.
 - [x] **CU3 · Zar ve ilerleme.** Sunucunun vereceği iki zar değerini doğrula, toplamı ve yeni indeksi hesapla. **Test** — 39'dan iki adım sonra indeks 1 olur. 0 ve 7 geçersiz zar değerleridir.
 - [x] **CU4 · Ekonomi.** Ekipçe seçilen fiyatlarla satın alma ve kira hesabını yaz. **Test** — Yetersiz bakiye, ikinci satın alma ve kendi mülküne gelme durumlarını kapsa. Kira transferinde toplam para korunur.
-- [ ] **CU5 · Ağ sonuçlarını karşılaştırma.** Celil ve Furkan'ın iki Windows istemcisinden sağladığı örnek tur kayıtlarını Ubuntu'da karşılaştır. **Test** — Oyuncu, sıra, indeks, bakiye veya sahiplikteki ilk farkı raporla.
+- [x] **CU5 · Ağ sonuçlarını karşılaştırma.** Celil ve Furkan'ın iki Windows istemcisinden sağladığı örnek tur kayıtlarını Ubuntu'da karşılaştır. **Test** — Oyuncu, sıra, indeks, bakiye veya sahiplikteki ilk farkı raporla.
 - [ ] **CU6 · Arayüz verisi.** Başarılı ve reddedilen işlemler için Furkan ile ortak sonuç tiplerini belirle. **Test** — Her sonuç, arayüzün göstereceği tutarı ve durum bilgisini içerir.
 - [ ] **CU7 · Özel olaylar ve oyun sonu.** Kararlaştırılan kuralların normal ve sınır durumlarını otomatik test et. **Test** — 4–5 oyunculu test kaydındaki bitiş sonucunu aynı girdilerle Ubuntu'da doğrula.
