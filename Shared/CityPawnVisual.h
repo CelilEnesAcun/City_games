@@ -172,6 +172,13 @@ namespace CityGames
             Config.TileHeight + PawnHeight * 0.5
         };
         const double BaseZ = Config.TileHeight;
+        if (!std::isfinite(WorldPosition.X) ||
+            !std::isfinite(WorldPosition.Y) ||
+            !std::isfinite(WorldPosition.Z) ||
+            !std::isfinite(BaseZ))
+        {
+            return std::nullopt;
+        }
         const double HalfTile = 0.5 * Config.TileSize;
         const bool bAboveSurface = (BaseZ >= Config.TileHeight) && (WorldPosition.Z > Config.TileHeight);
         const bool bInsideBounds =

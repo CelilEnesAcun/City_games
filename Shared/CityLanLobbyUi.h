@@ -47,7 +47,7 @@ namespace CityGames
 
     [[nodiscard]] inline bool ValidateHostAddress(std::string_view Address, int Port = 7777)
     {
-        if (Port <= 0 || Port > 65535 || Address.empty())
+        if (Port <= 0 || Port > 65535 || Address.empty() || Address.size() > 253)
         {
             return false;
         }
@@ -67,7 +67,7 @@ namespace CityGames
             const std::size_t End = (DotPos == std::string_view::npos) ? Address.size() : DotPos;
             const std::string_view Label = Address.substr(Pos, End - Pos);
 
-            if (Label.empty() || Label.front() == '-' || Label.back() == '-')
+            if (Label.empty() || Label.size() > 63 || Label.front() == '-' || Label.back() == '-')
             {
                 return false;
             }
@@ -288,6 +288,11 @@ namespace CityGames
                 }
             }
             UpdatedRoster.push_back(std::move(Slot));
+        }
+
+        if (HostCount != 1)
+        {
+            return false;
         }
 
         if (ActivePlayerId >= 0 && !bActivePlayerFoundConnected)
