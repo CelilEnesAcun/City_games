@@ -1,0 +1,59 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameStateBase.h"
+#include "CityGamesTypes.h"
+#include "CityGameState.generated.h"
+
+UCLASS()
+class CITYGAMES_API ACityGameState : public AGameStateBase
+{
+    GENERATED_BODY()
+
+public:
+    ACityGameState();
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
+    ECityMatchPhase MatchPhase = ECityMatchPhase::MainMenu;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
+    int32 ActivePlayerId = -1;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
+    int32 CompletedTurns = 0;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
+    int32 MaxTurns = 40;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
+    int32 LastDie1 = 0;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
+    int32 LastDie2 = 0;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
+    int32 WinnerPlayerId = -1;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
+    ECityEndReason EndReason = ECityEndReason::Ongoing;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
+    TArray<int32> TileOwners;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
+    TArray<FCityPlayerSummary> PlayerSummaries;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
+    FCityPendingOffer PendingOffer;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
+    FString LastStatusBanner;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
+    TArray<FCityTurnLogEntry> TurnLog;
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|State")
+    FString ExportTurnLogReport() const;
+
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+};
