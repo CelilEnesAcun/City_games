@@ -209,3 +209,7 @@ Bu işlem `main` dalında birleştirilen değişiklikleri indirir. Yeni bir gör
 | SSH testi başarılı ama `push` reddediliyor | Testteki kullanıcı adını, daveti kabul ettiğini ve `git remote -v` çıktısındaki SSH adresini kontrol et. |
 | Büyük dosyalar kısa metin dosyaları gibi görünüyor | Git LFS'yi kurduktan sonra proje klasöründe `git lfs install` ve `git lfs pull` çalıştır. |
 | `git pull --ff-only` duruyor veya gönderim reddediliyor | `git status -sb` çıktısını ve hata mesajını ekiple paylaş. Dosyalarını silme veya zorla gönderim yapma. |
+
+
+
+ben cuneyt tamam 
