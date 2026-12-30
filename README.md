@@ -2,7 +2,7 @@
 
 Windows için Unreal Engine 5 ve C++ ile geliştireceğimiz sıra tabanlı bir şehir ve ekonomi oyunu. Hedefimiz, aynı yerel ağdaki 4–5 oyuncunun birlikte oynayabileceği bir prototip hazırlamak.
 
-**Ekibe yeni katıldıysan bu depoyu kendi bilgisayarına bir kez klonla.** Klonlama, proje dosyalarını ve sürüm geçmişini indirir. Sonraki güncellemeleri aynı klasörde `git pull` ile alırsın. ZIP indirmen veya yeni bir GitHub deposu açman gerekmez.
+**Ekibe yeni katıldıysan bu depoyu kendi bilgisayarına SSH ile bir kez klonla.** Herkes kendi GitHub hesabını ve kendi bilgisayarındaki SSH anahtarını kullanır. Klonlama, proje dosyalarını ve sürüm geçmişini indirir. Sonraki güncellemeleri aynı klasörde `git pull` ile alırsın. ZIP indirmen veya yeni bir GitHub deposu açman gerekmez.
 
 Depoda şu anda `README.md`, `.gitignore` ve `.gitattributes` var. Unreal projesi henüz eklenmedi. **İlk kurulum için 1–4. adımları tamamlaman yeterli.** Bir görev aldığında 5. adımdan devam et.
 
@@ -14,53 +14,107 @@ Depoda şu anda `README.md`, `.gitignore` ve `.gitattributes` var. Unreal projes
 2. Celil seni [City_games erişim ayarlarından](https://github.com/CelilEnesAcun/City_games/settings/access) **Collaborators → Add people** ile eklediğinde e-postandaki veya GitHub bildirimlerindeki daveti aç.
 3. Depo adının `CelilEnesAcun/City_games` olduğunu kontrol et ve **Accept invitation** ile daveti kabul et.
 
-Depo herkese açık olduğu için davetten önce de dosyaları indirebilirsin. Kendi dalını bu depoya göndermek için daveti kabul etmen gerekir. Herkes kendi hesabını kullanır.
+Depo herkese açık olduğu için davetten önce de dosyaları indirebilirsin. Kendi dalını bu depoya göndermek için daveti kabul etmen gerekir.
 
-### 2. Git ve Git LFS'yi kur
+### 2. Git, Git LFS ve SSH araçlarını kontrol et
 
-1. [Git for Windows](https://git-scm.com/download/win) kurulumunu tamamla. Git Credential Manager seçeneğini açık bırak.
+1. [Git for Windows](https://git-scm.com/download/win) kurulumunu tamamla.
 2. Yeni bir PowerShell penceresi aç. Aşağıdaki komutları sırayla çalıştır.
 
 ```powershell
 git --version
 git lfs version
+ssh -V
+Get-Command ssh-keygen
 ```
 
-İki komut da sürüm numarası göstermeli. İkinci komut çalışmazsa [Git LFS](https://git-lfs.com/) kurulumunu yapıp PowerShell'i yeniden aç. Ardından büyük oyun dosyaları için Git LFS'yi etkinleştir.
+İlk üç komut sürüm bilgisi, son komut `ssh-keygen` programının yolunu göstermeli. Eksikse [Git LFS](https://git-lfs.com/) veya Windows'un **İsteğe bağlı özellikler** bölümünden **OpenSSH İstemcisi** kurulumunu tamamla. PowerShell'i yeniden açıp komutları tekrar dene. Ardından büyük oyun dosyaları için Git LFS'yi etkinleştir.
 
 ```powershell
 git lfs install
 ```
 
-### 3. Projeyi kendi bilgisayarına indir
+### 3. SSH bağlantısını kur ve projeyi indir
+
+#### 3a. Kendi SSH anahtarını hazırla
+
+Bu bilgisayardan GitHub'a zaten SSH ile bağlanıyorsan doğrudan **3c** adımına geç. İlk kez kuruyorsan PowerShell'de mevcut anahtarları kontrol et.
+
+```powershell
+Get-ChildItem -Path "$HOME\.ssh" -Filter "id_*" -ErrorAction SilentlyContinue
+```
+
+- Listede sana ait `id_ed25519` ve `id_ed25519.pub` varsa bu çifti kullanabilirsin. **3b** adımına geç.
+- Bu iki dosyadan yalnızca biri varsa üzerine yazma. [GitHub'ın mevcut anahtarları kontrol etme rehberini](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/checking-for-existing-ssh-keys) incele.
+- İki dosya da yoksa aşağıdaki komutlarla [yeni bir anahtar oluştur](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent).
+
+```powershell
+New-Item -ItemType Directory -Force -Path "$HOME\.ssh" | Out-Null
+ssh-keygen -t ed25519 -C "City_games-$env:COMPUTERNAME" -f "$HOME\.ssh\id_ed25519"
+```
+
+Parola sorulduğunda anahtarı koruyacak bir parola seç ve ikinci kez gir. Yazarken ekranda karakter görünmemesi normal. `Overwrite` sorusu çıkarsa `n` ile dur.
+
+#### 3b. Yalnızca açık anahtarı GitHub hesabına ekle
+
+Bu komut `.pub` uzantılı açık anahtarı panoya kopyalar.
+
+```powershell
+Get-Content -LiteralPath "$HOME\.ssh\id_ed25519.pub" | Set-Clipboard
+```
+
+1. Daveti kabul ettiğin hesapla [GitHub → New SSH key](https://github.com/settings/ssh/new) sayfasını aç.
+2. **Title** alanına bilgisayarını tanıyacağın bir ad yaz. Örneğin `City Games - Ev PC`.
+3. **Key type** alanında **Authentication Key** seç.
+4. **Key** alanına `Ctrl+V` ile yapıştır. Satır `ssh-ed25519` ile başlamalı.
+5. **Add SSH key** düğmesine bas ve istenirse hesap doğrulamasını tamamla.
+
+> **Uzantısız `id_ed25519` dosyası özel anahtarındır.** Dosyayı veya parolanı kimseyle paylaşma. Anahtar dosyalarını proje klasörüne taşıma.
+
+#### 3c. SSH bağlantısını test et
+
+```powershell
+ssh -T git@github.com
+```
+
+İlk bağlantıda onay sorulursa ekrandaki parmak izini [GitHub'ın yayımladığı sunucu parmak izleriyle](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints) karşılaştır. Yalnızca eşleşirse `yes` yaz. Anahtar parolası sorulursa 3a'da belirlediğin parolayı gir.
+
+Başarılı [bağlantı testinde](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/testing-your-ssh-connection) aşağıdaki mesajda kendi kullanıcı adını görmelisin. Mesajın sonundaki `does not provide shell access` ifadesi normaldir.
+
+```text
+Hi KULLANICI_ADIN! You've successfully authenticated, but GitHub does not provide shell access.
+```
+
+#### 3d. Depoyu SSH ile bilgisayarına klonla
+
+Projeyi daha önce indirdiysen aşağıdaki klonlama komutlarını atla. Bu bölümün sonundaki mevcut kopya adımlarını kullan.
 
 Aşağıdaki komutlar Windows kullanıcı klasöründe `Projeler\City_games` klasörünü oluşturur. Komutları aynı PowerShell penceresinde sırayla çalıştır.
 
 ```powershell
 New-Item -ItemType Directory -Force -Path "$HOME\Projeler" | Out-Null
 Set-Location "$HOME\Projeler"
-git clone https://github.com/CelilEnesAcun/City_games.git
+git clone git@github.com:CelilEnesAcun/City_games.git
 Set-Location .\City_games
 git status -sb
 git remote -v
 ```
 
 - `git status -sb` çıktısında `## main...origin/main` görmelisin.
-- `git remote -v` çıktısında `origin` adresi `CelilEnesAcun/City_games.git` ile bitmeli.
-- Klasör zaten varsa tekrar klonlama. Mevcut klasörü açıp bu iki komutla bağlantıyı kontrol et.
-
-Bu örnek HTTPS kullanır. GitHub giriş ekranı açılırsa daveti kabul ettiğin hesapla giriş yap. Herkese açık depolarda bu ekran ilk gönderim sırasında açılabilir.
+- `git remote -v` çıktısında hem `fetch` hem `push` için `git@github.com:CelilEnesAcun/City_games.git` görmelisin.
 
 <details>
-<summary>Kendi SSH anahtarım GitHub'da zaten kayıtlı</summary>
+<summary>Projeyi daha önce indirdim. Mevcut kopyayı SSH ile nasıl kullanırım?</summary>
 
-Yukarıdaki `git clone` satırını şu komutla değiştir. İki klonlama komutundan yalnızca birini çalıştır.
+Mevcut `City_games` klasöründe PowerShell aç ve `git remote -v` çalıştır. `origin` bu projenin SSH adresini gösteriyorsa 4. adıma geç. Aynı projenin HTTPS adresini gösteriyorsa bağlantıyı aşağıdaki komutlarla SSH'ye geçir ve erişimi doğrula. Dosyalarını yeniden indirmen gerekmez.
 
 ```powershell
-git clone git@github.com:CelilEnesAcun/City_games.git
+git remote set-url origin git@github.com:CelilEnesAcun/City_games.git
+git remote -v
+git ls-remote origin HEAD
 ```
 
-Özel SSH anahtarını kimseyle paylaşma.
+Son komut bir commit kimliği ve `HEAD` göstermeli. Sonraki adımlarda örnek klasör yolu yerine kendi proje klasörünü kullan.
 
 </details>
 
@@ -151,6 +205,7 @@ Bu işlem `main` dalında birleştirilen değişiklikleri indirir. Yeni bir gör
 | Belirti | Yapılacak işlem |
 | --- | --- |
 | `not a git repository` | PowerShell'de `Set-Location "$HOME\Projeler\City_games"` çalıştırıp `git status` ile tekrar kontrol et. |
-| Gönderirken `403` veya `Permission denied` | Daveti kabul ettiğini, doğru hesabı kullandığını ve `git remote -v` çıktısındaki adresi kontrol et. SSH kullanıyorsan `ssh -T git@github.com` ile hesabını doğrula. |
+| `Permission denied (publickey)` | 3b ve 3c adımlarını kontrol et. Açık anahtarın daveti kabul ettiğin GitHub hesabında kayıtlı olmalı. |
+| SSH testi başarılı ama `push` reddediliyor | Testteki kullanıcı adını, daveti kabul ettiğini ve `git remote -v` çıktısındaki SSH adresini kontrol et. |
 | Büyük dosyalar kısa metin dosyaları gibi görünüyor | Git LFS'yi kurduktan sonra proje klasöründe `git lfs install` ve `git lfs pull` çalıştır. |
 | `git pull --ff-only` duruyor veya gönderim reddediliyor | `git status -sb` çıktısını ve hata mesajını ekiple paylaş. Dosyalarını silme veya zorla gönderim yapma. |
