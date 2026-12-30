@@ -8,10 +8,10 @@ Proje planı ve kişisel görev listeleri `Docs/` klasöründe. Unreal projesini
 
 ## Windows için ortak sürüm · Unreal Engine 5.6.1
 
-**Celil ve Furkan** Epic Games Launcher → Unreal Engine → Kitaplık bölümünde **5.6.1** sürümünü kursun. Proje ve C++ modül adı `CityGames`. Ortak proje dosyası depo kökündeki `CityGames.uproject`. İkinci bir proje oluşturma veya projeyi daha yeni bir motor sürümüne dönüştürme.
+Windows üzerinde derleme ve kabul testi için **Unreal Engine 5.6.1** kullanıyoruz. Proje ve C++ modül adı `CityGames`. Ortak proje dosyası depo kökündeki `CityGames.uproject`. İkinci bir proje oluşturma veya projeyi daha yeni bir motor sürümüne dönüştürme.
 
 - Windows araçları — Visual Studio 2022 Build Tools 17.14, MSVC v143 x64/x86 ve Windows SDK 10.0.22621.0. Kod editörü VS Code.
-- **Furkan** — İlk Editor kontrolü için [CE0 dalını aç](Docs/Plan.md#ce0-dalını-birleşmeden-önce-deneme). Ardından aşağıdaki Windows derleme adımlarını uygula.
+- **Furkan** — İlk Editor kontrolü için [FU9 görevini aç](Docs/Furkan.md). Ardından aşağıdaki Windows derleme adımlarını uygula.
 - **Cüneyt** — Ubuntu'daki C++17 ve G++ testleri aynı şekilde devam ediyor.
 
 [UE 5.6.1 sürüm duyurusu](https://forums.unrealengine.com/t/5-6-1-hotfix-released/2639316) · [Epic'in Windows araçları tablosu](https://dev.epicgames.com/documentation/en-us/unreal-engine/setting-up-visual-studio-development-environment-for-cplusplus-projects-in-unreal-engine?application_version=5.6)
@@ -45,13 +45,13 @@ $project = (Resolve-Path .\CityGames.uproject).Path
 - Editor açıldığında motorun boş `Entry` haritasını görmelisin. Tahta ve ortak oyun haritası sonraki aşamada eklenecek. Bu aşamada motor haritasını değiştirme.
 - Editor'de **Output Log** komut alanına `Automation RunTests CityGames.Shared.PurchaseAndRent` yaz. [Ortak kural testi](Source/CityGames/Private/Tests/CityGamesSharedTurnTest.cpp) iki oyuncunun aynı kareye gelmesini, satın alma bedelini, kirayı ve tur sayısını doğrular. Test sonucunu derleme sonucundan ayrı kaydet. Bu kontrol tek Editor sürecinde çalışır. LAN testi ayrıca yapılacak.
 - Editor'ü kapatıp `git status -sb` çalıştır. `Binaries/`, `Intermediate/`, `Saved/` ve `DerivedDataCache/` değişiklik listesinde görünmemeli.
-- Furkan, CE0 incelemesine motor sürümünü, derleme sonucunu ve Editor'ün açılıp açılmadığını yaz. Hata aldıysan ilk hata satırını da ekle. Rota testleri ve Unreal derlemesi ayrı ayrı doğrulanır.
+- Furkan, FU9 incelemesine motor sürümünü, derleme sonucunu ve Editor'ün açılıp açılmadığını yaz. Hata aldıysan ilk hata satırını da ekle. Rota testleri ve Unreal derlemesi ayrı ayrı doğrulanır.
 
 ## Üç kişilik çalışma planı
 
 [Ortak hedefler ve birleştirme sırası](Docs/Plan.md) · [Celil'in görevleri](Docs/Celil.md) · [Cüneyt'in görevleri](Docs/Cuneyt.md) · [Furkan'ın görevleri](Docs/Furkan.md)
 
-Celil ve Furkan Windows'ta Unreal projesini, Cüneyt Ubuntu'da ortak C++ kodunu ve testlerini doğrular.
+**Celil** teslimleri denetler, testleri doğrular ve birleştirme kararı verir. **Cüneyt** ortak oyun kurallarını ve Ubuntu testlerini, **Furkan** Unreal projesini, ağ bağlantılarını ve arayüzü geliştirir. [İlk teslimler ve kabul ölçütleri](Docs/Plan.md).
 
 ## İlk çalışan kod · Şehir rotası
 
@@ -247,8 +247,8 @@ git push -u origin HEAD
 1. [Pull Requests](https://github.com/CelilEnesAcun/City_games/pulls) sayfasında **New pull request** düğmesine tıkla.
 2. **base** için `main`, **compare** için kendi dalını seç.
 3. Değişen dosyaları kontrol et. **Create pull request** ile başlığı ve açıklamayı gir. Neyi değiştirdiğini ve nasıl test ettiğini yazıp isteği oluştur.
-4. Bir ekip arkadaşından inceleme iste. Düzeltme gerekirse aynı dalda yeni bir commit oluşturup `git push` çalıştır. Açık istek güncellenir.
-5. İnceleme tamamlandığında ekipten biri **Merge pull request** ile değişikliği `main` dalına ekler.
+4. Celil'den inceleme iste. Düzeltme gerekirse aynı dalda yeni bir commit oluşturup `git push` çalıştır. Açık istek güncellenir.
+5. İnceleme tamamlandığında Celil **Merge pull request** ile değişikliği `main` dalına ekler.
 
 ### 8. Ekibin son değişikliklerini bilgisayarına al
 
