@@ -1,0 +1,37 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "City Games - C++ derle",
+            "type": "process",
+            "command": "g++",
+            "args": [
+                "-std=c++17",
+                "-Wall",
+                "-Wextra",
+                "-Wpedantic",
+                "Tests/CityRouteTests.cpp",
+                "-o",
+                "CityRouteTests"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": "$gcc"
+        },
+        {
+            "label": "City Games - Rota testleri",
+            "type": "process",
+            "command": "${workspaceFolder}/CityRouteTests",
+            "windows": {
+                "command": "${workspaceFolder}/CityRouteTests.exe"
+            },
+            "dependsOn": "City Games - C++ derle",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": []
+        }
+    ]
+}

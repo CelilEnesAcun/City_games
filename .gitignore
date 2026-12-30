@@ -6,7 +6,10 @@ Saved/
 
 # Yerel editör ayarları ve üretilen proje dosyaları
 .vs/
-.vscode/
+**/.vscode/*
+!/.vscode/tasks.json
+/CityRouteTests
+/CityRouteTests.exe
 .idea/
 *.sln
 *.slnx

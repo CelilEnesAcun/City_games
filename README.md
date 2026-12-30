@@ -4,15 +4,36 @@ Windows için Unreal Engine 5 ve C++ ile geliştireceğimiz sıra tabanlı bir �
 
 **Ekibe yeni katıldıysan bu depoyu kendi bilgisayarına SSH ile bir kez klonla.** Herkes kendi GitHub hesabını ve kendi bilgisayarındaki SSH anahtarını kullanır. Klonlama, proje dosyalarını ve sürüm geçmişini indirir. Sonraki güncellemeleri aynı klasörde `git pull` ile alırsın. ZIP indirmen veya yeni bir GitHub deposu açman gerekmez.
 
-Proje planı ve kişisel görev listeleri `Docs/` klasöründe. Unreal projesi henüz eklenmedi. **İlk kurulum için 1–4. adımları tamamlaman yeterli.** Bir görev aldığında 5. adımdan devam et.
+Proje planı ve kişisel görev listeleri `Docs/` klasöründe. Unreal projesi henüz eklenmedi. Windows'ta 1–4. adımları izle. **Ubuntu kullanıyorsan doğrudan [Cüneyt'in kurulum ve görev rehberine](Docs/Cuneyt.md) geç.**
 
 ## Üç kişilik çalışma planı
 
 [Ortak hedefler ve birleştirme sırası](Docs/Plan.md) · [Celil'in görevleri](Docs/Celil.md) · [Cüneyt'in görevleri](Docs/Cuneyt.md) · [Furkan'ın görevleri](Docs/Furkan.md)
 
-İlk hedefimiz aynı Unreal C++ projesini üç bilgisayarda da derleyip açmak. Kurulumdan sonra kendi listendeki ilk açık görevle başla.
+Celil ve Furkan Windows'ta Unreal projesini, Cüneyt Ubuntu'da ortak C++ kodunu ve testlerini doğrular.
 
-## İlk kurulum · Her bilgisayarda bir kez
+## İlk çalışan kod · Şehir rotası
+
+[CityRoute.h](Shared/CityRoute.h) 0–39 arasındaki kare indeksini 11 × 11 ızgarada bir konuma dönüştürür. Rota sol üstten başlar ve saat yönünde ilerler. Geçersiz indekslerde konum dönmez. [Testler](Tests/CityRouteTests.cpp) tüm kareleri, köşe sayısını, komşuluğu ve son kareden ilkine bağlantıyı denetler.
+
+Depo kökünü VS Code'da aç. Terminalde `g++ --version` çalışıyorsa **Ctrl+Shift+B → City Games - Rota testleri** ile derle ve çalıştır. Ortak testlerde C++17 destekli G++ yeterli. Windows'taki Unreal derlemesinde ayrıca MSVC ve Windows SDK kullanılacak.
+
+**Ubuntu terminali**
+
+```bash
+g++ -std=c++17 -Wall -Wextra -Wpedantic Tests/CityRouteTests.cpp -o CityRouteTests && ./CityRouteTests
+```
+
+**Windows PowerShell**
+
+```powershell
+g++ -std=c++17 -Wall -Wextra -Wpedantic Tests/CityRouteTests.cpp -o CityRouteTests
+if ($LASTEXITCODE -eq 0) { .\CityRouteTests.exe }
+```
+
+Başarılı testte `PASS` ile başlayan bir satır görünür. Üretilen çalıştırılabilir dosyalar Git'e eklenmez.
+
+## Windows kurulumu · Her bilgisayarda bir kez
 
 ### 1. GitHub davetini kabul et
 
@@ -202,7 +223,7 @@ Bu işlem `main` dalında birleştirilen değişiklikleri indirir. Yeni bir gör
 
 ## Unreal Engine ile çalışırken
 
-- Ortak proje eklendiğinde ekipçe aynı Unreal Engine sürümünü kullanın. C++ derlemesi için MSVC ve Windows SDK gerekecek.
+- Windows'ta Unreal projesini açanlar aynı motor sürümünü kullansın. Cüneyt, Ubuntu'da ortak kodu G++ ile test edebilir.
 - Aynı haritayı (`.umap`) veya Blueprint dosyasını (`.uasset`) aynı anda iki kişi düzenlemesin. Başlamadan önce dosyayı kimin üstlendiğini paylaşın.
 - `.uproject`, `Source/`, `Config/` ve `Content/` proje dosyalarıdır. `.gitattributes` içindeki dosya türlerini Git LFS yönetir. `Binaries/`, `Intermediate/`, `Saved/` ve `DerivedDataCache/` yerel kalır.
 
