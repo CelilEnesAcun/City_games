@@ -319,6 +319,43 @@ namespace
             std::cerr << "ComputeNetWorth overflow guard failed\n";
             return false;
         }
+        // Tie-break at INT_MAX must compare true 64-bit net worth (P1 owns +400 > P0 +60).
+        auto TieState = *MakeInitialGameState(2, IntMax, 1);
+        TieState.Owners[1] = 0;  // +60
+        TieState.Owners[39] = 1; // +400
+        TieState.CompletedTurns = 1;
+        CityGames::EvaluateGameEnd(TieState);
+        if (!TieState.bFinished || TieState.WinnerPlayerId != 1)
+        {
+            std::cerr << "64-bit net worth tie-break at INT_MAX failed\n";
+            return false;
+        }
+        // Rent saturation must conserve money (owner gains headroom 5, visitor loses 5).
+        auto CapState = *MakeInitialGameState(2, 100, 10);
+        CapState.Owners[3] = 0; // rent 12
+        CapState.Players[0].TileIndex = 18;
+        CapState.Players[0].Balance = IntMax - 5;
+        (void)ProcessTurn(CapState, FTurnInput{0, FDiceRoll{1, 1}, false, false}); // lands on 20 (FreeParking)
+        const auto CapRent = ProcessTurn(CapState, FTurnInput{1, FDiceRoll{1, 2}, false, false});
+        if (!CapRent.bAccepted || !CapRent.bPaidRent ||
+            CapState.Players[0].Balance != IntMax || CapState.Players[1].Balance != 95)
+        {
+            std::cerr << "Rent headroom conservation failed\n";
+            return false;
+        }
+        // Corrupted negative balance must never subtract money from rent recipient.
+        auto NegState = *MakeInitialGameState(2, 100, 10);
+        NegState.Owners[3] = 0;
+        NegState.Players[0].TileIndex = 18;
+        NegState.Players[1].Balance = -50;
+        (void)ProcessTurn(NegState, FTurnInput{0, FDiceRoll{1, 1}, false, false}); // lands on 20 (FreeParking)
+        const auto NegRent = ProcessTurn(NegState, FTurnInput{1, FDiceRoll{1, 2}, false, false});
+        if (!NegRent.bAccepted || !NegRent.bBankrupted || NegRent.bPaidRent ||
+            NegState.Players[0].Balance != 100 || NegState.Players[1].Balance != 0)
+        {
+            std::cerr << "Negative balance rent corrupted owner balance\n";
+            return false;
+        }
         return true;
     }
 }

@@ -117,7 +117,7 @@ namespace CityGames
         }
     }
 
-    [[nodiscard]] inline int ComputeNetWorth(
+    [[nodiscard]] inline std::int64_t ComputeNetWorth64(
         const FGameState& State,
         int PlayerId,
         const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles)
@@ -146,7 +146,15 @@ namespace CityGames
                 AssetValue += static_cast<std::int64_t>(Tiles[Slot].PurchasePrice);
             }
         }
-        const std::int64_t Total = static_cast<std::int64_t>(Cash) + AssetValue;
+        return static_cast<std::int64_t>(Cash) + AssetValue;
+    }
+
+    [[nodiscard]] inline int ComputeNetWorth(
+        const FGameState& State,
+        int PlayerId,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles)
+    {
+        const std::int64_t Total = ComputeNetWorth64(State, PlayerId, Tiles);
         if (Total > std::numeric_limits<int>::max())
         {
             return std::numeric_limits<int>::max();
@@ -191,14 +199,14 @@ namespace CityGames
             State.bFinished = true;
             State.EndReason = EGameEndReason::MaxRoundsReached;
             int BestPlayerId = -1;
-            int BestWorth = -1;
+            std::int64_t BestWorth = -1;
             for (const auto& Player : State.Players)
             {
                 if (Player.bBankrupt || Player.bDisconnected)
                 {
                     continue;
                 }
-                const int Worth = ComputeNetWorth(State, Player.PlayerId, Tiles);
+                const std::int64_t Worth = ComputeNetWorth64(State, Player.PlayerId, Tiles);
                 if (BestPlayerId == -1 || Worth > BestWorth)
                 {
                     BestPlayerId = Player.PlayerId;
@@ -339,17 +347,29 @@ namespace CityGames
         auto ApplyCharge = [&](int Amount, FGamePlayer* Recipient) -> int
         {
             const bool bCannotPay = ActivePlayer.Balance < Amount;
-            const int Paid = bCannotPay ? ActivePlayer.Balance : Amount;
-            ActivePlayer.Balance -= Paid;
+            const int Available = ActivePlayer.Balance > 0 ? ActivePlayer.Balance : 0;
+            int Paid = bCannotPay ? Available : Amount;
             if (Recipient)
             {
+                const int RecipientHeadroom = Recipient->Balance >= 0
+                    ? (std::numeric_limits<int>::max() - Recipient->Balance)
+                    : std::numeric_limits<int>::max();
+                if (Paid > RecipientHeadroom)
+                {
+                    Paid = RecipientHeadroom;
+                }
                 Recipient->Balance = SafeAddInt(Recipient->Balance, Paid);
             }
             if (bCannotPay)
             {
+                ActivePlayer.Balance = 0;
                 ActivePlayer.bBankrupt = true;
                 ReleasePlayerProperties(State, ActivePlayer.PlayerId);
                 Result.bBankrupted = true;
+            }
+            else
+            {
+                ActivePlayer.Balance -= Paid;
             }
             return Paid;
         };

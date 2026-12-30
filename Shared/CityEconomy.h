@@ -109,10 +109,11 @@ namespace CityGames
     {
         FEconomyBoardState State{};
         State.Owners.fill(UnownedTile);
+        const int SafeBalance = InitialBalance > 0 ? InitialBalance : 0;
         State.Players.reserve(PlayerCount > 0 ? static_cast<std::size_t>(PlayerCount) : 0);
         for (int Id = 0; Id < PlayerCount; ++Id)
         {
-            State.Players.push_back(FPlayerEconomyState{Id, InitialBalance});
+            State.Players.push_back(FPlayerEconomyState{Id, SafeBalance});
         }
         return State;
     }
@@ -225,14 +226,18 @@ namespace CityGames
             };
         }
 
-        Visitor->Balance -= Tile.BaseRent;
-        Owner->Balance = SafeAddInt(Owner->Balance, Tile.BaseRent);
+        const int OwnerHeadroom = Owner->Balance >= 0
+            ? (std::numeric_limits<int>::max() - Owner->Balance)
+            : std::numeric_limits<int>::max();
+        const int Transfer = OwnerHeadroom < Tile.BaseRent ? OwnerHeadroom : Tile.BaseRent;
+        Visitor->Balance -= Transfer;
+        Owner->Balance = SafeAddInt(Owner->Balance, Transfer);
         return FEconomyTransaction{
             EEconomyStatus::Success,
             VisitorPlayerId,
             OwnerId,
             TileIndex,
-            Tile.BaseRent,
+            Transfer,
             Visitor->Balance,
             Owner->Balance
         };

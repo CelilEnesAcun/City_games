@@ -87,7 +87,8 @@ namespace CityGames
     // Returns centered 2D world coordinates for tile center, or std::nullopt if invalid.
     [[nodiscard]] constexpr std::optional<FWorldPoint> GetTileCenter(int TileIndex, double TileSpacing)
     {
-        if (!(TileSpacing > 0.0) || TileSpacing > std::numeric_limits<double>::max())
+        constexpr double HalfSpan = static_cast<double>(EdgeLength) / 2.0;
+        if (!(TileSpacing > 0.0) || TileSpacing > std::numeric_limits<double>::max() / HalfSpan)
         {
             return std::nullopt;
         }
@@ -96,7 +97,6 @@ namespace CityGames
         {
             return std::nullopt;
         }
-        const double HalfSpan = static_cast<double>(EdgeLength) / 2.0;
         return FWorldPoint{
             (static_cast<double>(Tile->X) - HalfSpan) * TileSpacing,
             (static_cast<double>(Tile->Y) - HalfSpan) * TileSpacing

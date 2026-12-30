@@ -145,10 +145,17 @@ namespace
         State.FindPlayer(1)->Balance = 100;
         const auto Rent = PayRent(State, 1, 1);
         if (Rent.Status != EEconomyStatus::Success ||
+            Rent.Amount != 5 ||
             State.FindPlayer(0)->Balance != IntMax ||
-            State.FindPlayer(1)->Balance != 90)
+            State.FindPlayer(1)->Balance != 95)
         {
-            std::cerr << "PayRent overflow guard failed\n";
+            std::cerr << "PayRent overflow conservation guard failed\n";
+            return false;
+        }
+        const auto NegativeInit = MakeEconomyState(2, -50);
+        if (NegativeInit.FindPlayer(0)->Balance != 0 || NegativeInit.FindPlayer(1)->Balance != 0)
+        {
+            std::cerr << "MakeEconomyState did not clamp negative initial balance\n";
             return false;
         }
         return true;
