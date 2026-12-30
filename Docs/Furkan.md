@@ -1,17 +1,40 @@
-# Furkan · Tahta görünümü, piyon ve arayüz
+# Furkan · Windows, Unreal Engine ve sunum
 
-[Ortak plan](Plan.md) · [Celil](Celil.md) · [Cüneyt](Cuneyt.md)
+[Ortak plan](Plan.md) · [Celil](Celil.md) · [Cüneyt](Cuneyt.md) · [Tahta taslağı](TahtaGorunumu.md)
 
-İlk dalın `docs/board-view`. Çalışmanı Celil inceler. Sonraki her madde için ayrı bir dal ve Pull Request aç.
+**Sorumluluk** Windows derlemesi, Unreal projesi, tahta, piyonlar, arayüz ve ağ bağlantıları. Cüneyt ortak kuralları ve Ubuntu testlerini yürütür. Celil teslimleri inceler.
 
-- [x] **FU0 · Görünüm taslağı ve Git LFS.** `Docs/TahtaGorunumu.md` içinde üstten kamera, dört köşenin görünürlüğü, piyonların ayırt edilmesi ve arayüz alanı için basit bir çizim veya metin taslağı hazırla. **Test** — Aşağıdaki komutta iki dosya türü için de `filter: lfs` görünmeli. [Ortak plandaki](Plan.md) komutlarla başlangıç dalını aç. CU0 testlerini Windows'ta G++ ile doğrula. `.uproject` eklendiğinde Windows'ta derle ve Editor açılışını CE0 incelemesine yaz.
-- [ ] **FU1 · İlk ortak harita.** CE1 hazır olunca tahta aktörünü haritaya yerleştir. Kamera, ışık ve basit materyalleri ekle. **Test** — Dört köşe ve tüm kareler aynı anda görünür. Editor ve oyun görüntülerini incelemeye ekle.
-- [ ] **FU2 · Piyon.** CE2 konum sorgusuyla basit bir Pawn'ı kare merkezine yerleştir. Oyuncular için farklı renk veya şekiller kullan. **Test** — 0, 1, 10 ve 39 numaralı karelerde piyon yüzeyin üstünde ve merkezde görünür.
-- [ ] **FU3 · Zar ve sıra ekranı.** Sıradaki oyuncuyu göster, zar düğmesini oyuncunun yetkisine göre etkinleştir. Piyonu sunucunun belirlediği hedefe ilerlet. **Test** — Bekleyen oyuncunun düğmesi kapalıdır. 39'dan 1'e geçerken piyon 0 üzerinden ilerler.
-- [ ] **FU4 · Ekonomi ekranı.** Bakiye, fiyat, kira ve satın alma penceresini ekle. Düğmeler yalnızca istek göndersin. **Test** — Başarılı alım, yetersiz bakiye ve kira sonrasında ekrandaki tutarlar sunucu durumuyla eşleşir.
-- [ ] **FU5 · LAN ekranı.** CE5 oturum işlemlerine bağlanan oyun kurma, katılma ve oyuncu listesi ekranlarını hazırla. **Test** — İki bilgisayarda oyuncu adları ve aktif sıra aynı görünür. Başarısız bağlantıda anlaşılır mesaj gösterilir.
-- [ ] **FU6 · Görsel iyileştirme.** Menüleri, zar sunumunu ve hareket animasyonlarını tamamla. **Test** — Zar yüzleri sunucunun sonucuyla eşleşir. 1280×720 ve 1920×1080 çözünürlüklerde düğmeler birbirini örtmez.
-- [ ] **FU7 · Bitiş ekranı ve son test.** Oyun sonu, oyuncu ayrılması ve menüye dönüş ekranlarını bağla. **Test** — 4–5 oyuncuyla aynı sonucu görüntüle. Kopma sonrasında ekranda kullanılamayan bir düğme veya kapanmayan pencere kalmamalı.
+## FU8 · PR #2 için düzeltmeler
+
+[FurkanS19](https://github.com/FurkanS19) · [PR #2](https://github.com/CelilEnesAcun/City_games/pull/2) açık. Aynı PR ve `feat/fu1-fu7-presentation` dalı üzerinden devam et. Cüneyt ortak kuralları, sen arayüzü ve Windows doğrulamasını üstleniyorsun.
+
+- [x] Sunum kodunu ve testlerini gönder. `6da1f43` için Windows'ta G++ 16.2.0 ile 14/14 ve sıfır uyarı bildirildi.
+- [ ] **FU4 · Kısmi bakiye güncellemesi.** `ApplyServerEconomyUpdate` içinde ana oyuncu 99 listede yokken karşı taraf geçerli olsun. Hiçbir bakiye, mülk sayısı, açık teklif veya bildirim değişmemeli. Geçerli kira işleminde iki bakiye de güncellenmeli.
+- [ ] **FU5 · Kurucu kontrolü.** İki istemcide aynı oyuncu listesini kullanıp yalnızca `bIsHost` değerlerini değiştir. `AreClientLobbyViewsConsistent` farkı yakalamalı. Geçerli listede yalnızca bağlı kurucunun oyunu başlatabildiğini göster.
+- [ ] **FU7 · Eşit servet.** Cüneyt'in [CU9 örneklerini](Cuneyt.md) kullan. Oyuncu sırası değiştiğinde sonuç ekranı sunucudan farklı bir kazanan seçmemeli. Eşitlik kuralını iki yerde ayrı ayrı belirleme. CU8 ile gelen 64 bit servet hesabını, toplamı 32 bit sınırını geçen bir oyuncuyla da karşılaştır.
+- [ ] **FU7 · Kazanan yok.** Herkes iflas ettiğinde veya ayrıldığında `WinnerPlayerId == -1` ise kazanan ilan etme. Kurucu koptuğunda bağlantı mesajını koru. İki durumun metnini de test et.
+- [ ] Her düzeltme için ilgili sunum testine bir örnek ekle. CU8 ortak düzeltmeleri kabul edilince güncel `main`i dalına al. Windows'ta tüm testleri ve `min`/`max` makro kontrolünü tekrarla. Son SHA, derleyici, geçen/toplam ve uyarı sayısını PR #2'ye yaz. Aynı SHA'yı Ubuntu'da doğrulaması için @cuneyt-g13'e ilet.
+
+## FU9 · Unreal projesini çalıştır
+
+FU8 incelemedeyken başlayabilirsin. İki işi ayrı PR'larda tut.
+
+- [ ] **UE 5.6.1**, Visual Studio 2022 Build Tools 17.14, MSVC v143 x64/x86 ve Windows SDK 10.0.22621.0 kurulumunu doğrula. Projeyi başka sürüme dönüştürme.
+- [ ] [Unreal dalındaki derleme rehberini](https://github.com/CelilEnesAcun/City_games/blob/setup/ue-project/README.md) izle. `CityGamesEditor` hedefini derle ve boş `Entry` haritasını aç. Proje, modül ve derleme sorunlarını sen üstleniyorsun.
+- [ ] Editor'de `CityGames.Shared.PurchaseAndRent` testini çalıştır. Derleme, açılış ve test sonucunu ayrı yaz. Hata varsa ilk hata satırı ve tekrar adımlarını ekle.
+- [ ] FU8 birleşince güncel `main`i `setup/ue-project` dalına al ve kontrolleri tekrarla. [Unreal PR'ına](https://github.com/CelilEnesAcun/City_games/compare/main...setup/ue-project) son commit'i, Editor görüntüsünü ve test sonucunu ekle. Yerel derleme çıktılarını gönderme.
+
+## Unreal geliştirme sırası
+
+FU0 taslağı [PR #1](https://github.com/CelilEnesAcun/City_games/pull/1) ile birleşti. FU1–FU7 için mevcut C++ sunum hesaplarını kullan. Aşağıdaki maddelerin kabulü çalışan Editor veya LAN görüntüsü gerektirir.
+
+- [ ] **FU1 · Tahta** — `ABoardGenerator` içinde ortak köke bağlı taban, normal kareler ve köşeleri oluştur. Kamera, ışık ve materyalleri yerleştir. Ölçü değişince 36 normal ve 4 köşe kalmalı.
+- [ ] **FU2 · Piyonlar** — Mantıksal indeksi dünya koordinatına bağla. 0, 1, 10 ve 39 numaralı kareler ile aynı karede beş piyonu göster.
+- [ ] **FU3 · Tur** — GameMode ve PlayerController üzerinden sunucuya istek gönder. Cüneyt'in doğrulamalarını kullan. 39 → 0 → 1 hareketini ve sıra dışı isteğin reddini göster.
+- [ ] **FU4 · Ekonomi** — Satın alma, kira, sahiplik ve bakiyeyi sunucu sonucuna bağla. Tekrarlanan isteğin ikinci kez para düşürmediğini göster.
+- [ ] **FU5 · LAN** — Oturum açma, katılma, beş oyuncu sınırı, RPC ve durum paylaşımını uygula. İki ayrı bilgisayardan aynı tura ait kayıtları Cüneyt'e ilet.
+- [ ] **FU6 · Menü ve sunum** — Yeniden bağlanmayı, zar sonucunu ve ekran yerleşimini 1280×720 ve 1920×1080 çözünürlükte doğrula.
+- [ ] **FU7 · Bitiş** — Bağlantı kesilmesi ve sonuç ekranını bağla. 4–5 oyunculu oturumun kayıtlarını Cüneyt'e, test özetini Celil'e ilet.
 
 ## FU0 için PowerShell kontrolü
 

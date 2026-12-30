@@ -1,10 +1,80 @@
-# Cüneyt · Ubuntu'da C++ ve oyun kuralları
+# Cüneyt · Ubuntu, ortak C++ ve doğrulama
 
 [Ortak plan](Plan.md) · [Celil](Celil.md) · [Furkan](Furkan.md)
 
-İlk dalın `test/ubuntu-route`. Furkan değişikliğini Windows'ta da çalıştırarak inceleyecek. Buradaki görevler için Ubuntu, Git ve C++17 destekli G++ yeterli. Unreal Editor, MSVC ve Windows SDK kurman gerekmiyor.
+**Sorumluluk** oyun kuralları, ortak veri yapıları, sunucu kararlarının doğrulanması ve otomatik testler. İncelemeyi Celil yapar. Unreal bağlantılarını Furkan üstlenir.
 
-## İlk görev · CU0
+## CU8 · Önce iki teslimi tamamla
+
+[cuneyt-g13](https://github.com/cuneyt-g13) · [Issue #3](https://github.com/CelilEnesAcun/City_games/issues/3) kapsamında kurulum tamamlandı. Ubuntu 26.04.1 LTS ve G++ 15.2.0 ile `main` üzerindeki `3919082` sürümünde 7/7 testin uyarısız geçtiğini bildirdin. Kurulumu tekrarlamana gerek yok.
+
+<details>
+<summary>CU8 · İlk kontrol listesi · 5/6 tamamlandı</summary>
+
+**Teslim** Furkan'ın [sunum dalı](https://github.com/CelilEnesAcun/City_games/tree/feat/fu1-fu7-presentation) için Ubuntu test raporu. Kendi çalışmalarını koru. Furkan'ın dalına doğrudan gönderim yapma.
+
+- [x] Önce güncel `main` üzerinde yedi ortak kural testini çalıştır. Aşağıdaki kurulum ve test notlarını kullan.
+- [x] Furkan güncel `main`i sunum dalına alınca PR'daki son commit'i ayrı bir yerel dalda aç. Sürümü Windows test raporuyla karşılaştır.
+- [x] `Tests/` altındaki her test dosyasını ayrı derleyip çalıştır. Mevcut iki çalışmada toplam 14 test dosyası var. Başarısız olanları ve eksik dosyaları adlarıyla belirt.
+- [x] İki tarafta aynı ayarları kullanarak 40 kare merkezini, 0/10/20/30 köşelerini ve 39 → 0 → 1 geçişini karşılaştır. Ortak kural sonuçlarıyla arayüzün gösterdiği değerleri denetle.
+- [x] Satın alma ve kira örneğini doğrula. İki oyuncu 500'er birimle başlar. İlk oyuncu 3. kareyi 60'a alır, ikincisi 12 kira öder. Son bakiyeler 452 ve 488 olmalı.
+- [ ] Furkan'ın PR'ına commit, Ubuntu ve G++ sürümü, geçen test sayısı ve varsa ilk hata ile tekrar adımlarını ekle. Ortak kural düzeltmesini ayrı bir PR ile gönder. Sunum hatasını Furkan'a ilet.
+
+</details>
+
+- [ ] **Ubuntu raporunu [PR #2'ye](https://github.com/CelilEnesAcun/City_games/pull/2) yaz.** [Kendi dalında](https://github.com/CelilEnesAcun/City_games/commit/c1fe61d) işaretlediğin 14 test, 40 kare, köşeler, 39 → 0 → 1 geçişi ve 452/488 bakiyeleri için test ettiğin commit'i belirt. Windows raporu `6da1f43` için. Ubuntu ve G++ sürümünü, geçen/toplam dosya sayısını, uyarıları ve varsa ilk hatanın tekrar adımlarını ekle. Aynı sürümü test ettiysen mevcut çıktıyı kullan.
+- [ ] **[CU8 düzeltme PR'ını aç](https://github.com/CelilEnesAcun/City_games/compare/main...fix/cu8-shared-rule-fixes).** Hedef `main`, kaynak `fix/cu8-shared-rule-fixes`. Güncel görev planını koru. [İkinci düzeltme turu](https://github.com/CelilEnesAcun/City_games/commit/81e6b16) dahil kira, taşma, rota ve kare verisi değişikliklerini test sonuçlarıyla açıkla. Bu dalın sonuçlarını PR #2 raporundan ayrı tut.
+- [ ] **Yeni sürümü doğrula.** Furkan PR #2'yi güncellediğinde son commit'i ayrı bir yerel dalda test et. Windows ile aynı SHA ve aynı test listesini karşılaştır. Furkan'ın dalına gönderim yapma.
+
+### Tüm testleri tek komutla çalıştır
+
+Depo kökünde Bash ile çalıştır. Her dosya ayrı derlenir. Bir hata diğer testleri durdurmaz. Çıktıdaki commit'i ve toplamı rapora ekle. `3919082` için 7, `6da1f43` için 14 dosya bekleniyor. Eksik dosyayı ayrıca bildir.
+
+```bash
+(
+  git rev-parse HEAD || exit 1
+  out=$(mktemp -d) || exit 1
+  passed=0
+  total=0
+  for src in Tests/*.cpp; do
+    [ -f "$src" ] || continue
+    total=$((total + 1))
+    printf '\n%s\n' "$src"
+    if g++ -std=c++17 -Wall -Wextra -Wpedantic "$src" -o "$out/test" && "$out/test"; then
+      passed=$((passed + 1))
+    else
+      printf 'BAŞARISIZ %s\n' "$src" >&2
+    fi
+  done
+  rm -f -- "$out/test"
+  rmdir -- "$out"
+  printf '%d/%d geçti\n' "$passed" "$total"
+  [ "$total" -gt 0 ] && [ "$passed" -eq "$total" ]
+)
+```
+
+## CU9 · Ortak kural ve sınır testleri
+
+CU8 raporundan sonra aşağıdaki sırayla ilerle. Ortak kural ve test değişikliklerini küçük PR'lara ayır. Arayüzdeki bulguları örnek girdi ve beklenen sonuçla Furkan'a ilet.
+
+- [ ] **Kazanan ve eşitlik.** Aynı servete sahip iki oyuncuyu [2, 1] ve [1, 2] sıralarında dene. `EvaluateGameEnd` ile sonuç ekranının kararlarını karşılaştır. Eşitlik kuralını Furkan'la netleştir. Kazanan yoksa kimliğin `-1` olduğunu doğrula.
+- [ ] **Para hareketleri.** Sıfır bakiye, kısmi kira, iflas ve alıcının bakiyesi üst sınıra yakınken borçtan düşen, alacaklıya eklenen ve raporlanan tutarları karşılaştır. Özellikle 12 kira, 5 bakiye ve alıcıda yalnızca 2 birimlik yer varken kalan 3 birimin akıbetini doğrula. Açıklanamayan kayıpları ortak kurallarda düzelt.
+- [ ] **Windows uyumu.** Yeni `numeric_limits` kullanımlarını `min` ve `max` makrolarıyla dene. Ortak başlıklardaki çakışmaları gider. Windows sonucunu Furkan'dan iste.
+- [ ] **Sıra ve tekrar.** Sırası gelmeyen, bağlantısı kesilen veya elenen oyuncunun komutlarını ve yinelenen zar/satın alma isteğini sınayıp ikinci hareket ya da ikinci tahsilat oluşmadığını doğrula.
+- [ ] **Durum karşılaştırması.** İki örnek tur kaydında sırayla oyuncu, konum, bakiye ve mülk sahibini değiştir. İlk ayrışan turu ve iki değeri raporla. Özdeş kayıtlarda fark çıkmamalı.
+
+## CU10 · Furkan'dan gerçek kayıtlar gelince
+
+- [ ] Editor'deki 40 kare merkezini ve aynı karedeki beş piyonun mantıksal indeksini rota verileriyle karşılaştır.
+- [ ] İki fiziksel bilgisayardaki LAN kayıtlarını aynı başlangıç durumundan itibaren karşılaştır. İlk farkı tur, oyuncu, alan ve değerlerle bildir.
+- [ ] 4–5 oyunculu oyunda kopma, iflas, tur sınırı ve oyun sonunu aynı girdilerle Ubuntu'da doğrula. Sunucu sonucu ile ekrandaki sıralamayı birlikte raporla.
+
+## Tamamlanan çalışmalar
+
+CU0–CU7 ortak kuralları ve testleri `main` dalında. CU8'in ilk beş kontrolü Cüneyt'in [dalındaki listede](https://github.com/CelilEnesAcun/City_games/blob/c1fe61d/Docs/Cuneyt.md) tamamlandı olarak işaretli. Nihai kabul için iki platformun aynı sürümdeki raporları bekleniyor.
+
+<details>
+<summary>Ubuntu kurulumu ve rota testi · Yalnızca ilk kurulumda</summary>
 
 ### 1. Ortamı kontrol et
 
@@ -27,18 +97,7 @@ git clone git@github.com:CelilEnesAcun/City_games.git
 cd City_games
 ```
 
-### 3. Test dalını hazırla
-
-`git status -sb` ile kaydedilmemiş değişiklik olmadığını doğrula. Rota kodu henüz `main` ile birleşmediyse aşağıdaki komutları çalıştır.
-
-```bash
-git fetch origin
-git switch --no-track -c test/ubuntu-route origin/setup/ue-project
-```
-
-Kod zaten `main` dalındaysa yukarıdaki iki komut yerine `git fetch origin` ve `git switch --no-track -c test/ubuntu-route origin/main` kullan. Dalı bir kez oluşturduktan sonra tekrar açmak için `git switch test/ubuntu-route` yeterli.
-
-### 4. İlk testi çalıştır
+### 3. İlk testi çalıştır
 
 VS Code'da depo kökünü açıp **Ctrl+Shift+B** kullan veya aynı klasörde şu komutu çalıştır.
 
@@ -52,39 +111,6 @@ Beklenen çıktı
 PASS: 40 unique tiles, 4 corners, closed route, invalid indices rejected.
 ```
 
-### 5. İlk katkını gönder
+Bu kısayol yalnızca rota testini çalıştırır. CU8 raporunda her test dosyasının sonucunu ayrı göster.
 
-- [x] **CU0 · Köşe dönüşlerini test et.** [Tests/CityRouteTests.cpp](../Tests/CityRouteTests.cpp) içindeki `Examples` dizisine köşelerin hemen öncesini ve sonrasını ekle. İlk sonucu doğruladıktan sonra aşağıdaki altı örneği ekleyip tekrar çalıştır. Geçici olarak bir beklentiyi değiştirerek testin hatayı yakaladığını gör. Doğru değeri geri yükle ve testi yeniden geçir.
-
-| İndeks | Beklenen (X, Y) |
-| --- | --- |
-| 9 | (9, 0) |
-| 11 | (10, 1) |
-| 19 | (10, 9) |
-| 21 | (9, 10) |
-| 29 | (1, 10) |
-| 31 | (0, 9) |
-
-Koordinat başlangıcı sol üst köşe. X sağa, Y aşağı artar. Test geçince bu dosyada CU0 kutusunu işaretle. Yalnızca test kaynağını ve bu listeyi gönder.
-
-```bash
-git diff --check
-git add -- Tests/CityRouteTests.cpp Docs/Cuneyt.md
-git diff --cached --stat
-git commit -m "CU0: Ubuntu üzerinde köşe dönüşlerini doğrula"
-git push -u origin HEAD
-```
-
-[Pull Request aç](https://github.com/CelilEnesAcun/City_games/pulls). Başlangıç kodu henüz birleşmediyse hedef dalı `setup/ue-project`, birleştiyse `main` seç. Açıklamaya Ubuntu ve G++ sürümünü, test sonucunu ve bilerek bozduğun örneğin verdiği hatayı ekle.
-
-## Sonraki aşamalar
-
-Her aşamada yeni bir dal aç. Yalnızca `Shared/` altındaki ortak hesapları ve `Tests/` altındaki testleri değiştir. Unreal'a özgü bağlantıları Celil yapacak.
-
-- [x] **CU1 · Rota düzeni.** 40 merkezin beklenen sırayla döndüğünü doğrulayan bir referans tablo üret. Celil'in tahta çıktısıyla karşılaştır. **Test** — Her kenarda 10 adım vardır ve 39'dan 0'a geçiş bir adımdır.
-- [x] **CU2 · Kare verisi.** Özgün geçici adlarla kare verilerini ve doğrulayıcıyı hazırla. **Test** — Eksik, aralık dışı ve tekrarlanan indeksler reddedilir. 40 doğru kayıt kabul edilir.
-- [x] **CU3 · Zar ve ilerleme.** Sunucunun vereceği iki zar değerini doğrula, toplamı ve yeni indeksi hesapla. **Test** — 39'dan iki adım sonra indeks 1 olur. 0 ve 7 geçersiz zar değerleridir.
-- [x] **CU4 · Ekonomi.** Ekipçe seçilen fiyatlarla satın alma ve kira hesabını yaz. **Test** — Yetersiz bakiye, ikinci satın alma ve kendi mülküne gelme durumlarını kapsa. Kira transferinde toplam para korunur.
-- [x] **CU5 · Ağ sonuçlarını karşılaştırma.** Celil ve Furkan'ın iki Windows istemcisinden sağladığı örnek tur kayıtlarını Ubuntu'da karşılaştır. **Test** — Oyuncu, sıra, indeks, bakiye veya sahiplikteki ilk farkı raporla.
-- [x] **CU6 · Arayüz verisi.** Başarılı ve reddedilen işlemler için Furkan ile ortak sonuç tiplerini belirle. **Test** — Her sonuç, arayüzün göstereceği tutarı ve durum bilgisini içerir.
-- [x] **CU7 · Özel olaylar ve oyun sonu.** Kararlaştırılan kuralların normal ve sınır durumlarını otomatik test et. **Test** — 4–5 oyunculu test kaydındaki bitiş sonucunu aynı girdilerle Ubuntu'da doğrula.
+</details>
