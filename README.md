@@ -8,13 +8,43 @@ Proje planı ve kişisel görev listeleri `Docs/` klasöründe. Unreal projesini
 
 ## Windows için ortak sürüm · Unreal Engine 5.6.1
 
-**Celil ve Furkan** Epic Games Launcher → Unreal Engine → Kitaplık bölümünde **5.6.1** sürümünü kursun. Proje ve C++ modül adı `CityGames`. Ortak proje dosyası depo kökünde `CityGames.uproject` olacak. İkinci bir proje oluşturma veya projeyi daha yeni bir motor sürümüne dönüştürme.
+**Celil ve Furkan** Epic Games Launcher → Unreal Engine → Kitaplık bölümünde **5.6.1** sürümünü kursun. Proje ve C++ modül adı `CityGames`. Ortak proje dosyası depo kökündeki `CityGames.uproject`. İkinci bir proje oluşturma veya projeyi daha yeni bir motor sürümüne dönüştürme.
 
 - Windows araçları — Visual Studio 2022 Build Tools 17.14, MSVC v143 x64/x86 ve Windows SDK 10.0.22621.0. Kod editörü VS Code.
-- **Furkan** — İlk Editor kontrolü için [CE0 dalını aç](Docs/Plan.md#ce0-dalını-birleşmeden-önce-deneme). Dalda proje dosyası yayımlandığında derleme adımlarını o dalın README'sinden izle.
+- **Furkan** — İlk Editor kontrolü için [CE0 dalını aç](Docs/Plan.md#ce0-dalını-birleşmeden-önce-deneme). Ardından aşağıdaki Windows derleme adımlarını uygula.
 - **Cüneyt** — Ubuntu'daki C++17 ve G++ testleri aynı şekilde devam ediyor.
 
 [UE 5.6.1 sürüm duyurusu](https://forums.unrealengine.com/t/5-6-1-hotfix-released/2639316) · [Epic'in Windows araçları tablosu](https://dev.epicgames.com/documentation/en-us/unreal-engine/setting-up-visual-studio-development-environment-for-cplusplus-projects-in-unreal-engine?application_version=5.6)
+
+## Windows'ta CityGamesEditor derlemesi
+
+1. Epic Games Launcher ile **Unreal Engine 5.6.1** kur. C++ araçlarını Visual Studio Installer üzerinden ekle. Motorun kendi `Engine` klasörünü Git'e ekleme.
+2. [CityGames.uproject](CityGames.uproject) dosyasını içeren depo klasörünü VS Code'da aç. Editor açıksa kapat.
+3. **Terminal → Run Task → City Games - UE 5.6.1 Editor** seç. Alternatif olarak depo kökünde PowerShell'den çalıştır.
+
+```powershell
+.\Scripts\BuildEditor.cmd --open
+```
+
+[Derleme betiği](Scripts/BuildEditor.cmd) motorun Windows kayıt defterindeki yolunu, ardından standart kurulum konumunu dener. Motoru başka bir klasöre kurduysan örnek yolu kendi dizininle değiştir.
+
+```powershell
+.\Scripts\BuildEditor.cmd --open "D:\Epic Games\UE_5.6"
+```
+
+`.uproject` içindeki `5.6` Launcher sürüm ailesini gösterir. Betik, kurulumdaki `Build.version` dosyasından **5.6.1** yamasını ayrıca denetler. `--open` olmadan yalnızca derler. Betiği kullanmadan doğrudan Unreal Build Tool çağırmak için standart kurulumdaki komut şöyledir.
+
+```powershell
+$project = (Resolve-Path .\CityGames.uproject).Path
+& 'C:\Program Files\Epic Games\UE_5.6\Engine\Build\BatchFiles\Build.bat' CityGamesEditor Win64 Development "-Project=$project" -WaitMutex
+```
+
+### CE0 kontrolü
+
+- `CityGamesEditor` derlemesi hatasız bitmeli. [Oyun hedefi](Source/CityGames.Target.cs) ve [Editor hedefi](Source/CityGamesEditor.Target.cs) aynı [CityGames modülünü](Source/CityGames/CityGames.Build.cs) kullanır.
+- Editor açıldığında motorun boş `Entry` haritasını görmelisin. Tahta ve ortak oyun haritası sonraki aşamada eklenecek. Bu aşamada motor haritasını değiştirme.
+- Editor'ü kapatıp `git status -sb` çalıştır. `Binaries/`, `Intermediate/`, `Saved/` ve `DerivedDataCache/` değişiklik listesinde görünmemeli.
+- Furkan, CE0 incelemesine motor sürümünü, derleme sonucunu ve Editor'ün açılıp açılmadığını yaz. Hata aldıysan ilk hata satırını da ekle. Rota testleri ve Unreal derlemesi ayrı ayrı doğrulanır.
 
 ## Üç kişilik çalışma planı
 
