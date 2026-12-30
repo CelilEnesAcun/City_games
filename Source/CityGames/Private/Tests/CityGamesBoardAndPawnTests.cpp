@@ -200,6 +200,48 @@ bool FCityGamesPawnPlacementAndMultiPawnTest::RunTest(const FString&)
         TestEqual(TEXT("39 -> 1 second step is 1"), MovePath[1], 1);
     }
 
+    // Issue #19: RebuildBoard() must reposition existing VisualPawns when TileSize/TileHeight changes.
+    TArray<FCityPlayerSummary> SyncList;
+    FCityPlayerSummary S0;
+    S0.PlayerId = 0;
+    S0.DisplayName = TEXT("P1");
+    S0.TileIndex = 3;
+    SyncList.Add(S0);
+    FCityPlayerSummary S1;
+    S1.PlayerId = 1;
+    S1.DisplayName = TEXT("P2");
+    S1.TileIndex = 3;
+    SyncList.Add(S1);
+
+    Board->SyncVisualPawnsFromSummaries(SyncList);
+    TestEqual(TEXT("Two visual pawns synced"), Board->VisualPawns.Num(), 2);
+    Board->TileSize = 350.0;
+    Board->RebuildBoard();
+    FVector ResizedTile3 = FVector::ZeroVector;
+    TestTrue(TEXT("Resized tile 3 center valid"), Board->GetTileWorldCenter(3, ResizedTile3));
+    if (TObjectPtr<ACityPawn>* VisualP0 = Board->VisualPawns.Find(0); VisualP0 && *VisualP0)
+    {
+        TestEqual(TEXT("VisualPawn 0 Y moved to resized TileSize=350"), (*VisualP0)->GetActorLocation().Y, ResizedTile3.Y, 1e-3);
+        TestTrue(TEXT("VisualPawn 0 stays inside resized tile 3"), FVector::Dist2D((*VisualP0)->GetActorLocation(), ResizedTile3) < Board->GetTileSize() * 0.5);
+    }
+    Board->TileSize = 200.0;
+    Board->ClearVisualPawns();
+
+    // Issue #20: invalid TileIndex must not leave orphan pawns at (0,0,0).
+    TArray<FCityPlayerSummary> InvalidList;
+    FCityPlayerSummary BadTileHigh;
+    BadTileHigh.PlayerId = 0;
+    BadTileHigh.DisplayName = TEXT("BadHigh");
+    BadTileHigh.TileIndex = 99;
+    InvalidList.Add(BadTileHigh);
+    FCityPlayerSummary BadTileLow;
+    BadTileLow.PlayerId = 1;
+    BadTileLow.DisplayName = TEXT("BadLow");
+    BadTileLow.TileIndex = -1;
+    InvalidList.Add(BadTileLow);
+    Board->SyncVisualPawnsFromSummaries(InvalidList);
+    TestEqual(TEXT("Invalid TileIndex spawns zero orphan pawns"), Board->VisualPawns.Num(), 0);
+
     return true;
 }
 

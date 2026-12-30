@@ -1,0 +1,54 @@
+=== CU10 Board 40 Kare Merkezleri ve 5 Piyon Yerlesim Raporu ===
+TileSize=200.00 | TileHeight=20.00 | NormalInstances=36 | CornerInstances=4 | Framed_1280x720=1 | Framed_1920x1080=1
+--- 40 Kare Merkezi ---
+Tile 00 | World=(-1000.00, -1000.00, 20.00)
+Tile 01 | World=(-800.00, -1000.00, 20.00)
+Tile 02 | World=(-600.00, -1000.00, 20.00)
+Tile 03 | World=(-400.00, -1000.00, 20.00)
+Tile 04 | World=(-200.00, -1000.00, 20.00)
+Tile 05 | World=(0.00, -1000.00, 20.00)
+Tile 06 | World=(200.00, -1000.00, 20.00)
+Tile 07 | World=(400.00, -1000.00, 20.00)
+Tile 08 | World=(600.00, -1000.00, 20.00)
+Tile 09 | World=(800.00, -1000.00, 20.00)
+Tile 10 | World=(1000.00, -1000.00, 20.00)
+Tile 11 | World=(1000.00, -800.00, 20.00)
+Tile 12 | World=(1000.00, -600.00, 20.00)
+Tile 13 | World=(1000.00, -400.00, 20.00)
+Tile 14 | World=(1000.00, -200.00, 20.00)
+Tile 15 | World=(1000.00, 0.00, 20.00)
+Tile 16 | World=(1000.00, 200.00, 20.00)
+Tile 17 | World=(1000.00, 400.00, 20.00)
+Tile 18 | World=(1000.00, 600.00, 20.00)
+Tile 19 | World=(1000.00, 800.00, 20.00)
+Tile 20 | World=(1000.00, 1000.00, 20.00)
+Tile 21 | World=(800.00, 1000.00, 20.00)
+Tile 22 | World=(600.00, 1000.00, 20.00)
+Tile 23 | World=(400.00, 1000.00, 20.00)
+Tile 24 | World=(200.00, 1000.00, 20.00)
+Tile 25 | World=(0.00, 1000.00, 20.00)
+Tile 26 | World=(-200.00, 1000.00, 20.00)
+Tile 27 | World=(-400.00, 1000.00, 20.00)
+Tile 28 | World=(-600.00, 1000.00, 20.00)
+Tile 29 | World=(-800.00, 1000.00, 20.00)
+Tile 30 | World=(-1000.00, 1000.00, 20.00)
+Tile 31 | World=(-1000.00, 800.00, 20.00)
+Tile 32 | World=(-1000.00, 600.00, 20.00)
+Tile 33 | World=(-1000.00, 400.00, 20.00)
+Tile 34 | World=(-1000.00, 200.00, 20.00)
+Tile 35 | World=(-1000.00, 0.00, 20.00)
+Tile 36 | World=(-1000.00, -200.00, 20.00)
+Tile 37 | World=(-1000.00, -400.00, 20.00)
+Tile 38 | World=(-1000.00, -600.00, 20.00)
+Tile 39 | World=(-1000.00, -800.00, 20.00)
+--- Tek Piyon (0, 1, 10, 39) ---
+Player 0 (P1) @ Tile 00 | Actor=(-1000.00, -1000.00, 60.00) | BottomZ=20.00
+Player 0 (P1) @ Tile 01 | Actor=(-800.00, -1000.00, 60.00) | BottomZ=20.00
+Player 0 (P1) @ Tile 10 | Actor=(1000.00, -1000.00, 60.00) | BottomZ=20.00
+Player 0 (P1) @ Tile 39 | Actor=(-1000.00, -800.00, 60.00) | BottomZ=20.00
+--- 5 Piyon Ayni Karede (Tile 10) ---
+Player 0 (P1) | Slot=0/5 | Tile=10 | Actor=(944.00, -1056.00, 60.00) | BottomZ=20.00
+Player 1 (P2) | Slot=1/5 | Tile=10 | Actor=(1056.00, -1056.00, 60.00) | BottomZ=20.00
+Player 2 (P3) | Slot=2/5 | Tile=10 | Actor=(944.00, -944.00, 60.00) | BottomZ=20.00
+Player 3 (P4) | Slot=3/5 | Tile=10 | Actor=(1056.00, -944.00, 60.00) | BottomZ=20.00
+Player 4 (P5) | Slot=4/5 | Tile=10 | Actor=(1000.00, -1000.00, 60.00) | BottomZ=20.00

@@ -8,6 +8,7 @@ class ABoardGenerator;
 class UMaterialInstanceDynamic;
 class USceneComponent;
 class UStaticMeshComponent;
+class UTextRenderComponent;
 
 UCLASS()
 class CITYGAMES_API ACityPawn : public APawn
@@ -35,6 +36,9 @@ public:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pawn")
     TObjectPtr<UStaticMeshComponent> PawnMesh;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pawn")
+    TObjectPtr<UTextRenderComponent> LabelComponent;
 
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> PawnMaterial;

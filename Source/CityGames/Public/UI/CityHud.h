@@ -54,6 +54,7 @@ public:
     int32 ActivePlayerId = -1;
 
     virtual void DrawHUD() override;
+    void SyncFromGameState();
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
     bool ComputeAndVerifyLayout(int32 ViewportWidth, int32 ViewportHeight) const;
@@ -114,4 +115,7 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "CityGames|UI")
     bool MatchesEndScreenState(const ACityHud* Other) const;
+
+private:
+    uint32 LastSyncedStateHash = 0;
 };

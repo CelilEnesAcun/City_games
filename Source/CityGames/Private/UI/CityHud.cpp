@@ -1,9 +1,13 @@
 #include "UI/CityHud.h"
 
+#include "Game/CityGameState.h"
+#include "Game/CityPlayerController.h"
+
 #include "CanvasItem.h"
 #include "Containers/StringConv.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
 
 #include "CityEconomyHud.h"
 #include "CityEndGameUi.h"
@@ -240,6 +244,86 @@ namespace
     }
 }
 
+void ACityHud::SyncFromGameState()
+{
+    UWorld* World = GetWorld();
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (!GS || GS->MatchPhase == ECityMatchPhase::MainMenu)
+    {
+        return;
+    }
+
+    ActivePlayerId = GS->ActivePlayerId;
+    LastServerDie1 = GS->LastDie1;
+    LastServerDie2 = GS->LastDie2;
+
+    if (const ACityPlayerController* PC = Cast<ACityPlayerController>(GetOwningPlayerController()))
+    {
+        LocalPlayerId = PC->GetEffectiveCityPlayerId();
+        bRollButtonEnabled = PC->CanLocalPlayerRoll(GS);
+    }
+
+    if (GS->MatchPhase == ECityMatchPhase::Finished)
+    {
+        if (!bShowEndScreen || EndReason != GS->EndReason || SortedStandings.Num() != GS->PlayerSummaries.Num())
+        {
+            ApplyEndGameSnapshot(GS->EndReason, GS->PlayerSummaries);
+        }
+        return;
+    }
+
+    if (bShowEndScreen || EndReason != ECityEndReason::Ongoing)
+    {
+        bShowEndScreen = false;
+        bReturnToMenuEnabled = false;
+        EndReason = ECityEndReason::Ongoing;
+        WinnerPlayerId = -1;
+        LastSyncedStateHash = 0;
+    }
+
+    uint32 StateHash = GetTypeHash(static_cast<uint8>(GS->MatchPhase));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->ActivePlayerId));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->CompletedTurns));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->LastDie1));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->LastDie2));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->PendingOffer.bVisible ? 1 : 0));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->PendingOffer.TileIndex));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->LastStatusBanner));
+    for (const FCityPlayerSummary& Summary : GS->PlayerSummaries)
+    {
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.PlayerId));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.DisplayName));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.TileIndex));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.Balance));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.OwnedPropertyCount));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.PropertyValue));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.NetWorth));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.bDisconnected ? 1 : 0));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.bBankrupt ? 1 : 0));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.bIsActiveTurn ? 1 : 0));
+    }
+
+    if (StateHash != LastSyncedStateHash || SortedStandings.Num() != GS->PlayerSummaries.Num())
+    {
+        LastSyncedStateHash = StateHash;
+        SortedStandings = GS->PlayerSummaries;
+        if (!bRentModalOpen)
+        {
+            BannerMessage = GS->LastStatusBanner;
+        }
+    }
+
+    if (GS->PendingOffer.bVisible)
+    {
+        OpenPurchaseModal(GS->PendingOffer);
+    }
+    else if (bPurchaseModalOpen)
+    {
+        bPurchaseModalOpen = false;
+        ActiveOffer = FCityPendingOffer();
+    }
+}
+
 void ACityHud::DrawHUD()
 {
     Super::DrawHUD();
@@ -249,6 +333,8 @@ void ACityHud::DrawHUD()
         return;
     }
 
+    SyncFromGameState();
+
     const CityGames::FScreenResolution Res{static_cast<int>(Canvas->SizeX), static_cast<int>(Canvas->SizeY)};
     const CityGames::FHudLayoutZones Zones = CityGames::ComputeHudLayout(Res);
     if (!CityGames::VerifyHudLayoutNonOverlapping(Zones, Res))
@@ -256,15 +342,16 @@ void ACityHud::DrawHUD()
         return;
     }
 
-    UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+    const bool bLargeViewport = Canvas->SizeX >= 1600.0f;
+    UFont* Font = GEngine ? (bLargeViewport ? GEngine->GetMediumFont() : GEngine->GetSmallFont()) : nullptr;
     const FLinearColor PanelBg(0.05f, 0.08f, 0.12f, 0.86f);
     const FLinearColor PanelBorder(0.40f, 0.65f, 0.85f, 0.90f);
     const FLinearColor ModalBg(0.08f, 0.10f, 0.16f, 0.94f);
     const FLinearColor ModalBorder(0.95f, 0.78f, 0.28f, 0.95f);
     const FLinearColor TextPrimary(0.95f, 0.97f, 1.0f, 1.0f);
     const FLinearColor TextAccent(0.98f, 0.84f, 0.36f, 1.0f);
-    constexpr double Pad = 12.0;
-    constexpr double LineStep = 20.0;
+    const double Pad = bLargeViewport ? 16.0 : 12.0;
+    const double LineStep = bLargeViewport ? 26.0 : 20.0;
 
     // Top-left: Active turn panel
     DrawPanelRect(Canvas, Zones.ActiveTurnPanel, PanelBg, PanelBorder);

@@ -1,0 +1,12 @@
+=== CityGames Mac Raporu ===
+Durum: InGame | Tur: 3/40 | AktifOyuncu: 1 | Kazanan: -1 | BitisNedeni: Ongoing
+SonZar: (1, 1) | Bilgi: Oyuncu 0: Baslangic gecildi (+200). Kiyi Sokagi satin alinmadi.
+--- Oyuncular ---
+P0 [LanHost] | Kare=1 | Bakiye=652 | MulkSayisi=1 | MulkDegeri=60 | NetDeger=712 | Host=1 | Iflas=0 | Kopuk=0 | Aktif=0
+P1 [LanClient] | Kare=3 | Bakiye=488 | MulkSayisi=0 | MulkDegeri=0 | NetDeger=488 | Host=0 | Iflas=0 | Kopuk=0 | Aktif=1
+--- Mulk Sahiplikleri ---
+Kare 3 -> Oyuncu 0
+--- Tur Gunlugu ---
+Tur 1 | Oyuncu 0 | Zar=(1,2) | YeniKare=3 | Players=[P0@3:$440,P1@0:$500] | Owners=[-1,-1,-1,0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Liman Yolu mulku 60 karsiliginda satin alindi.
+Tur 2 | Oyuncu 1 | Zar=(1,2) | YeniKare=3 | Players=[P0@3:$452,P1@3:$488] | Owners=[-1,-1,-1,0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Liman Yolu karesinde Oyuncu 0'e 12 kira odendi.
+Tur 3 | Oyuncu 0 | Zar=(1,1) | YeniKare=1 | Players=[P0@1:$652,P1@3:$488] | Owners=[-1,-1,-1,0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1] | Baslangic gecildi (+200). Kiyi Sokagi satin alinmadi.

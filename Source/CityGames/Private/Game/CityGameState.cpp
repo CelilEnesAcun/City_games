@@ -1,5 +1,8 @@
 #include "Game/CityGameState.h"
 
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Net/UnrealNetwork.h"
 
 namespace
@@ -139,6 +142,25 @@ FString ACityGameState::ExportTurnLogReport() const
     }
 
     return FString::Join(Lines, TEXT("\n"));
+}
+
+bool ACityGameState::SaveTurnLogReportToFile(const FString& FilePath) const
+{
+    if (FilePath.IsEmpty())
+    {
+        return false;
+    }
+
+    const FString Dir = FPaths::GetPath(FilePath);
+    if (!Dir.IsEmpty())
+    {
+        IFileManager::Get().MakeDirectory(*Dir, true);
+    }
+
+    return FFileHelper::SaveStringToFile(
+        ExportTurnLogReport(),
+        *FilePath,
+        FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
 void ACityGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

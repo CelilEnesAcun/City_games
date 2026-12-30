@@ -241,6 +241,18 @@ bool FCityLanSessionCapAndErrorRecoveryTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Valid host retry succeeds"), Controller->JoinLanSession(TEXT("127.0.0.1"), 7777, JoinError));
         TestFalse(TEXT("Connection error cleared on retry"), Controller->IsInConnectionError());
         TestTrue(TEXT("LastLanError cleared on retry"), Controller->GetLastLanError().IsEmpty());
+
+        // Issue #18: listen travel URL must preserve validated port and log filename sanitization must block directories.
+        const FString ListenUrl = ACityPlayerController::BuildHostListenTravelUrl(8888);
+        TestTrue(TEXT("Listen URL includes ?listen"), ListenUrl.Contains(TEXT("?listen")));
+        TestTrue(TEXT("Listen URL includes ?port=8888"), ListenUrl.Contains(TEXT("?port=8888")));
+
+        TestEqual(TEXT("Empty log name defaults to turn_log.txt"), ACityPlayerController::SanitizeExportLogFileName(TEXT("")), FString(TEXT("turn_log.txt")));
+        TestEqual(TEXT("Trailing slash log name defaults to turn_log.txt"), ACityPlayerController::SanitizeExportLogFileName(TEXT("foo/")), FString(TEXT("turn_log.txt")));
+        TestEqual(TEXT("Parent traversal log name defaults to turn_log.txt"), ACityPlayerController::SanitizeExportLogFileName(TEXT("../../")), FString(TEXT("turn_log.txt")));
+        TestEqual(TEXT("Dot log name defaults to turn_log.txt"), ACityPlayerController::SanitizeExportLogFileName(TEXT(".")), FString(TEXT("turn_log.txt")));
+        TestEqual(TEXT("DotDot log name defaults to turn_log.txt"), ACityPlayerController::SanitizeExportLogFileName(TEXT("..")), FString(TEXT("turn_log.txt")));
+        TestEqual(TEXT("Nested valid file keeps basename"), ACityPlayerController::SanitizeExportLogFileName(TEXT("dir/sub/custom.txt")), FString(TEXT("custom.txt")));
     }
 
     // Perform a completed turn and verify deterministic per-turn snapshot export (CU10 / Issue #14).
