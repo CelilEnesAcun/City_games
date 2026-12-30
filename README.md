@@ -4,7 +4,13 @@ Windows için Unreal Engine 5 ve C++ ile geliştireceğimiz sıra tabanlı bir �
 
 **Ekibe yeni katıldıysan bu depoyu kendi bilgisayarına SSH ile bir kez klonla.** Herkes kendi GitHub hesabını ve kendi bilgisayarındaki SSH anahtarını kullanır. Klonlama, proje dosyalarını ve sürüm geçmişini indirir. Sonraki güncellemeleri aynı klasörde `git pull` ile alırsın. ZIP indirmen veya yeni bir GitHub deposu açman gerekmez.
 
-Depoda şu anda `README.md`, `.gitignore` ve `.gitattributes` var. Unreal projesi henüz eklenmedi. **İlk kurulum için 1–4. adımları tamamlaman yeterli.** Bir görev aldığında 5. adımdan devam et.
+Proje planı ve kişisel görev listeleri `Docs/` klasöründe. Unreal projesi henüz eklenmedi. **İlk kurulum için 1–4. adımları tamamlaman yeterli.** Bir görev aldığında 5. adımdan devam et.
+
+## Üç kişilik çalışma planı
+
+[Ortak hedefler ve birleştirme sırası](Docs/Plan.md) · [Celil'in görevleri](Docs/Celil.md) · [Cüneyt'in görevleri](Docs/Cuneyt.md) · [Furkan'ın görevleri](Docs/Furkan.md)
+
+İlk hedefimiz aynı Unreal C++ projesini üç bilgisayarda da derleyip açmak. Kurulumdan sonra kendi listendeki ilk açık görevle başla.
 
 ## İlk kurulum · Her bilgisayarda bir kez
 
