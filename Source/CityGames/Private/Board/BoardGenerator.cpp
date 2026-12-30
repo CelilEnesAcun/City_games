@@ -1,0 +1,310 @@
+#include "Board/BoardGenerator.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+
+#include "CityBoardView.h"
+
+namespace
+{
+    constexpr double BasicCubeSizeCm = 100.0;
+    constexpr double TileVisualInsetScale = 0.98;
+    const TCHAR* CubeMeshPath = TEXT("/Engine/BasicShapes/Cube.Cube");
+    const TCHAR* BasicMaterialPath = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
+
+    UMaterialInstanceDynamic* EnsureDynamicMaterial(
+        UObject* Outer,
+        TObjectPtr<UMaterialInstanceDynamic>& Slot,
+        UMaterialInterface* BaseShapeMat,
+        const CityGames::FColorRgb& Color)
+    {
+        if (!Slot && BaseShapeMat)
+        {
+            Slot = UMaterialInstanceDynamic::Create(BaseShapeMat, Outer);
+        }
+
+        if (Slot)
+        {
+            Slot->SetVectorParameterValue(TEXT("Color"), FLinearColor(Color.R, Color.G, Color.B));
+        }
+
+        return Slot.Get();
+    }
+}
+
+ABoardGenerator::ABoardGenerator()
+{
+    PrimaryActorTick.bCanEverTick = false;
+
+    SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
+    RootComponent = SceneRoot;
+
+    BaseMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BaseMeshComponent"));
+    BaseMeshComponent->SetupAttachment(SceneRoot);
+    BaseMeshComponent->SetMobility(EComponentMobility::Movable);
+
+    NormalTilesISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("NormalTilesISM"));
+    NormalTilesISM->SetupAttachment(SceneRoot);
+    NormalTilesISM->SetMobility(EComponentMobility::Movable);
+
+    CornerTilesISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("CornerTilesISM"));
+    CornerTilesISM->SetupAttachment(SceneRoot);
+    CornerTilesISM->SetMobility(EComponentMobility::Movable);
+
+    StartCornerISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("StartCornerISM"));
+    StartCornerISM->SetupAttachment(SceneRoot);
+    StartCornerISM->SetMobility(EComponentMobility::Movable);
+
+    TopDownCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("TopDownCamera"));
+    TopDownCamera->SetupAttachment(SceneRoot);
+
+    KeyLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("KeyLight"));
+    KeyLight->SetupAttachment(SceneRoot);
+    KeyLight->SetMobility(EComponentMobility::Movable);
+
+    FillLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("FillLight"));
+    FillLight->SetupAttachment(SceneRoot);
+    FillLight->SetMobility(EComponentMobility::Movable);
+}
+
+void ABoardGenerator::OnConstruction(const FTransform& Transform)
+{
+    Super::OnConstruction(Transform);
+    RebuildBoard();
+}
+
+void ABoardGenerator::RebuildBoard()
+{
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = TileSize;
+    Config.TileHeight = TileHeight;
+    Config.BaseThickness = BaseThickness;
+    Config.CameraPitchDeg = CameraPitchDeg;
+    Config.VerticalFovDeg = VerticalFovDeg;
+    Config.SafeMarginRatio = SafeMarginRatio;
+    Config.AspectRatio = AspectRatio;
+
+    const std::vector<CityGames::FTileVisualTransform> Layout = CityGames::BuildBoardVisualLayout(Config);
+    if (Layout.empty())
+    {
+        UE_LOG(LogTemp, Warning, TEXT("ABoardGenerator::RebuildBoard skipped: invalid board layout config."));
+        return;
+    }
+
+    if (NormalTilesISM)
+    {
+        NormalTilesISM->ClearInstances();
+    }
+    if (CornerTilesISM)
+    {
+        CornerTilesISM->ClearInstances();
+    }
+    if (StartCornerISM)
+    {
+        StartCornerISM->ClearInstances();
+    }
+
+    UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
+    UMaterialInterface* BaseShapeMat = LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+
+    UMaterialInstanceDynamic* BaseDynMat = EnsureDynamicMaterial(
+        this,
+        BaseMaterial,
+        BaseShapeMat,
+        CityGames::GetMaterialColor(CityGames::EBoardSurfaceMaterial::Base));
+    UMaterialInstanceDynamic* NormalDynMat = EnsureDynamicMaterial(
+        this,
+        NormalTileMaterial,
+        BaseShapeMat,
+        CityGames::GetMaterialColor(CityGames::EBoardSurfaceMaterial::NormalTile));
+    UMaterialInstanceDynamic* CornerDynMat = EnsureDynamicMaterial(
+        this,
+        CornerTileMaterial,
+        BaseShapeMat,
+        CityGames::GetMaterialColor(CityGames::EBoardSurfaceMaterial::CornerTile));
+    UMaterialInstanceDynamic* StartDynMat = EnsureDynamicMaterial(
+        this,
+        StartCornerMaterial,
+        BaseShapeMat,
+        CityGames::GetMaterialColor(CityGames::EBoardSurfaceMaterial::StartCorner));
+
+    if (BaseMeshComponent)
+    {
+        if (CubeMesh)
+        {
+            BaseMeshComponent->SetStaticMesh(CubeMesh);
+        }
+        if (BaseDynMat)
+        {
+            BaseMeshComponent->SetMaterial(0, BaseDynMat);
+        }
+
+        const double BoardSpan = static_cast<double>(CityGames::GridWidth) * TileSize;
+        BaseMeshComponent->SetRelativeLocation(FVector(0.0, 0.0, -BaseThickness * 0.5));
+        BaseMeshComponent->SetRelativeRotation(FRotator::ZeroRotator);
+        BaseMeshComponent->SetRelativeScale3D(FVector(
+            BoardSpan / BasicCubeSizeCm,
+            BoardSpan / BasicCubeSizeCm,
+            BaseThickness / BasicCubeSizeCm));
+    }
+
+    auto ConfigureISM = [CubeMesh](UInstancedStaticMeshComponent* ISM, UMaterialInstanceDynamic* Mat)
+    {
+        if (!ISM)
+        {
+            return;
+        }
+        if (CubeMesh)
+        {
+            ISM->SetStaticMesh(CubeMesh);
+        }
+        if (Mat)
+        {
+            ISM->SetMaterial(0, Mat);
+        }
+    };
+
+    ConfigureISM(NormalTilesISM, NormalDynMat);
+    ConfigureISM(CornerTilesISM, CornerDynMat);
+    ConfigureISM(StartCornerISM, StartDynMat);
+
+    const FVector TileScale(
+        (TileSize * TileVisualInsetScale) / BasicCubeSizeCm,
+        (TileSize * TileVisualInsetScale) / BasicCubeSizeCm,
+        TileHeight / BasicCubeSizeCm);
+
+    for (const CityGames::FTileVisualTransform& Tile : Layout)
+    {
+        const FVector InstanceLocation(Tile.WorldCenter.X, Tile.WorldCenter.Y, Tile.TopSurfaceZ * 0.5);
+        const FTransform InstanceTransform(FRotator::ZeroRotator, InstanceLocation, TileScale);
+
+        if (Tile.TileIndex == 0)
+        {
+            if (StartCornerISM)
+            {
+                StartCornerISM->AddInstance(InstanceTransform, /*bWorldSpace=*/false);
+            }
+        }
+        else if (Tile.bIsCorner)
+        {
+            if (CornerTilesISM)
+            {
+                CornerTilesISM->AddInstance(InstanceTransform, /*bWorldSpace=*/false);
+            }
+        }
+        else
+        {
+            if (NormalTilesISM)
+            {
+                NormalTilesISM->AddInstance(InstanceTransform, /*bWorldSpace=*/false);
+            }
+        }
+    }
+
+    if (TopDownCamera)
+    {
+        const CityGames::FCameraFrameSetup Frame = CityGames::ComputeTopDownCameraFrame(Config);
+        if (Frame.VerticalFovDeg > 0.0 && Frame.VerticalFovDeg < 180.0 && Config.AspectRatio > 0.0)
+        {
+            const FVector CamLocation(Frame.Location.X, Frame.Location.Y, Frame.Location.Z);
+            const FRotator CamRotation(-Frame.PitchDeg, -90.0, 0.0);
+
+            TopDownCamera->SetRelativeLocation(CamLocation);
+            TopDownCamera->SetRelativeRotation(CamRotation);
+
+            const double HalfVFovRad = FMath::DegreesToRadians(Frame.VerticalFovDeg * 0.5);
+            const double TanHalfHFov = FMath::Tan(HalfVFovRad) * Config.AspectRatio;
+            const double HorizontalFovDeg = FMath::RadiansToDegrees(2.0 * FMath::Atan(TanHalfHFov));
+            TopDownCamera->SetFieldOfView(static_cast<float>(FMath::Clamp(HorizontalFovDeg, 5.0, 170.0)));
+            TopDownCamera->SetAspectRatio(static_cast<float>(Config.AspectRatio));
+            TopDownCamera->SetConstraintAspectRatio(true);
+        }
+    }
+
+    const CityGames::FLightingPreset Lighting = CityGames::GetDefaultBoardLighting();
+    if (KeyLight)
+    {
+        KeyLight->SetRelativeRotation(FRotator(-Lighting.KeyLightPitchDeg, Lighting.KeyLightYawDeg, 0.0));
+        KeyLight->SetIntensity(static_cast<float>(Lighting.KeyIntensity));
+        KeyLight->SetCastShadows(Lighting.bSoftShadows);
+    }
+
+    if (FillLight)
+    {
+        FillLight->SetIntensity(static_cast<float>(Lighting.FillIntensity));
+    }
+
+    UE_LOG(LogTemp, Log, TEXT("ABoardGenerator rebuilt: %d normal tiles, %d corners."),
+        GetNormalTileInstanceCount(),
+        GetCornerTileInstanceCount());
+}
+
+int32 ABoardGenerator::GetNormalTileInstanceCount() const
+{
+    return NormalTilesISM ? NormalTilesISM->GetInstanceCount() : 0;
+}
+
+int32 ABoardGenerator::GetCornerTileInstanceCount() const
+{
+    const int32 CornerCount = CornerTilesISM ? CornerTilesISM->GetInstanceCount() : 0;
+    const int32 StartCount = StartCornerISM ? StartCornerISM->GetInstanceCount() : 0;
+    return CornerCount + StartCount;
+}
+
+bool ABoardGenerator::GetTileWorldCenter(int32 TileIndex, FVector& OutWorldLocation) const
+{
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = TileSize;
+    Config.TileHeight = TileHeight;
+    Config.BaseThickness = BaseThickness;
+    Config.CameraPitchDeg = CameraPitchDeg;
+    Config.VerticalFovDeg = VerticalFovDeg;
+    Config.SafeMarginRatio = SafeMarginRatio;
+    Config.AspectRatio = AspectRatio;
+
+    const auto Center = CityGames::TileIndexToWorldCenter(TileIndex, Config);
+    if (!Center.has_value())
+    {
+        return false;
+    }
+
+    OutWorldLocation = GetActorTransform().TransformPosition(FVector(Center->X, Center->Y, Center->Z));
+    return true;
+}
+
+bool ABoardGenerator::AreAllFortyTilesAndFourCornersFramed(double InAspectRatio) const
+{
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = TileSize;
+    Config.TileHeight = TileHeight;
+    Config.BaseThickness = BaseThickness;
+    Config.CameraPitchDeg = CameraPitchDeg;
+    Config.VerticalFovDeg = VerticalFovDeg;
+    Config.SafeMarginRatio = SafeMarginRatio;
+    Config.AspectRatio = (InAspectRatio > 0.0) ? InAspectRatio : AspectRatio;
+
+    const CityGames::FCameraFrameSetup Frame = CityGames::ComputeTopDownCameraFrame(Config);
+    return Frame.bAllFortyTilesVisible && Frame.bAllFourCornersVisible;
+}
+
+FVector ABoardGenerator::GetRecommendedCameraWorldLocation() const
+{
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = TileSize;
+    Config.TileHeight = TileHeight;
+    Config.BaseThickness = BaseThickness;
+    Config.CameraPitchDeg = CameraPitchDeg;
+    Config.VerticalFovDeg = VerticalFovDeg;
+    Config.SafeMarginRatio = SafeMarginRatio;
+    Config.AspectRatio = AspectRatio;
+
+    const CityGames::FCameraFrameSetup Frame = CityGames::ComputeTopDownCameraFrame(Config);
+    return GetActorTransform().TransformPosition(FVector(Frame.Location.X, Frame.Location.Y, Frame.Location.Z));
+}
