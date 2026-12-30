@@ -91,6 +91,12 @@ void ABoardGenerator::RebuildBoard()
     Config.SafeMarginRatio = SafeMarginRatio;
     Config.AspectRatio = AspectRatio;
 
+    if (!(BaseThickness > 0.0) || !std::isfinite(BaseThickness))
+    {
+        UE_LOG(LogTemp, Warning, TEXT("ABoardGenerator::RebuildBoard skipped: invalid BaseThickness."));
+        return;
+    }
+
     const std::vector<CityGames::FTileVisualTransform> Layout = CityGames::BuildBoardVisualLayout(Config);
     if (Layout.empty())
     {

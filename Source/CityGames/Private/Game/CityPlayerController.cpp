@@ -8,6 +8,7 @@
 #include "CityTurnHud.h"
 
 #include "Engine/World.h"
+#include "Net/UnrealNetwork.h"
 
 #include <string>
 
@@ -184,6 +185,23 @@ void ACityPlayerController::ServerNotifyDisconnect_Implementation()
         }
         GM->HandlePlayerDisconnect(ResolveEffectivePlayerId(), bIsHost);
     }
+}
+
+int32 ACityPlayerController::GetEffectiveCityPlayerId() const
+{
+    return ResolveEffectivePlayerId();
+}
+
+void ACityPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ACityPlayerController, LocalCityPlayerId);
+}
+
+void ACityPlayerController::ClientNotifyJoinRejected_Implementation(const FString& Reason)
+{
+    UE_LOG(LogTemp, Warning, TEXT("ACityPlayerController: join rejected: %s"), *Reason);
+    NotifyConnectionFailed(Reason);
 }
 
 int32 ACityPlayerController::ResolveEffectivePlayerId() const

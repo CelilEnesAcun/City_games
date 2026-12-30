@@ -76,6 +76,8 @@ bool ACityPawn::ConfigureForPlayer(int32 InPlayerId)
             HeightScale *= 1.15;
         }
         PawnMesh->SetRelativeScale3D(FVector(RadiusScale, RadiusScale, HeightScale));
+        const double MeshRelativeZ = (HeightScale * BasicShapeSizeCm - PawnHeight) * 0.5;
+        PawnMesh->SetRelativeLocation(FVector(0.0, 0.0, MeshRelativeZ));
 
         if (!PawnMaterial)
         {

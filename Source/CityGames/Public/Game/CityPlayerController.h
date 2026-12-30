@@ -17,8 +17,13 @@ public:
     ACityPlayerController(FVTableHelper& Helper);
     virtual ~ACityPlayerController() override;
 
-    UPROPERTY(BlueprintReadOnly, Category = "CityGames|Player")
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|Player")
     int32 LocalCityPlayerId = -1;
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Player")
+    int32 GetEffectiveCityPlayerId() const;
+
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
     UPROPERTY(BlueprintReadOnly, Category = "CityGames|LAN")
     FString LastLanError;
@@ -55,6 +60,9 @@ public:
 
     UFUNCTION(Server, Reliable)
     void ServerNotifyDisconnect();
+
+    UFUNCTION(Client, Reliable)
+    void ClientNotifyJoinRejected(const FString& Reason);
 
 private:
     int32 ResolveEffectivePlayerId() const;

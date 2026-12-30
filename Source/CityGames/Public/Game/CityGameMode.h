@@ -44,8 +44,9 @@ public:
     UFUNCTION(BlueprintCallable, Category = "CityGames|Server")
     void SetOverrideGameState(ACityGameState* InGameState);
 
-    UFUNCTION(BlueprintCallable, Category = "CityGames|Server")
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
     bool SetPlayerTileIndexForTest(int32 PlayerId, int32 TileIndex);
+#endif
 
 protected:
     UPROPERTY(Transient)

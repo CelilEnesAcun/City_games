@@ -105,13 +105,35 @@ FString ACityGameState::ExportTurnLogReport() const
     {
         for (const FCityTurnLogEntry& Entry : TurnLog)
         {
+            FString PlayerSnap;
+            for (const FCityTurnPlayerSnapshot& P : Entry.Players)
+            {
+                if (!PlayerSnap.IsEmpty())
+                {
+                    PlayerSnap += TEXT(",");
+                }
+                PlayerSnap += FString::Printf(TEXT("P%d@%d:$%d"), P.PlayerId, P.TileIndex, P.Balance);
+            }
+
+            FString OwnersSnap;
+            for (int32 OwnerIdx = 0; OwnerIdx < Entry.TileOwners.Num(); ++OwnerIdx)
+            {
+                if (OwnerIdx > 0)
+                {
+                    OwnersSnap += TEXT(",");
+                }
+                OwnersSnap += FString::FromInt(Entry.TileOwners[OwnerIdx]);
+            }
+
             Lines.Add(FString::Printf(
-                TEXT("Tur %d | Oyuncu %d | Zar=(%d,%d) | YeniKare=%d | %s"),
+                TEXT("Tur %d | Oyuncu %d | Zar=(%d,%d) | YeniKare=%d | Players=[%s] | Owners=[%s] | %s"),
                 Entry.TurnNumber,
                 Entry.ActivePlayerId,
                 Entry.Die1,
                 Entry.Die2,
                 Entry.NewTileIndex,
+                *PlayerSnap,
+                *OwnersSnap,
                 *Entry.ActionSummary));
         }
     }

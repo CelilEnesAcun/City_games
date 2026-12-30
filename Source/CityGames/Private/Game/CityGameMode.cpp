@@ -105,6 +105,7 @@ struct FCityAuthoritativeState
     int32 PendingTurnDie2 = 0;
     bool bPendingPassedStart = false;
     FString LastStatusBanner;
+    int32 NextPlayerId = 0;
     TArray<FCityRegisteredPlayer> RegisteredPlayers;
     CityGames::FGameState CoreState{};
     TArray<FCityTurnLogEntry> TurnLog;
@@ -171,6 +172,11 @@ void ACityGameMode::PostLogin(APlayerController* NewPlayer)
         CityPC->LocalCityPlayerId = AssignedId;
         SyncToGameState();
     }
+    else
+    {
+        UE_LOG(LogTemp, Warning, TEXT("ACityGameMode::PostLogin rejected player '%s': %s"), *DefaultName, *Error);
+        CityPC->ClientNotifyJoinRejected(Error);
+    }
 }
 
 void ACityGameMode::Logout(AController* Exiting)
@@ -222,7 +228,7 @@ bool ACityGameMode::RegisterLanPlayer(const FString& PlayerName, bool bAsHost, i
         }
     }
 
-    const int32 AssignedId = AuthState->RegisteredPlayers.Num();
+    const int32 AssignedId = AuthState->NextPlayerId++;
     FString ResolvedName = PlayerName.TrimStartAndEnd();
     if (ResolvedName.IsEmpty())
     {
@@ -255,6 +261,7 @@ bool ACityGameMode::StartMatchWithPlayers(const TArray<FString>& PlayerNames, in
     }
 
     AuthState->RegisteredPlayers.Reset();
+    AuthState->NextPlayerId = PlayerNames.Num();
     for (int32 Index = 0; Index < PlayerNames.Num(); ++Index)
     {
         FString ResolvedName = PlayerNames[Index].TrimStartAndEnd();
@@ -666,6 +673,16 @@ bool ACityGameMode::HandlePlayerDisconnect(int32 PlayerId, bool /*bWasHost*/)
 
     if (bWasActiveTurn && AuthState->bAwaitingPurchaseDecision)
     {
+        ++CoreState.CompletedTurns;
+        const FString BonusText = AuthState->bPendingPassedStart
+            ? FString::Printf(TEXT(" (+%d baslangic bonusu)"), CityGames::PassStartBonus)
+            : TEXT("");
+        AppendTurnLog(
+            PlayerId,
+            AuthState->PendingTurnDie1,
+            AuthState->PendingTurnDie2,
+            Player->TileIndex,
+            FString::Printf(TEXT("Satin alma karari beklenirken ayrildi%s."), *BonusText));
         AuthState->bAwaitingPurchaseDecision = false;
         AuthState->PendingTileIndex = -1;
         AuthState->PendingTurnDie1 = 0;
@@ -712,6 +729,7 @@ void ACityGameMode::SetOverrideGameState(ACityGameState* InGameState)
     SyncToGameState();
 }
 
+#if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
 bool ACityGameMode::SetPlayerTileIndexForTest(int32 PlayerId, int32 TileIndex)
 {
     if (AuthState->MatchPhase != ECityMatchPhase::InGame || AuthState->CoreState.bFinished)
@@ -733,6 +751,7 @@ bool ACityGameMode::SetPlayerTileIndexForTest(int32 PlayerId, int32 TileIndex)
     SyncToGameState();
     return true;
 }
+#endif
 
 void ACityGameMode::FinalizeMatchStateFromCore()
 {
@@ -761,6 +780,23 @@ void ACityGameMode::AppendTurnLog(
     Entry.Die2 = Die2;
     Entry.NewTileIndex = NewTileIndex;
     Entry.ActionSummary = Summary;
+
+    Entry.Players.Reset();
+    for (const CityGames::FGamePlayer& Player : AuthState->CoreState.Players)
+    {
+        FCityTurnPlayerSnapshot Snap;
+        Snap.PlayerId = Player.PlayerId;
+        Snap.TileIndex = Player.TileIndex;
+        Snap.Balance = Player.Balance;
+        Entry.Players.Add(Snap);
+    }
+
+    Entry.TileOwners.SetNum(CityGames::TileCount);
+    for (int32 TileIdx = 0; TileIdx < CityGames::TileCount; ++TileIdx)
+    {
+        Entry.TileOwners[TileIdx] = AuthState->CoreState.Owners[static_cast<std::size_t>(TileIdx)];
+    }
+
     AuthState->TurnLog.Add(Entry);
 }
 
@@ -865,6 +901,15 @@ void ACityGameMode::SyncToGameState()
             Summary.DisplayName = Reg.DisplayName;
             Summary.bIsHost = Reg.bIsHost;
             GS->PlayerSummaries.Add(Summary);
+
+            for (APlayerState* BasePS : GS->PlayerArray)
+            {
+                ACityPlayerState* CityPS = Cast<ACityPlayerState>(BasePS);
+                if (CityPS != nullptr && CityPS->CityPlayerId == Reg.PlayerId)
+                {
+                    CityPS->bIsHost = Reg.bIsHost;
+                }
+            }
         }
     }
 

@@ -7,6 +7,8 @@
 #include "Misc/ScopeExit.h"
 #include "Pawn/CityPawn.h"
 
+#include <limits>
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
     FCityGamesBoardGeneratorBuildAndResizeTest,
     "CityGames.FU1.BoardGeneratorBuildAndResize",
@@ -62,6 +64,16 @@ bool FCityGamesBoardGeneratorBuildAndResizeTest::RunTest(const FString&)
 
     TestTrue(TEXT("Framed at 1280x720"), Board->AreAllFortyTilesAndFourCornersFramed(1280.0 / 720.0));
     TestTrue(TEXT("Framed at 1920x1080"), Board->AreAllFortyTilesAndFourCornersFramed(1920.0 / 1080.0));
+
+    // Issue #15: invalid BaseThickness must not wipe existing 40 tiles.
+    for (const double BadThickness : { 0.0, -5.0, std::numeric_limits<double>::quiet_NaN() })
+    {
+        Board->BaseThickness = BadThickness;
+        Board->RebuildBoard();
+        TestEqual(TEXT("Normal tile count preserved on invalid BaseThickness"), Board->GetNormalTileInstanceCount(), 36);
+        TestEqual(TEXT("Corner tile count preserved on invalid BaseThickness"), Board->GetCornerTileInstanceCount(), 4);
+    }
+    Board->BaseThickness = 10.0;
 
     return true;
 }
@@ -128,6 +140,23 @@ bool FCityGamesPawnPlacementAndMultiPawnTest::RunTest(const FString&)
             FString::Printf(TEXT("Tile %d Z on top surface"), TileIndex),
             PawnLoc.Z,
             Board->GetTileHeight() + Pawns[0]->PawnHeight * 0.5,
+            1e-3);
+    }
+
+    // Issue #15: verify bottom Z of all 5 pawn shapes (including Player 4 / Star) rests exactly on TileHeight.
+    for (int32 PlayerIdx = 0; PlayerIdx < 5; ++PlayerIdx)
+    {
+        TestTrue(
+            FString::Printf(TEXT("Place player %d on tile 0 for bottom Z check"), PlayerIdx),
+            Pawns[PlayerIdx]->PlaceOnBoardTile(Board, 0, 0, 1));
+        const double BottomZ =
+            Pawns[PlayerIdx]->GetActorLocation().Z +
+            Pawns[PlayerIdx]->PawnMesh->GetRelativeLocation().Z -
+            Pawns[PlayerIdx]->PawnMesh->GetRelativeScale3D().Z * 50.0;
+        TestEqual(
+            FString::Printf(TEXT("Player %d mesh bottom rests on TileHeight"), PlayerIdx),
+            BottomZ,
+            Board->GetTileHeight(),
             1e-3);
     }
 

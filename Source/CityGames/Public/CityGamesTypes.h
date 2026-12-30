@@ -85,6 +85,21 @@ struct FCityPendingOffer
 };
 
 USTRUCT(BlueprintType)
+struct FCityTurnPlayerSnapshot
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames")
+    int32 PlayerId = -1;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames")
+    int32 TileIndex = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames")
+    int32 Balance = 0;
+};
+
+USTRUCT(BlueprintType)
 struct FCityTurnLogEntry
 {
     GENERATED_BODY()
@@ -106,4 +121,10 @@ struct FCityTurnLogEntry
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames")
     FString ActionSummary;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames")
+    TArray<FCityTurnPlayerSnapshot> Players;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames")
+    TArray<int32> TileOwners;
 };
