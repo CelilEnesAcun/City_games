@@ -88,7 +88,7 @@ namespace CityGames
     [[nodiscard]] constexpr std::optional<FWorldPoint> GetTileCenter(int TileIndex, double TileSpacing)
     {
         constexpr double HalfSpan = static_cast<double>(EdgeLength) / 2.0;
-        if (!(TileSpacing > 0.0) || TileSpacing > std::numeric_limits<double>::max() / HalfSpan)
+        if (!(TileSpacing > 0.0) || TileSpacing > (std::numeric_limits<double>::max)() / HalfSpan)
         {
             return std::nullopt;
         }

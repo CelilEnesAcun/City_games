@@ -57,11 +57,11 @@ Depo kökünde Bash ile çalıştır. Her dosya ayrı derlenir. Bir hata diğer 
 
 CU8 raporundan sonra aşağıdaki sırayla ilerle. Ortak kural ve test değişikliklerini küçük PR'lara ayır. Arayüzdeki bulguları örnek girdi ve beklenen sonuçla Furkan'a ilet.
 
-- [ ] **Kazanan ve eşitlik.** Aynı servete sahip iki oyuncuyu [2, 1] ve [1, 2] sıralarında dene. `EvaluateGameEnd` ile sonuç ekranının kararlarını karşılaştır. Eşitlik kuralını Furkan'la netleştir. Kazanan yoksa kimliğin `-1` olduğunu doğrula.
-- [ ] **Para hareketleri.** Sıfır bakiye, kısmi kira, iflas ve alıcının bakiyesi üst sınıra yakınken borçtan düşen, alacaklıya eklenen ve raporlanan tutarları karşılaştır. Özellikle 12 kira, 5 bakiye ve alıcıda yalnızca 2 birimlik yer varken kalan 3 birimin akıbetini doğrula. Açıklanamayan kayıpları ortak kurallarda düzelt.
-- [ ] **Windows uyumu.** Yeni `numeric_limits` kullanımlarını `min` ve `max` makrolarıyla dene. Ortak başlıklardaki çakışmaları gider. Windows sonucunu Furkan'dan iste.
-- [ ] **Sıra ve tekrar.** Sırası gelmeyen, bağlantısı kesilen veya elenen oyuncunun komutlarını ve yinelenen zar/satın alma isteğini sınayıp ikinci hareket ya da ikinci tahsilat oluşmadığını doğrula.
-- [ ] **Durum karşılaştırması.** İki örnek tur kaydında sırayla oyuncu, konum, bakiye ve mülk sahibini değiştir. İlk ayrışan turu ve iki değeri raporla. Özdeş kayıtlarda fark çıkmamalı.
+- [x] **Kazanan ve eşitlik.** Aynı servete sahip iki oyuncuyu [2, 1] ve [1, 2] sıralarında dene. `EvaluateGameEnd` ile sonuç ekranının kararlarını karşılaştır. Eşitlik kuralını Furkan'la netleştir. Kazanan yoksa kimliğin `-1` olduğunu doğrula.
+- [x] **Para hareketleri.** Sıfır bakiye, kısmi kira, iflas ve alıcının bakiyesi üst sınıra yakınken borçtan düşen, alacaklıya eklenen ve raporlanan tutarları karşılaştır. Özellikle 12 kira, 5 bakiye ve alıcıda yalnızca 2 birimlik yer varken kalan 3 birimin akıbetini doğrula. Açıklanamayan kayıpları ortak kurallarda düzelt.
+- [x] **Windows uyumu.** Yeni `numeric_limits` kullanımlarını `min` ve `max` makrolarıyla dene. Ortak başlıklardaki çakışmaları gider. Windows sonucunu Furkan'dan iste.
+- [x] **Sıra ve tekrar.** Sırası gelmeyen, bağlantısı kesilen veya elenen oyuncunun komutlarını ve yinelenen zar/satın alma isteğini sınayıp ikinci hareket ya da ikinci tahsilat oluşmadığını doğrula.
+- [x] **Durum karşılaştırması.** İki örnek tur kaydında sırayla oyuncu, konum, bakiye ve mülk sahibini değiştir. İlk ayrışan turu ve iki değeri raporla. Özdeş kayıtlarda fark çıkmamalı.
 
 ## CU10 · Furkan'dan gerçek kayıtlar gelince
 

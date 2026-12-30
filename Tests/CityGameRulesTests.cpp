@@ -351,9 +351,119 @@ namespace
         (void)ProcessTurn(NegState, FTurnInput{0, FDiceRoll{1, 1}, false, false}); // lands on 20 (FreeParking)
         const auto NegRent = ProcessTurn(NegState, FTurnInput{1, FDiceRoll{1, 2}, false, false});
         if (!NegRent.bAccepted || !NegRent.bBankrupted || NegRent.bPaidRent ||
-            NegState.Players[0].Balance != 100 || NegState.Players[1].Balance != 0)
+            NegState.Players[0].Balance != 100 || NegState.Players[1].Balance != 0 ||
+            NegRent.AmountDeducted != 0 || NegRent.AmountCredited != 0)
         {
             std::cerr << "Negative balance rent corrupted owner balance\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool CheckCu9TieBreakAndNoWinner()
+    {
+        // Equal net worth in [2, 1] and [1, 2] player orders must both pick lowest PlayerId (1).
+        for (bool bReversed : {true, false})
+        {
+            auto State = *MakeInitialGameState(2, 500, 1);
+            State.Players[0].PlayerId = bReversed ? 2 : 1;
+            State.Players[1].PlayerId = bReversed ? 1 : 2;
+            State.Owners[1] = 1; // +60
+            State.Owners[3] = 2; // +60
+            State.CompletedTurns = 1;
+            CityGames::EvaluateGameEnd(State);
+            if (!State.bFinished || State.WinnerPlayerId != 1)
+            {
+                std::cerr << "Equal net worth tie-break depended on player order\n";
+                return false;
+            }
+        }
+        // Zero active players -> WinnerPlayerId == -1.
+        auto EmptyActive = *MakeInitialGameState(2, 500, 10);
+        EmptyActive.Players[0].bBankrupt = true;
+        EmptyActive.Players[1].bDisconnected = true;
+        CityGames::EvaluateGameEnd(EmptyActive);
+        if (!EmptyActive.bFinished || EmptyActive.WinnerPlayerId != -1)
+        {
+            std::cerr << "Zero active players did not report WinnerPlayerId == -1\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool CheckCu9PartialRentAndHeadroomAccounting()
+    {
+        constexpr int IntMax = (std::numeric_limits<int>::max)();
+        // 12 rent, 5 balance, 2 recipient headroom -> deduct 2, credit 2, remainder 3 stays accounted.
+        auto State = *MakeInitialGameState(2, 100, 10);
+        State.Owners[3] = 0; // rent 12
+        State.Players[0].TileIndex = 18;
+        State.Players[0].Balance = IntMax - 2;
+        State.Players[1].Balance = 5;
+        (void)ProcessTurn(State, FTurnInput{0, FDiceRoll{1, 1}, false, false}); // tile 20 (FreeParking)
+        const auto Turn = ProcessTurn(State, FTurnInput{1, FDiceRoll{1, 2}, false, false}); // tile 3 (rent 12)
+        if (!Turn.bAccepted || !Turn.bBankrupted || !Turn.bPaidRent ||
+            Turn.AmountDeducted != 2 || Turn.AmountCredited != 2 ||
+            State.Players[0].Balance != IntMax || State.Players[1].Balance != 3 ||
+            State.Owners[3] != 0)
+        {
+            std::cerr << "CU9 12-rent / 5-balance / 2-headroom accounting failed\n";
+            return false;
+        }
+        // Normal partial rent bankruptcy: 12 rent, 5 balance, plenty of headroom -> deduct 5, credit 5, balance 0.
+        auto Partial = *MakeInitialGameState(2, 100, 10);
+        Partial.Owners[3] = 0;
+        Partial.Players[0].TileIndex = 18;
+        Partial.Players[1].Balance = 5;
+        (void)ProcessTurn(Partial, FTurnInput{0, FDiceRoll{1, 1}, false, false});
+        const auto PTurn = ProcessTurn(Partial, FTurnInput{1, FDiceRoll{1, 2}, false, false});
+        if (!PTurn.bAccepted || !PTurn.bBankrupted || !PTurn.bPaidRent ||
+            PTurn.AmountDeducted != 5 || PTurn.AmountCredited != 5 ||
+            Partial.Players[0].Balance != 105 || Partial.Players[1].Balance != 0)
+        {
+            std::cerr << "CU9 partial rent bankruptcy accounting failed\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool CheckCu9TurnOrderAndDuplicateRequests()
+    {
+        auto State = *MakeInitialGameState(3, 500, 10);
+        State.Players[2].bDisconnected = true;
+        // Out-of-turn player rejected.
+        if (ProcessTurn(State, FTurnInput{1, FDiceRoll{2, 2}, false, false}).bAccepted)
+        {
+            std::cerr << "Out-of-turn player accepted\n";
+            return false;
+        }
+        // Disconnected player rejected.
+        if (ProcessTurn(State, FTurnInput{2, FDiceRoll{2, 2}, false, false}).bAccepted)
+        {
+            std::cerr << "Disconnected player accepted\n";
+            return false;
+        }
+        // Player 0 buys tile 3 (60).
+        const auto FirstTurn = ProcessTurn(State, FTurnInput{0, FDiceRoll{1, 2}, true, false});
+        if (!FirstTurn.bAccepted || !FirstTurn.bPurchased || FirstTurn.AmountDeducted != 60 ||
+            State.Players[0].Balance != 440 || State.CompletedTurns != 1)
+        {
+            std::cerr << "First buy turn failed\n";
+            return false;
+        }
+        // Duplicate roll/buy by player 0 immediately after turn advanced must not move or charge again.
+        const auto DuplicateTurn = ProcessTurn(State, FTurnInput{0, FDiceRoll{1, 2}, true, false});
+        if (DuplicateTurn.bAccepted || State.Players[0].TileIndex != 3 ||
+            State.Players[0].Balance != 440 || State.CompletedTurns != 1)
+        {
+            std::cerr << "Duplicate player 0 request changed state\n";
+            return false;
+        }
+        // Bankrupt player rejected.
+        State.Players[1].bBankrupt = true;
+        if (ProcessTurn(State, FTurnInput{1, FDiceRoll{1, 1}, false, false}).bAccepted)
+        {
+            std::cerr << "Bankrupt player accepted\n";
             return false;
         }
         return true;
@@ -368,7 +478,10 @@ int main()
         !Check5PlayerMaxRoundsReplay() ||
         !CheckCu8PurchaseAndRentScenario() ||
         !CheckZeroBalanceRentBankruptcy() ||
-        !CheckOverflowSafety())
+        !CheckOverflowSafety() ||
+        !CheckCu9TieBreakAndNoWinner() ||
+        !CheckCu9PartialRentAndHeadroomAccounting() ||
+        !CheckCu9TurnOrderAndDuplicateRequests())
     {
         return EXIT_FAILURE;
     }
