@@ -1,0 +1,220 @@
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Engine/World.h"
+#include "UI/CityHud.h"
+
+#include <limits>
+
+namespace
+{
+    TArray<FCityPlayerSummary> MakeFivePlayerSummaries()
+    {
+        TArray<FCityPlayerSummary> Players;
+        Players.Reserve(5);
+
+        const int32 Balances[5] = {1500, 1200, std::numeric_limits<int32>::max(), 900, 1800};
+        const int32 PropertyValues[5] = {400, 300, 500, 200, 100};
+
+        for (int32 Index = 0; Index < 5; ++Index)
+        {
+            FCityPlayerSummary Player;
+            Player.PlayerId = Index;
+            Player.DisplayName = FString::Printf(TEXT("Player_%d"), Index);
+            Player.Balance = Balances[Index];
+            Player.PropertyValue = PropertyValues[Index];
+            Player.NetWorth = static_cast<int64>(Player.Balance) + static_cast<int64>(Player.PropertyValue);
+            Player.bIsHost = (Index == 0);
+            Player.bBankrupt = false;
+            Player.bDisconnected = false;
+            Players.Add(Player);
+        }
+
+        return Players;
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesHudLayoutAndDiceTest,
+    "CityGames.FU6.HudLayoutAndDicePresentation",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesHudLayoutAndDiceTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesFU6HudTestWorld"));
+    if (!TestNotNull(TEXT("Transient world created"), World))
+    {
+        return false;
+    }
+
+    ACityHud* Hud = World->SpawnActor<ACityHud>();
+    if (!TestNotNull(TEXT("ACityHud spawned"), Hud))
+    {
+        World->DestroyWorld(false);
+        return false;
+    }
+
+    TestTrue(TEXT("1280x720 layout valid and non-overlapping"), Hud->ComputeAndVerifyLayout(1280, 720));
+    TestTrue(TEXT("1920x1080 layout valid and non-overlapping"), Hud->ComputeAndVerifyLayout(1920, 1080));
+    TestFalse(TEXT("720x1280 portrait layout rejected"), Hud->ComputeAndVerifyLayout(720, 1280));
+    TestFalse(TEXT("0x0 layout rejected"), Hud->ComputeAndVerifyLayout(0, 0));
+
+    int32 DiceTotal = 0;
+    TestTrue(TEXT("Valid server dice (3, 5) accepted"), Hud->FormatServerDice(3, 5, DiceTotal));
+    TestEqual(TEXT("Server dice total is 8"), DiceTotal, 8);
+    TestFalse(TEXT("Invalid server dice (0, 5) rejected"), Hud->FormatServerDice(0, 5, DiceTotal));
+    TestFalse(TEXT("Invalid server dice (3, 7) rejected"), Hud->FormatServerDice(3, 7, DiceTotal));
+
+    const TArray<int32> WrapPath = Hud->BuildWrapAnimationPath(39, 1);
+    TestEqual(TEXT("Wrap path 39->1 has 2 steps"), WrapPath.Num(), 2);
+    if (WrapPath.Num() == 2)
+    {
+        TestEqual(TEXT("Wrap step 0 is tile 0"), WrapPath[0], 0);
+        TestEqual(TEXT("Wrap step 1 is tile 1"), WrapPath[1], 1);
+    }
+
+    TestTrue(TEXT("Roll enabled for active player"), Hud->EvaluateRollButtonEnabled(0, 0, 1, false));
+    TestFalse(TEXT("Roll disabled for waiting player"), Hud->EvaluateRollButtonEnabled(1, 0, 1, false));
+    TestFalse(TEXT("Roll disabled while roll in flight"), Hud->EvaluateRollButtonEnabled(0, 0, 1, true));
+
+    World->DestroyWorld(false);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesEndGameAndDisconnectTest,
+    "CityGames.FU7.FivePlayerEndGameAndDisconnectCleanup",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesEndGameAndDisconnectTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesFU7EndGameTestWorld"));
+    if (!TestNotNull(TEXT("Transient world created"), World))
+    {
+        return false;
+    }
+
+    const TArray<FCityPlayerSummary> Players = MakeFivePlayerSummaries();
+    const int64 ExpectedTopNetWorth = static_cast<int64>(std::numeric_limits<int32>::max()) + 500LL;
+
+    TArray<ACityHud*> Clients;
+    Clients.Reserve(5);
+    for (int32 Index = 0; Index < 5; ++Index)
+    {
+        ACityHud* ClientHud = World->SpawnActor<ACityHud>();
+        if (!TestNotNull(TEXT("Client ACityHud spawned"), ClientHud))
+        {
+            World->DestroyWorld(false);
+            return false;
+        }
+        ClientHud->ApplyEndGameSnapshot(ECityEndReason::MaxRoundsReached, Players);
+        Clients.Add(ClientHud);
+    }
+
+    for (int32 Index = 0; Index < 5; ++Index)
+    {
+        TestTrue(TEXT("All 5 clients share identical end screen state"), Clients[0]->MatchesEndScreenState(Clients[Index]));
+        TestTrue(TEXT("End screen visible"), Clients[Index]->IsEndScreenVisible());
+        TestTrue(TEXT("Return to menu enabled"), Clients[Index]->IsReturnToMenuEnabled());
+        TestFalse(TEXT("Purchase modal closed"), Clients[Index]->IsPurchaseModalOpen());
+        TestFalse(TEXT("Rent modal closed"), Clients[Index]->IsRentModalOpen());
+        TestFalse(TEXT("Roll button disabled"), Clients[Index]->IsRollButtonEnabled());
+        TestEqual(TEXT("Winner is player 2"), Clients[Index]->GetWinnerPlayerId(), 2);
+        TestTrue(TEXT("End reason is MaxRoundsReached"), Clients[Index]->GetEndReason() == ECityEndReason::MaxRoundsReached);
+
+        const TArray<FCityPlayerSummary> Standings = Clients[Index]->GetSortedStandings();
+        TestEqual(TEXT("5 players in standings"), Standings.Num(), 5);
+        if (Standings.Num() > 0)
+        {
+            TestEqual(TEXT("Top player is ID 2"), Standings[0].PlayerId, 2);
+            TestEqual(TEXT("64-bit NetWorth preserved without overflow"), Standings[0].NetWorth, ExpectedTopNetWorth);
+        }
+    }
+
+    // Disconnect cleanup with open purchase and rent modals
+    ACityHud* CleanupHud = World->SpawnActor<ACityHud>();
+    if (!TestNotNull(TEXT("Cleanup ACityHud spawned"), CleanupHud))
+    {
+        World->DestroyWorld(false);
+        return false;
+    }
+
+    FCityPendingOffer Offer;
+    Offer.bVisible = true;
+    Offer.TileIndex = 3;
+    Offer.TileName = TEXT("Sample Street");
+    Offer.PurchasePrice = 100;
+    Offer.RentAmount = 20;
+    CleanupHud->OpenPurchaseModal(Offer);
+    CleanupHud->OpenRentModal(TEXT("Kira odemesi"));
+    TestTrue(TEXT("Purchase modal opened"), CleanupHud->IsPurchaseModalOpen());
+    TestTrue(TEXT("Rent modal opened"), CleanupHud->IsRentModalOpen());
+
+    // Unknown player disconnect must not close open modals
+    TArray<FCityPlayerSummary> DisconnectPlayers = Players;
+    CleanupHud->ApplyDisconnectCleanup(999, true, DisconnectPlayers);
+    TestTrue(TEXT("Unknown player disconnect keeps purchase modal open"), CleanupHud->IsPurchaseModalOpen());
+    TestTrue(TEXT("Unknown player disconnect keeps rent modal open"), CleanupHud->IsRentModalOpen());
+
+    CleanupHud->ApplyDisconnectCleanup(1, true, DisconnectPlayers);
+    TestFalse(TEXT("Purchase modal closed on disconnect"), CleanupHud->IsPurchaseModalOpen());
+    TestFalse(TEXT("Rent modal closed on disconnect"), CleanupHud->IsRentModalOpen());
+    TestFalse(TEXT("Roll button disabled on disconnect"), CleanupHud->IsRollButtonEnabled());
+    TestFalse(TEXT("Non-host disconnect keeps game ongoing"), CleanupHud->IsEndScreenVisible());
+    TestTrue(TEXT("Banner updated on non-host disconnect"), CleanupHud->GetBannerMessage().Contains(TEXT("koptu")));
+
+    bool bFoundDisconnected = false;
+    for (const FCityPlayerSummary& Player : DisconnectPlayers)
+    {
+        if (Player.PlayerId == 1)
+        {
+            bFoundDisconnected = true;
+            TestTrue(TEXT("Player 1 marked disconnected"), Player.bDisconnected);
+            TestEqual(TEXT("Disconnected player PropertyValue zeroed"), Player.PropertyValue, 0);
+            TestEqual(TEXT("Disconnected player OwnedPropertyCount zeroed"), Player.OwnedPropertyCount, 0);
+        }
+    }
+    TestTrue(TEXT("Disconnected player present in list"), bFoundDisconnected);
+
+    // Host disconnect (server/player list bIsHost=true triggers HostDisconnected even if caller passes false)
+    CleanupHud->TriggerReturnToMainMenu();
+    TArray<FCityPlayerSummary> HostDisconnectPlayers = Players;
+    HostDisconnectPlayers[0].bIsHost = true;
+    CleanupHud->ApplyDisconnectCleanup(0, false, HostDisconnectPlayers);
+    TestTrue(TEXT("Host disconnect reason set"), CleanupHud->GetEndReason() == ECityEndReason::HostDisconnected);
+    TestEqual(TEXT("No winner on host disconnect"), CleanupHud->GetWinnerPlayerId(), -1);
+    TestTrue(TEXT("Banner mentions Kurucu"), CleanupHud->GetBannerMessage().Contains(TEXT("Kurucu")));
+
+    // All players eliminated
+    CleanupHud->TriggerReturnToMainMenu();
+    TArray<FCityPlayerSummary> AllEliminated = Players;
+    for (FCityPlayerSummary& Player : AllEliminated)
+    {
+        Player.bBankrupt = true;
+    }
+    CleanupHud->ApplyEndGameSnapshot(ECityEndReason::LastPlayerStanding, AllEliminated);
+    TestEqual(TEXT("No winner when all eliminated"), CleanupHud->GetWinnerPlayerId(), -1);
+    TestTrue(TEXT("Banner mentions kazanan yok"), CleanupHud->GetBannerMessage().Contains(TEXT("kazanan yok")));
+
+    // Return to main menu clears everything
+    CleanupHud->TriggerReturnToMainMenu();
+    TestFalse(TEXT("End screen hidden after reset"), CleanupHud->IsEndScreenVisible());
+    TestFalse(TEXT("Return to menu disabled after reset"), CleanupHud->IsReturnToMenuEnabled());
+    TestFalse(TEXT("Purchase modal closed after reset"), CleanupHud->IsPurchaseModalOpen());
+    TestFalse(TEXT("Rent modal closed after reset"), CleanupHud->IsRentModalOpen());
+    TestFalse(TEXT("Roll button disabled after reset"), CleanupHud->IsRollButtonEnabled());
+    TestTrue(TEXT("EndReason reset to Ongoing"), CleanupHud->GetEndReason() == ECityEndReason::Ongoing);
+    TestEqual(TEXT("Winner reset to -1"), CleanupHud->GetWinnerPlayerId(), -1);
+    TestTrue(TEXT("Banner cleared after reset"), CleanupHud->GetBannerMessage().IsEmpty());
+    TestEqual(TEXT("Standings cleared after reset"), CleanupHud->GetSortedStandings().Num(), 0);
+    TestEqual(TEXT("Die1 cleared after reset"), CleanupHud->LastServerDie1, 0);
+    TestEqual(TEXT("Die2 cleared after reset"), CleanupHud->LastServerDie2, 0);
+    TestEqual(TEXT("LocalPlayerId cleared after reset"), CleanupHud->LocalPlayerId, -1);
+    TestEqual(TEXT("ActivePlayerId cleared after reset"), CleanupHud->ActivePlayerId, -1);
+
+    World->DestroyWorld(false);
+    return true;
+}
+
+#endif
