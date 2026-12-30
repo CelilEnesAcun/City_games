@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -23,7 +24,7 @@ namespace CityGames
         std::string Name;
         int Balance = 0;
         int PropertyValue = 0;
-        int NetWorth = 0;
+        std::int64_t NetWorth = 0;
         bool bBankrupt = false;
         bool bDisconnected = false;
         int Rank = 0;
@@ -42,13 +43,18 @@ namespace CityGames
         std::string BannerMessage;
     };
 
+    [[nodiscard]] constexpr std::int64_t ComputeStandingNetWorth64(int Balance, int PropertyValue)
+    {
+        return static_cast<std::int64_t>(Balance) + static_cast<std::int64_t>(PropertyValue);
+    }
+
     [[nodiscard]] inline std::vector<FPlayerStandingUi> ComputeStandings(
         const std::vector<FPlayerStandingUi>& Players)
     {
         std::vector<FPlayerStandingUi> Sorted = Players;
         for (FPlayerStandingUi& Player : Sorted)
         {
-            Player.NetWorth = Player.Balance + Player.PropertyValue;
+            Player.NetWorth = ComputeStandingNetWorth64(Player.Balance, Player.PropertyValue);
         }
 
         std::sort(
@@ -113,12 +119,17 @@ namespace CityGames
         switch (Reason)
         {
         case EEndGameReasonUi::LastPlayerStanding:
-            State.BannerMessage = "Oyun bitti: Son kalan oyuncu kazandı.";
+            State.BannerMessage = (State.WinnerPlayerId >= 0)
+                ? "Oyun bitti: Son kalan oyuncu kazandı."
+                : "Oyun bitti: Aktif oyuncu kalmadı, kazanan yok.";
             break;
         case EEndGameReasonUi::MaxRoundsReached:
-            State.BannerMessage = "Oyun bitti: Maksimum tur sayısına ulaşıldı.";
+            State.BannerMessage = (State.WinnerPlayerId >= 0)
+                ? "Oyun bitti: Maksimum tur sayısına ulaşıldı."
+                : "Oyun bitti: Maksimum tur sayısına ulaşıldı, kazanan yok.";
             break;
         case EEndGameReasonUi::HostDisconnected:
+            State.WinnerPlayerId = -1;
             State.BannerMessage = "Oyun sona erdi: Kurucu bağlantısı koptu.";
             break;
         case EEndGameReasonUi::Ongoing:
@@ -139,15 +150,13 @@ namespace CityGames
             return;
         }
 
-        State.bPurchaseModalOpen = false;
-        State.bRentModalOpen = false;
-
         bool bFoundPlayer = false;
         for (FPlayerStandingUi& Player : Players)
         {
             if (Player.PlayerId == DisconnectedPlayerId)
             {
                 Player.bDisconnected = true;
+                Player.PropertyValue = 0;
                 bFoundPlayer = true;
             }
         }
@@ -156,6 +165,9 @@ namespace CityGames
         {
             return;
         }
+
+        State.bPurchaseModalOpen = false;
+        State.bRentModalOpen = false;
 
         if (bWasHost)
         {

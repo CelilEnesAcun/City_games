@@ -89,6 +89,11 @@ namespace CityGames
 
     [[nodiscard]] inline FHudLayoutZones ComputeHudLayout(const FScreenResolution& Res)
     {
+        if (Res.Width <= 0 || Res.Height <= 0)
+        {
+            return FHudLayoutZones{};
+        }
+
         const double W = static_cast<double>(Res.Width);
         const double H = static_cast<double>(Res.Height);
 
@@ -105,6 +110,10 @@ namespace CityGames
         const double SidePadOuter = SideWidth * 0.08;
         const double SideGapBoard = SideWidth * 0.08;
         const double SidePanelWidth = SideWidth - SidePadOuter - SideGapBoard;
+        if (SidePanelWidth <= 0.0)
+        {
+            return FHudLayoutZones{};
+        }
 
         const double PanelGapY = BoardSize * 0.04;
         const double ActiveTurnHeight = BoardSize * 0.48;

@@ -72,7 +72,6 @@ namespace CityGames
                 return false;
             }
 
-            bool bLabelAllDigits = true;
             for (const char Ch : Label)
             {
                 const unsigned char UCh = static_cast<unsigned char>(Ch);
@@ -91,16 +90,7 @@ namespace CityGames
 
                 if (!bIsDigit)
                 {
-                    bLabelAllDigits = false;
                     bAllDigitsOrDots = false;
-                }
-            }
-
-            if (bAllDigitsOrDots && bLabelAllDigits)
-            {
-                if (Label.size() > 3)
-                {
-                    return false;
                 }
             }
 
@@ -125,6 +115,11 @@ namespace CityGames
                 const std::size_t DotPos = Address.find('.', Pos);
                 const std::size_t End = (DotPos == std::string_view::npos) ? Address.size() : DotPos;
                 const std::string_view Label = Address.substr(Pos, End - Pos);
+
+                if (Label.size() > 3 || (Label.size() > 1 && Label[0] == '0'))
+                {
+                    return false;
+                }
 
                 int Octet = 0;
                 for (const char Ch : Label)
@@ -160,6 +155,17 @@ namespace CityGames
         {
             State.Screen = ELanScreenState::ConnectionError;
             State.ErrorMessage = "Geçersiz port numarası. 1 ile 65535 arasında bir değer girin.";
+            State.bCanStartMatch = false;
+            return State;
+        }
+
+        if (HostPlayerId < 0)
+        {
+            State.Screen = ELanScreenState::ConnectionError;
+            State.LocalPlayerId = -1;
+            State.ActivePlayerId = -1;
+            State.Players.clear();
+            State.ErrorMessage = "Geçersiz kurucu oyuncu kimliği. 0 veya pozitif bir değer girin.";
             State.bCanStartMatch = false;
             return State;
         }
@@ -231,9 +237,16 @@ namespace CityGames
             return false;
         }
 
+        if (bMatchStarted && ActivePlayerId < 0)
+        {
+            return false;
+        }
+
         std::vector<FLanPlayerSlot> UpdatedRoster;
         UpdatedRoster.reserve(Roster.size());
         int ConnectedCount = 0;
+        int HostCount = 0;
+        bool bActivePlayerFoundConnected = false;
         bool bLocalIsConnectedHost = false;
 
         for (std::size_t i = 0; i < Roster.size(); ++i)
@@ -251,17 +264,35 @@ namespace CityGames
                 }
             }
 
+            if (Incoming.bIsHost)
+            {
+                ++HostCount;
+                if (HostCount > 1)
+                {
+                    return false;
+                }
+            }
+
             FLanPlayerSlot Slot = Incoming;
             Slot.bIsActiveTurn = (Slot.PlayerId == ActivePlayerId);
             if (Slot.bConnected)
             {
                 ++ConnectedCount;
+                if (Slot.PlayerId == ActivePlayerId)
+                {
+                    bActivePlayerFoundConnected = true;
+                }
                 if (State.LocalPlayerId >= 0 && Slot.PlayerId == State.LocalPlayerId && Slot.bIsHost)
                 {
                     bLocalIsConnectedHost = true;
                 }
             }
             UpdatedRoster.push_back(std::move(Slot));
+        }
+
+        if (ActivePlayerId >= 0 && !bActivePlayerFoundConnected)
+        {
+            return false;
         }
 
         State.Players = std::move(UpdatedRoster);
@@ -294,6 +325,7 @@ namespace CityGames
             const FLanPlayerSlot& SlotB = B.Players[Index];
             if (SlotA.PlayerId != SlotB.PlayerId ||
                 SlotA.Name != SlotB.Name ||
+                SlotA.bIsHost != SlotB.bIsHost ||
                 SlotA.bIsActiveTurn != SlotB.bIsActiveTurn ||
                 SlotA.bConnected != SlotB.bConnected)
             {

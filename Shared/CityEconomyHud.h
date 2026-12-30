@@ -135,24 +135,32 @@ namespace CityGames
         int CounterpartyNewBalance,
         std::string_view BannerMessage)
     {
-        bool bFoundPrimary = false;
+        FPlayerBalanceEntry* PrimaryEntry = nullptr;
+        FPlayerBalanceEntry* CounterpartyEntry = nullptr;
+        const bool bNeedsCounterparty = (CounterpartyId >= 0) && (CounterpartyId != PlayerId);
+
         for (FPlayerBalanceEntry& Entry : Snapshot.Players)
         {
             if (Entry.PlayerId == PlayerId)
             {
-                Entry.Balance = NewBalance;
-                Entry.OwnedPropertyCount = NewOwnedCount;
-                bFoundPrimary = true;
+                PrimaryEntry = &Entry;
             }
-            else if (CounterpartyId >= 0 && Entry.PlayerId == CounterpartyId)
+            else if (bNeedsCounterparty && Entry.PlayerId == CounterpartyId)
             {
-                Entry.Balance = CounterpartyNewBalance;
+                CounterpartyEntry = &Entry;
             }
         }
 
-        if (!bFoundPrimary)
+        if (PrimaryEntry == nullptr || (bNeedsCounterparty && CounterpartyEntry == nullptr))
         {
             return;
+        }
+
+        PrimaryEntry->Balance = NewBalance;
+        PrimaryEntry->OwnedPropertyCount = NewOwnedCount;
+        if (CounterpartyEntry != nullptr)
+        {
+            CounterpartyEntry->Balance = CounterpartyNewBalance;
         }
 
         Snapshot.LastTransactionBanner = std::string(BannerMessage);

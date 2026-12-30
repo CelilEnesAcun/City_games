@@ -40,11 +40,20 @@ namespace CityGames
         Hud.ActivePlayerId = ActivePlayerId;
         Hud.TurnNumber = TurnNumber;
         Hud.bDiceRollInFlight = bDiceRollInFlight;
-        Hud.LastDie1 = LastDie1;
-        Hud.LastDie2 = LastDie2;
-        Hud.bRollButtonEnabled = (LocalPlayerId >= 0) && (LocalPlayerId == ActivePlayerId) && !bDiceRollInFlight;
+        const bool bValidDice = (LastDie1 >= 1 && LastDie1 <= 6) && (LastDie2 >= 1 && LastDie2 <= 6);
+        Hud.LastDie1 = bValidDice ? LastDie1 : 0;
+        Hud.LastDie2 = bValidDice ? LastDie2 : 0;
+        Hud.bRollButtonEnabled =
+            (TurnNumber > 0) &&
+            (LocalPlayerId >= 0) &&
+            (LocalPlayerId == ActivePlayerId) &&
+            !bDiceRollInFlight;
 
-        if (bDiceRollInFlight)
+        if (TurnNumber <= 0)
+        {
+            Hud.StatusText = "Geçersiz tur numarası.";
+        }
+        else if (bDiceRollInFlight)
         {
             Hud.StatusText = "Zar atılıyor...";
         }
@@ -70,7 +79,8 @@ namespace CityGames
 
     [[nodiscard]] inline std::optional<FRollDiceRequest> TryCreateRollRequest(const FTurnHudState& Hud)
     {
-        if (!Hud.bRollButtonEnabled ||
+        if (Hud.TurnNumber <= 0 ||
+            !Hud.bRollButtonEnabled ||
             Hud.LocalPlayerId < 0 ||
             Hud.LocalPlayerId != Hud.ActivePlayerId ||
             Hud.bDiceRollInFlight)

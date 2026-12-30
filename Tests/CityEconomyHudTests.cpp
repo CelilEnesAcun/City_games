@@ -174,13 +174,36 @@ namespace
             return false;
         }
 
-        // Unknown player update must not close an open prompt or overwrite the banner.
+        // Unknown player update must not mutate counterparty, close an open prompt, or overwrite the banner.
         Snapshot.Prompt = BuildPurchasePrompt(1, 1, 5, "Kadikoy", 400, 50, 850, true, false);
         const std::string PrevBanner = Snapshot.LastTransactionBanner;
-        ApplyServerEconomyUpdate(Snapshot, 99, 0, 0, -1, 0, "Gecersiz oyuncu");
-        if (!Snapshot.Prompt.bVisible || Snapshot.LastTransactionBanner != PrevBanner)
+        const int PrevPrimaryBalance = Snapshot.Players[0].Balance;
+        const int PrevPrimaryOwned = Snapshot.Players[0].OwnedPropertyCount;
+        const int PrevCounterpartyBalance = Snapshot.Players[1].Balance;
+        const int PrevCounterpartyOwned = Snapshot.Players[1].OwnedPropertyCount;
+
+        ApplyServerEconomyUpdate(Snapshot, 99, 0, 0, 2, 9999, "Gecersiz oyuncu");
+        if (Snapshot.Players[1].Balance != PrevCounterpartyBalance ||
+            Snapshot.Players[1].OwnedPropertyCount != PrevCounterpartyOwned ||
+            !Snapshot.Prompt.bVisible ||
+            !Snapshot.Prompt.bBuyButtonEnabled ||
+            Snapshot.LastTransactionBanner != PrevBanner)
         {
-            std::cerr << "Unknown player update must not alter prompt or banner\n";
+            std::cerr << "Unknown primary player update must not alter counterparty, prompt, or banner\n";
+            return false;
+        }
+
+        // Valid primary player with unknown counterparty must also leave everything unchanged.
+        ApplyServerEconomyUpdate(Snapshot, 1, 100, 5, 99, 200, "Gecersiz karsi taraf");
+        if (Snapshot.Players[0].Balance != PrevPrimaryBalance ||
+            Snapshot.Players[0].OwnedPropertyCount != PrevPrimaryOwned ||
+            Snapshot.Players[1].Balance != PrevCounterpartyBalance ||
+            Snapshot.Players[1].OwnedPropertyCount != PrevCounterpartyOwned ||
+            !Snapshot.Prompt.bVisible ||
+            !Snapshot.Prompt.bBuyButtonEnabled ||
+            Snapshot.LastTransactionBanner != PrevBanner)
+        {
+            std::cerr << "Unknown counterparty update must not alter balances, prompt, or banner\n";
             return false;
         }
 

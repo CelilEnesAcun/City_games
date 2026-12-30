@@ -13,11 +13,16 @@ int main()
     assert(ValidateHostAddress("localhost", 7777));
     assert(ValidateHostAddress("192.168.1.42", 8080));
     assert(ValidateHostAddress("oyun-sunucu.local", 7777));
+    assert(ValidateHostAddress("2025.lan", 7777));
+    assert(ValidateHostAddress("0.0.0.0", 7777));
+    assert(ValidateHostAddress("10.0.0.1", 7777));
     assert(!ValidateHostAddress("", 7777));
     assert(!ValidateHostAddress("   ", 7777));
     assert(!ValidateHostAddress("127.0.0.1 ", 7777));
     assert(!ValidateHostAddress("192.168.1", 7777));
     assert(!ValidateHostAddress("999.168.1.1", 7777));
+    assert(!ValidateHostAddress("001.002.003.004", 7777));
+    assert(!ValidateHostAddress("01.02.03.04", 7777));
     assert(!ValidateHostAddress("bad host", 7777));
     assert(!ValidateHostAddress("127.0.0.1", 0));
     assert(!ValidateHostAddress("127.0.0.1", 65536));
@@ -35,6 +40,14 @@ int main()
     FLanSessionUiState BadHost = CreateHostLobbyUi(1, "Ayse", -5);
     assert(BadHost.Screen == ELanScreenState::ConnectionError);
     assert(!BadHost.ErrorMessage.empty());
+
+    // Invalid host player id
+    FLanSessionUiState BadHostId = CreateHostLobbyUi(-1, "Bad", 7777);
+    assert(BadHostId.Screen == ELanScreenState::ConnectionError);
+    assert(BadHostId.Players.empty());
+    assert(BadHostId.LocalPlayerId == -1);
+    assert(!BadHostId.bCanStartMatch);
+    assert(!BadHostId.ErrorMessage.empty());
 
     // Invalid join address produces Turkish error message and allows retry on same state
     FLanSessionUiState ClientState = BeginJoinLanUi("192.168. 1.5", 7777);
@@ -119,6 +132,47 @@ int main()
     assert(!ApplyServerRosterSnapshot(HostState, SixPlayerRoster, 1, true));
     assert(HostState.Players.size() == 2);
     assert(HostState.Screen == ELanScreenState::InGame);
+    assert(AreClientLobbyViewsConsistent(HostState, ClientState));
+
+    // AreClientLobbyViewsConsistent detects host flag mismatch
+    FLanSessionUiState HostFlagMismatch = ClientState;
+    HostFlagMismatch.Players[0].bIsHost = false;
+    HostFlagMismatch.Players[1].bIsHost = true;
+    assert(!AreClientLobbyViewsConsistent(HostState, HostFlagMismatch));
+
+    // Reject roster with multiple hosts without corrupting state
+    const std::vector<FLanPlayerSlot> TwoHostsRoster = {
+        {1, "Ayse", true, false, true},
+        {2, "Mehmet", true, false, true}
+    };
+    assert(!ApplyServerRosterSnapshot(HostState, TwoHostsRoster, 1, false));
+    assert(HostState.Players.size() == 2);
+    assert(HostState.Screen == ELanScreenState::InGame);
+
+    // Reject ActivePlayerId missing from roster or disconnected without corrupting state
+    assert(!ApplyServerRosterSnapshot(HostState, TwoPlayerRoster, 99, false));
+    assert(HostState.Screen == ELanScreenState::InGame);
+    assert(HostState.ActivePlayerId == 1);
+
+    assert(!ApplyServerRosterSnapshot(HostState, OneDisconnectedRoster, 2, false));
+    assert(HostState.Screen == ELanScreenState::InGame);
+    assert(HostState.ActivePlayerId == 1);
+
+    // Reject started match with ActivePlayerId == -1 without corrupting state
+    assert(!ApplyServerRosterSnapshot(HostState, TwoPlayerRoster, -1, true));
+    assert(HostState.Screen == ELanScreenState::InGame);
+    assert(HostState.ActivePlayerId == 1);
+
+    // Disconnected host cannot start even when >= MinLanPlayers guests are connected
+    const std::vector<FLanPlayerSlot> DisconnectedHostRoster = {
+        {1, "Ayse", true, false, false},
+        {2, "Mehmet", false, false, true},
+        {3, "Deniz", false, false, true}
+    };
+    assert(ApplyServerRosterSnapshot(HostState, DisconnectedHostRoster, 2, false));
+    assert(!HostState.bCanStartMatch);
+    assert(ApplyServerRosterSnapshot(ClientState, DisconnectedHostRoster, 2, false));
+    assert(!ClientState.bCanStartMatch);
     assert(AreClientLobbyViewsConsistent(HostState, ClientState));
 
     std::cout << "PASS: FU5 LAN lobby UI, two-client consistency, and error recovery verified.\n";

@@ -78,6 +78,45 @@ namespace
             return false;
         }
 
+        const FTurnHudState ZeroTurnHud = BuildTurnHudState(1, 1, 0, false, 3, 5);
+        if (ZeroTurnHud.bRollButtonEnabled || ZeroTurnHud.StatusText.empty() ||
+            TryCreateRollRequest(ZeroTurnHud).has_value())
+        {
+            std::cerr << "TurnNumber 0 must disable roll and reject request\n";
+            return false;
+        }
+        FTurnHudState ForgedZeroTurn = ZeroTurnHud;
+        ForgedZeroTurn.bRollButtonEnabled = true;
+        if (TryCreateRollRequest(ForgedZeroTurn).has_value())
+        {
+            std::cerr << "Forged TurnNumber 0 HUD must not create roll request\n";
+            return false;
+        }
+
+        const FTurnHudState NegTurnHud = BuildTurnHudState(1, 1, -5, false, 3, 5);
+        if (NegTurnHud.bRollButtonEnabled || NegTurnHud.StatusText.empty() ||
+            TryCreateRollRequest(NegTurnHud).has_value())
+        {
+            std::cerr << "TurnNumber -5 must disable roll and reject request\n";
+            return false;
+        }
+        FTurnHudState ForgedNegTurn = NegTurnHud;
+        ForgedNegTurn.bRollButtonEnabled = true;
+        if (TryCreateRollRequest(ForgedNegTurn).has_value())
+        {
+            std::cerr << "Forged TurnNumber -5 HUD must not create roll request\n";
+            return false;
+        }
+
+        const FTurnHudState InvalidDice1 = BuildTurnHudState(1, 1, 4, false, 0, 7);
+        const FTurnHudState InvalidDice2 = BuildTurnHudState(1, 1, 4, false, 99, -1);
+        if (InvalidDice1.LastDie1 != 0 || InvalidDice1.LastDie2 != 0 ||
+            InvalidDice2.LastDie1 != 0 || InvalidDice2.LastDie2 != 0)
+        {
+            std::cerr << "Invalid dice values must be reset to 0, 0\n";
+            return false;
+        }
+
         return true;
     }
 
