@@ -8,10 +8,12 @@
 
 | Sorumlu | İlk iş | Celil'e teslim |
 | --- | --- | --- |
-| [Furkan](Furkan.md) · Windows | **FU8** · [Sunum dalını](https://github.com/CelilEnesAcun/City_games/tree/feat/fu1-fu7-presentation) güncel `main` ile eşitle ve `main` hedefli PR aç. | İncelenecek commit, Windows test özeti ve açık sorunlar |
-| [Cüneyt](Cuneyt.md) · Ubuntu | **CU8** · Ortak kuralları ve sunum kodunu aynı sürümde test et. Furkan'ın son commit'i ile sonuçları eşleştir. | PR'da Ubuntu sonuçları ve varsa tekrarlanabilir hata örnekleri |
-| [Furkan](Furkan.md) · Windows | **FU9** · [Unreal dalında](https://github.com/CelilEnesAcun/City_games/tree/setup/ue-project) UE 5.6.1 derlemesini ve Editor testini yap. FU8 incelemesi sürerken başlayabilirsin. | Ayrı bir PR'da derleme günlüğü, Editor görüntüsü ve test sonucu |
-| [Celil](Celil.md) · Denetim | **CE0** · İki PR'ı ayrı incele. Her testin incelenen commit'e ait olduğunu doğrula. | Kabul veya sorumluya atanmış düzeltme listesi |
+| [Cüneyt](Cuneyt.md) · Ubuntu | **CU8** · [PR #2'ye](https://github.com/CelilEnesAcun/City_games/pull/2) Ubuntu raporunu yaz ve [ortak düzeltmeler için PR aç](https://github.com/CelilEnesAcun/City_games/compare/main...fix/cu8-shared-rule-fixes). | İki ayrı commit için ayrı test sonuçları |
+| [Furkan](Furkan.md) · Windows | **FU8** · PR #2'de bakiye, kurucu, eşitlik ve kazanan mesajı bulgularını düzelt. | Regresyon testleri, son SHA ve Windows raporu |
+| [Cüneyt](Cuneyt.md) · Ortak kurallar | **CU9** · Eşitlik örneklerini önce Furkan'a ilet. Para sınırları, Windows makroları, tekrarlı işlemler ve durum farklarını doğrula. | Ortak kural testleri ve gerekiyorsa ayrı düzeltme PR'ları |
+| [Furkan](Furkan.md) · Unreal | **FU9** · [Unreal dalında](https://github.com/CelilEnesAcun/City_games/tree/setup/ue-project) UE 5.6.1 derlemesini ve Editor testini başlat. | Ayrı PR, derleme günlüğü, Editor görüntüsü ve test sonucu |
+| [Cüneyt](Cuneyt.md) · Kayıtlar | **CU10** · Furkan'dan gerçek Editor ve LAN kayıtları gelince karşılaştır. | İlk ayrışan tur veya eşleşme raporu |
+| [Celil](Celil.md) · Denetim | **CE0** · PR'ları, ortak test sürümünü ve kabul kanıtlarını kontrol et. | Kabul kararı veya ilgili geliştiriciye geri bildirim |
 
 **İlk hedef** oyun kurallarının ve sunum hesaplarının aynı sürümde çalışması, ardından Unreal Editor'de satın alma ve kiranın doğrulanması. Mevcut dala eklenen C++ ekran hesapları için Editor görüntüsü ve gerçek LAN testi ayrıca gerekir.
 
@@ -32,7 +34,7 @@
 
 1. Furkan kendi sunum dalını ve Unreal dalını ayrı tutar. Cüneyt inceleme için aynı commit'i kullanır. Gerekli düzeltmeleri dosyanın sorumlusu kendi dalında yapar.
 2. PR açıklamasına görev kodunu, commit'i, çalıştırılan testleri, beklenen ve gözlenen sonucu yazın. Yapılmayan testi açık bırakın. İstemci verilerinde kişisel bilgileri paylaşmayın.
-3. Önce FU8 ve CU8 birlikte incelenir. Sunum PR'ı birleştikten sonra Furkan güncel `main`i Unreal dalına alır, derlemeyi ve Editor testini tekrarlar. Celil son sürümü kontrol eder.
+3. CU8 ortak düzeltmelerini ayrı inceleyin. Kabul edilen ortak değişiklikleri Furkan PR #2 dalına alır. Cüneyt ve Furkan aynı son commit üzerinde tüm testleri tekrarlar. FU8 kabulünden sonra Furkan güncel `main`i Unreal dalına alıp FU9 kontrollerini tekrarlar.
 4. Celil bir hatayı ilgili geliştiriciye geri gönderir. Düzeltme sonrasında başarısız olan test tekrarlanır. Kabul edilen değişiklikleri Celil `main`e birleştirir.
 5. Sonraki aşamaya ortak kabul testi geçildiğinde başlanır. Aynı harita veya Blueprint'i tek kişi düzenler. Oyun durumunu sunucu belirler.
 
