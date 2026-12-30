@@ -127,4 +127,11 @@ public:
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout")
     double AspectRatio = 16.0 / 9.0;
+
+private:
+    UPROPERTY(Transient)
+    TArray<FCityPlayerSummary> LastSyncedSummaries;
+
+    bool bHasShowcasePawns = false;
+    bool bShowcaseFiveOnSameTile = false;
 };

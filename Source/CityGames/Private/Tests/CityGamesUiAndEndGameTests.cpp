@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Engine/World.h"
+#include "Game/CityGameState.h"
 #include "UI/CityHud.h"
 
 #include <limits>
@@ -77,6 +78,25 @@ bool FCityGamesHudLayoutAndDiceTest::RunTest(const FString&)
     TestTrue(TEXT("Roll enabled for active player"), Hud->EvaluateRollButtonEnabled(0, 0, 1, false));
     TestFalse(TEXT("Roll disabled for waiting player"), Hud->EvaluateRollButtonEnabled(1, 0, 1, false));
     TestFalse(TEXT("Roll disabled while roll in flight"), Hud->EvaluateRollButtonEnabled(0, 0, 1, true));
+
+    // Issue #19: SyncFromGameState clearing purchase modal must NOT close an open rent modal or clobber its banner.
+    ACityGameState* GS = World->SpawnActor<ACityGameState>();
+    if (TestNotNull(TEXT("ACityGameState spawned"), GS))
+    {
+        World->SetGameState(GS);
+        GS->MatchPhase = ECityMatchPhase::InGame;
+        GS->PendingOffer.bVisible = false;
+        GS->LastStatusBanner = TEXT("Sunucu durumu");
+
+        Hud->bPurchaseModalOpen = true;
+        Hud->bRentModalOpen = true;
+        Hud->BannerMessage = TEXT("Kira odendi");
+        Hud->SyncFromGameState();
+
+        TestFalse(TEXT("Purchase modal cleared when PendingOffer hidden"), Hud->IsPurchaseModalOpen());
+        TestTrue(TEXT("Rent modal preserved when PendingOffer hidden"), Hud->IsRentModalOpen());
+        TestEqual(TEXT("Rent modal banner preserved"), Hud->GetBannerMessage(), FString(TEXT("Kira odendi")));
+    }
 
     World->DestroyWorld(false);
     return true;

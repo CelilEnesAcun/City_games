@@ -115,4 +115,7 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "CityGames|UI")
     bool MatchesEndScreenState(const ACityHud* Other) const;
+
+private:
+    uint32 LastSyncedStateHash = 0;
 };

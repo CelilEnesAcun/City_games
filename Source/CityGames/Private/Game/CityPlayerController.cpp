@@ -9,6 +9,7 @@
 #include "CityLanLobbyUi.h"
 #include "CityTurnHud.h"
 
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "HAL/PlatformMisc.h"
 #include "Kismet/GameplayStatics.h"
@@ -47,8 +48,9 @@ void ACityPlayerController::BeginPlay()
         bAutoManageActiveCameraTarget = false;
         bShowMouseCursor = true;
 
-        if (AActor* Board = UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass()))
+        if (ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass())))
         {
+            CachedBoard = Board;
             SetViewTarget(Board);
         }
 
@@ -88,20 +90,25 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
         return;
     }
 
+    UWorld* World = GetWorld();
+    if (!CachedBoard.IsValid() && World)
+    {
+        CachedBoard = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass()));
+    }
+
     if (AActor* CurrentTarget = GetViewTarget(); !Cast<ABoardGenerator>(CurrentTarget))
     {
-        if (AActor* Board = UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass()))
+        if (CachedBoard.IsValid())
         {
             bAutoManageActiveCameraTarget = false;
-            SetViewTarget(Board);
+            SetViewTarget(CachedBoard.Get());
         }
     }
 
     if (!bShowcasePawnsLocked)
     {
-        UWorld* World = GetWorld();
         ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
-        ABoardGenerator* Board = World ? Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass())) : nullptr;
+        ABoardGenerator* Board = CachedBoard.Get();
         if (GS && Board && GS->PlayerSummaries.Num() > 0)
         {
             uint32 Hash = GetTypeHash(GS->PlayerSummaries.Num());
@@ -511,6 +518,9 @@ void ACityPlayerController::CityStartMatch(int32 InitialBalance, int32 MaxTurns)
 
 void ACityPlayerController::CityStartDemoMatch(int32 PlayerCount, int32 InitialBalance, int32 MaxTurns)
 {
+#if UE_BUILD_SHIPPING
+    return;
+#else
     UWorld* World = GetWorld();
     ACityGameMode* GM = World ? World->GetAuthGameMode<ACityGameMode>() : nullptr;
     if (!GM)
@@ -527,6 +537,7 @@ void ACityPlayerController::CityStartDemoMatch(int32 PlayerCount, int32 InitialB
         Names.Add(FString::Printf(TEXT("Oyuncu%d"), Idx + 1));
     }
     GM->StartMatchWithPlayers(Names, InitialBalance, MaxTurns);
+#endif
 }
 
 void ACityPlayerController::CityRoll()
@@ -544,8 +555,31 @@ void ACityPlayerController::CityPass()
     ServerRequestPurchaseDecision(false);
 }
 
+FString ACityPlayerController::BuildHostListenTravelUrl(int32 Port)
+{
+    return FString::Printf(TEXT("/Game/Maps/CityBoardMap?listen?port=%d"), Port);
+}
+
+FString ACityPlayerController::SanitizeExportLogFileName(const FString& FileName)
+{
+    const FString Trimmed = FileName.TrimStartAndEnd();
+    const FString SafeName = FPaths::GetCleanFilename(Trimmed);
+    if (SafeName.IsEmpty() ||
+        SafeName == TEXT(".") ||
+        SafeName == TEXT("..") ||
+        SafeName.Contains(TEXT("/")) ||
+        SafeName.Contains(TEXT("\\")))
+    {
+        return TEXT("turn_log.txt");
+    }
+    return SafeName;
+}
+
 void ACityPlayerController::CityExportLog(const FString& FileName)
 {
+#if UE_BUILD_SHIPPING
+    return;
+#else
     UWorld* World = GetWorld();
     const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
     if (!GS)
@@ -554,7 +588,7 @@ void ACityPlayerController::CityExportLog(const FString& FileName)
         return;
     }
 
-    const FString SafeName = FileName.IsEmpty() ? TEXT("turn_log.txt") : FPaths::GetCleanFilename(FileName);
+    const FString SafeName = SanitizeExportLogFileName(FileName);
     const FString FullPath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("CityGamesLogs"), SafeName);
     if (GS->SaveTurnLogReportToFile(FullPath))
     {
@@ -564,6 +598,7 @@ void ACityPlayerController::CityExportLog(const FString& FileName)
     {
         UE_LOG(LogTemp, Warning, TEXT("CityExportLog failed to save: %s"), *FullPath);
     }
+#endif
 }
 
 void ACityPlayerController::CityHostLan(int32 Port)
@@ -575,7 +610,16 @@ void ACityPlayerController::CityHostLan(int32 Port)
         return;
     }
 
-    ClientTravel(TEXT("/Game/Maps/CityBoardMap?listen"), TRAVEL_Absolute);
+    if (UWorld* World = GetWorld())
+    {
+        if (UGameInstance* GI = GetGameInstance(); GI && !World->GetNetDriver() && World->GetMapName().Contains(TEXT("CityBoardMap")))
+        {
+            GI->EnableListenServer(true, Port);
+            return;
+        }
+    }
+
+    ClientTravel(BuildHostListenTravelUrl(Port), TRAVEL_Absolute);
 }
 
 void ACityPlayerController::CityJoinLan(const FString& Address, int32 Port)

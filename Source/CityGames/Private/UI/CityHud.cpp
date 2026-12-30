@@ -272,15 +272,43 @@ void ACityHud::SyncFromGameState()
         return;
     }
 
-    BannerMessage = GS->LastStatusBanner;
-    SortedStandings = GS->PlayerSummaries;
+    uint32 StateHash = GetTypeHash(static_cast<uint8>(GS->MatchPhase));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->ActivePlayerId));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->CompletedTurns));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->LastDie1));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->LastDie2));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->PendingOffer.bVisible ? 1 : 0));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->PendingOffer.TileIndex));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->LastStatusBanner));
+    for (const FCityPlayerSummary& Summary : GS->PlayerSummaries)
+    {
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.PlayerId));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.TileIndex));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.Balance));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.NetWorth));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.bDisconnected ? 1 : 0));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.bBankrupt ? 1 : 0));
+        StateHash = HashCombine(StateHash, GetTypeHash(Summary.bIsActiveTurn ? 1 : 0));
+    }
+
+    if (StateHash != LastSyncedStateHash || SortedStandings.Num() != GS->PlayerSummaries.Num())
+    {
+        LastSyncedStateHash = StateHash;
+        SortedStandings = GS->PlayerSummaries;
+        if (!bRentModalOpen)
+        {
+            BannerMessage = GS->LastStatusBanner;
+        }
+    }
+
     if (GS->PendingOffer.bVisible)
     {
         OpenPurchaseModal(GS->PendingOffer);
     }
     else if (bPurchaseModalOpen)
     {
-        CloseAllModals();
+        bPurchaseModalOpen = false;
+        ActiveOffer = FCityPendingOffer();
     }
 }
 

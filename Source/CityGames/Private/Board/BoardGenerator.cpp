@@ -290,6 +290,28 @@ void ABoardGenerator::RebuildBoard()
     UE_LOG(LogTemp, Log, TEXT("ABoardGenerator rebuilt: %d normal tiles, %d corners."),
         GetNormalTileInstanceCount(),
         GetCornerTileInstanceCount());
+
+    if (VisualPawns.Num() > 0)
+    {
+        if (bHasShowcasePawns)
+        {
+            SpawnShowcasePawns(bShowcaseFiveOnSameTile);
+        }
+        else if (LastSyncedSummaries.Num() > 0)
+        {
+            SyncVisualPawnsFromSummaries(LastSyncedSummaries);
+        }
+        else
+        {
+            for (auto& Pair : VisualPawns)
+            {
+                if (Pair.Value && IsValid(Pair.Value))
+                {
+                    Pair.Value->PlaceOnBoardTile(this, Pair.Value->CurrentTileIndex, 0, 1);
+                }
+            }
+        }
+    }
 }
 
 int32 ABoardGenerator::GetNormalTileInstanceCount() const
@@ -365,10 +387,15 @@ void ABoardGenerator::ClearVisualPawns()
         }
     }
     VisualPawns.Empty();
+    LastSyncedSummaries.Empty();
+    bHasShowcasePawns = false;
 }
 
 void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries)
 {
+    LastSyncedSummaries = Summaries;
+    bHasShowcasePawns = false;
+
     UWorld* World = GetWorld();
     if (!World)
     {
@@ -453,6 +480,8 @@ void ABoardGenerator::SpawnShowcasePawns(bool bFiveOnSameTile)
     }
 
     ClearVisualPawns();
+    bHasShowcasePawns = true;
+    bShowcaseFiveOnSameTile = bFiveOnSameTile;
 
     auto SpawnOne = [this, World](int32 PlayerId, int32 TileIndex, int32 SlotInTile, int32 TotalOnTile)
     {

@@ -4,6 +4,7 @@
 #include "GameFramework/PlayerController.h"
 #include "CityPlayerController.generated.h"
 
+class ABoardGenerator;
 class ACityGameState;
 struct FCityLanClientState;
 
@@ -93,11 +94,15 @@ public:
     UFUNCTION(Exec)
     void CityJoinLan(const FString& Address, int32 Port = 7777);
 
+    static FString BuildHostListenTravelUrl(int32 Port);
+    static FString SanitizeExportLogFileName(const FString& FileName);
+
 private:
     int32 ResolveEffectivePlayerId() const;
     void HandleAutomationTick(float DeltaTime);
 
     TUniquePtr<FCityLanClientState> LanClientState;
+    TWeakObjectPtr<ABoardGenerator> CachedBoard;
     bool bShowcasePawnsLocked = false;
     uint32 LastSyncedSummaryHash = 0;
 

@@ -8,6 +8,18 @@ if not exist "%PROJECT%" (
 
 set "PORT=%~1"
 if not defined PORT set "PORT=7777"
+for /f "delims=0123456789" %%C in ("%PORT%") do (
+    echo Invalid port "%PORT%". Expected an integer between 1 and 65535. 1>&2
+    exit /b 1
+)
+if %PORT% LSS 1 (
+    echo Invalid port "%PORT%". Expected an integer between 1 and 65535. 1>&2
+    exit /b 1
+)
+if %PORT% GTR 65535 (
+    echo Invalid port "%PORT%". Expected an integer between 1 and 65535. 1>&2
+    exit /b 1
+)
 
 set "UE_ROOT=%~2"
 if not defined UE_ROOT set "UE_ROOT=%UE_5_6_ROOT%"
