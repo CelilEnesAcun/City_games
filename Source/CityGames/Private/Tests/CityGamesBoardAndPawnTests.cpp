@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Board/BoardGenerator.h"
+#include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -66,6 +67,16 @@ bool FCityGamesBoardGeneratorBuildAndResizeTest::RunTest(const FString&)
 
     TestTrue(TEXT("Framed at 1280x720"), Board->AreAllFortyTilesAndFourCornersFramed(1280.0 / 720.0));
     TestTrue(TEXT("Framed at 1920x1080"), Board->AreAllFortyTilesAndFourCornersFramed(1920.0 / 1080.0));
+
+    // Narrow/portrait viewport pulls camera farther back and restores cleanly for landscape.
+    Board->UpdateCameraForViewport(1280, 720);
+    const double WideCamZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    Board->UpdateCameraForViewport(720, 960);
+    const double NarrowCamZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    TestTrue(TEXT("Narrow 720x960 pulls camera farther back than 1280x720"), NarrowCamZ > WideCamZ);
+    Board->UpdateCameraForViewport(1280, 720);
+    const double RestoredWideZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    TestEqual(TEXT("Camera Z restored on switch back to 1280x720"), RestoredWideZ, WideCamZ, 1e-3);
 
     // Issue #15: invalid BaseThickness must not wipe existing 40 tiles.
     for (const double BadThickness : { 0.0, -5.0, std::numeric_limits<double>::quiet_NaN() })

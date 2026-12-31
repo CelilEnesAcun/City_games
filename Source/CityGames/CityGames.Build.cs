@@ -18,6 +18,8 @@ public class CityGames : ModuleRules
             "UMG"
         });
 
+        PrivateDependencyModuleNames.Add("NetCore");
+
         if (target.bBuildEditor)
         {
             PrivateDependencyModuleNames.AddRange(new[]

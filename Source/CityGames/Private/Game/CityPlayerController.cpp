@@ -10,8 +10,12 @@
 #include "CityTurnHud.h"
 
 #include "Camera/CameraActor.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/NetConnection.h"
 #include "Engine/World.h"
+#include "GameFramework/GameSession.h"
 #include "HAL/PlatformMisc.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
@@ -106,6 +110,16 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
                 bAutoManageActiveCameraTarget = false;
                 SetViewTarget(CachedBoard.Get());
             }
+        }
+    }
+
+    if (CachedBoard.IsValid() && GEngine && GEngine->GameViewport)
+    {
+        FVector2D ViewportSize = FVector2D::ZeroVector;
+        GEngine->GameViewport->GetViewportSize(ViewportSize);
+        if (ViewportSize.X > 0.0f && ViewportSize.Y > 0.0f)
+        {
+            CachedBoard->UpdateCameraForViewport(FMath::RoundToInt(ViewportSize.X), FMath::RoundToInt(ViewportSize.Y));
         }
     }
 
@@ -330,7 +344,7 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
             }
             UE_LOG(LogTemp, Warning, TEXT("CityLanAuto timeout on role=%s"), *LanAutoRole);
             bLanAutoActive = false;
-            FPlatformMisc::RequestExit(false);
+            FPlatformMisc::RequestExitWithStatus(true, 1);
             return;
         }
 
@@ -341,12 +355,20 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 if (GM->StartRegisteredLanMatch(500, 40))
                 {
                     // Deterministic CU10 sequence matching FU4/FU3 verification.
-                    GM->HandleRollDiceRequest(0, 1, 2);       // P0 -> tile 3 (Liman Yolu, 60)
-                    GM->HandlePurchaseDecision(0, true);      // P0 buys tile 3 (500 -> 440)
-                    GM->HandleRollDiceRequest(1, 1, 2);       // P1 -> tile 3 pays 12 rent (452 / 488)
-                    GM->SetPlayerTileIndexForTest(0, 39);     // Prepare 39 -> 0 -> 1 wrap-around
-                    GM->HandleRollDiceRequest(0, 1, 1);       // P0 -> tile 1 (+200 PassStartBonus -> 652)
-                    GM->HandlePurchaseDecision(0, false);     // Complete turn 3
+                    const bool bOk =
+                        GM->HandleRollDiceRequest(0, 1, 2) &&       // P0 -> tile 3 (Liman Yolu, 60)
+                        GM->HandlePurchaseDecision(0, true) &&      // P0 buys tile 3 (500 -> 440)
+                        GM->HandleRollDiceRequest(1, 1, 2) &&       // P1 -> tile 3 pays 12 rent (452 / 488)
+                        GM->SetPlayerTileIndexForTest(0, 39) &&     // Prepare 39 -> 0 -> 1 wrap-around
+                        GM->HandleRollDiceRequest(0, 1, 1) &&       // P0 -> tile 1 (+200 PassStartBonus -> 652)
+                        GM->HandlePurchaseDecision(0, false);       // Complete turn 3
+                    if (!bOk)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("CityLanAuto host deterministic turn sequence failed."));
+                        bLanAutoActive = false;
+                        FPlatformMisc::RequestExitWithStatus(true, 1);
+                        return;
+                    }
                     bLanAutoStarted = true;
                     LanAutoPostLogSec = 0.0f;
                     UE_LOG(LogTemp, Log, TEXT("CityLanAuto host completed 3 deterministic turns."));
@@ -359,6 +381,13 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 {
                     const bool bSaved = GS->SaveTurnLogReportToFile(LanAutoLogOutPath);
                     UE_LOG(LogTemp, Log, TEXT("CityLanAuto host saved log (%d): %s"), bSaved ? 1 : 0, *LanAutoLogOutPath);
+                    if (!bSaved)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("CityLanAuto host failed to save log: %s"), *LanAutoLogOutPath);
+                        bLanAutoActive = false;
+                        FPlatformMisc::RequestExitWithStatus(true, 1);
+                        return;
+                    }
                     bLanAutoLogWritten = true;
                     LanAutoPostLogSec = 0.0f;
                 }
@@ -378,6 +407,13 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 {
                     const bool bSaved = GS->SaveTurnLogReportToFile(LanAutoLogOutPath);
                     UE_LOG(LogTemp, Log, TEXT("CityLanAuto client saved log (%d): %s"), bSaved ? 1 : 0, *LanAutoLogOutPath);
+                    if (!bSaved)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("CityLanAuto client failed to save log: %s"), *LanAutoLogOutPath);
+                        bLanAutoActive = false;
+                        FPlatformMisc::RequestExitWithStatus(true, 1);
+                        return;
+                    }
                     bLanAutoLogWritten = true;
                     LanAutoPostLogSec = 0.0f;
                 }
@@ -579,6 +615,17 @@ void ACityPlayerController::ServerNotifyDisconnect_Implementation()
             bIsHost = CityPS->bIsHost;
         }
         GM->HandlePlayerDisconnect(ResolveEffectivePlayerId(), bIsHost);
+        if (UNetConnection* NetConn = GetNetConnection())
+        {
+            if (GM->GameSession)
+            {
+                GM->GameSession->KickPlayer(this, FText::FromString(TEXT("Baglanti sonlandirildi.")));
+            }
+            else
+            {
+                NetConn->Close();
+            }
+        }
     }
 }
 

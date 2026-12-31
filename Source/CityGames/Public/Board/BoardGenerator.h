@@ -48,6 +48,9 @@ public:
     UFUNCTION(BlueprintPure, Category = "Board")
     FVector GetRecommendedCameraWorldLocation() const;
 
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Board")
+    void UpdateCameraForViewport(int32 ViewportWidth, int32 ViewportHeight);
+
     UFUNCTION(BlueprintCallable, Category = "Board")
     void SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries);
 
@@ -172,4 +175,6 @@ private:
 
     bool bHasShowcasePawns = false;
     bool bShowcaseFiveOnSameTile = false;
+    int32 LastCameraViewportWidth = 0;
+    int32 LastCameraViewportHeight = 0;
 };
