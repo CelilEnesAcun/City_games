@@ -6,7 +6,9 @@
 
 class ABoardGenerator;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class USceneComponent;
+class UStaticMesh;
 class UStaticMeshComponent;
 class UTextRenderComponent;
 
@@ -69,4 +71,20 @@ public:
 
     UPROPERTY(BlueprintReadOnly, Category = "Pawn")
     double MoveStepDurationSec = 0.18;
+
+private:
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CylinderMesh;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CubeMesh;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> ConeMesh;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> SphereMesh;
+
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> CachedBaseShapeMaterial;
 };
