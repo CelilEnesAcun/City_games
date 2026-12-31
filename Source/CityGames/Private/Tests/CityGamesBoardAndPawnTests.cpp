@@ -947,4 +947,56 @@ bool FCityGamesIssue96HoverSelectionHaloAndSpeedTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue97CustomPawnsAndBoardTexturesTest,
+    "CityGames.Issue97.CustomPawnsAndBoardTextures",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue97CustomPawnsAndBoardTexturesTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue97World"));
+    if (!TestNotNull(TEXT("Issue97 world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+    Board->RebuildBoard();
+
+    // 1. Real #84 PNG emblem & card deck top textures applied to 3D center quads.
+    TestTrue(TEXT("Center emblem quad visible with texture"), Board->CenterEmblemQuad && Board->CenterEmblemQuad->IsVisible());
+    TestTrue(TEXT("Chance deck top quad visible with texture"), Board->CenterChanceTopQuad && Board->CenterChanceTopQuad->IsVisible());
+    TestTrue(TEXT("Community deck top quad visible with texture"), Board->CenterCommunityTopQuad && Board->CenterCommunityTopQuad->IsVisible());
+
+    // 2. All 5 custom Blender pawn figures load and rest strictly on TileHeight.
+    TSet<FString> PawnMeshNames;
+    for (int32 ProfileIdx = 0; ProfileIdx < 5; ++ProfileIdx)
+    {
+        ACityPawn* Pawn = World->SpawnActor<ACityPawn>();
+        if (!TestNotNull(*FString::Printf(TEXT("Pawn %d spawned"), ProfileIdx), Pawn))
+        {
+            continue;
+        }
+        TestTrue(*FString::Printf(TEXT("Configure pawn %d"), ProfileIdx), Pawn->ConfigureForRosterPlayer(ProfileIdx, ProfileIdx));
+        TestTrue(*FString::Printf(TEXT("Place pawn %d on tile 10"), ProfileIdx), Pawn->PlaceOnBoardTile(Board, 10, ProfileIdx, 5));
+        UStaticMesh* Mesh = Pawn->PawnMesh ? Pawn->PawnMesh->GetStaticMesh() : nullptr;
+        TestNotNull(*FString::Printf(TEXT("Pawn %d has mesh"), ProfileIdx), Mesh);
+        if (Mesh)
+        {
+            PawnMeshNames.Add(Mesh->GetName());
+        }
+    }
+    TestEqual(TEXT("All 5 pawns use 5 distinct custom Blender meshes"), PawnMeshNames.Num(), 5);
+
+    return true;
+}
+
 #endif

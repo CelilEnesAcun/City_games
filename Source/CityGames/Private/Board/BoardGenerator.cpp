@@ -151,6 +151,13 @@ ABoardGenerator::ABoardGenerator()
     CenterChanceLabel = InitCenterText(TEXT("CenterChanceLabel"), 44.0f, FColor(255, 244, 214));
     CenterCommunityLabel = InitCenterText(TEXT("CenterCommunityLabel"), 36.0f, FColor(232, 242, 255));
 
+    CenterEmblemQuad = InitCenterMesh(TEXT("CenterEmblemQuad"), false);
+    CenterEmblemQuad->SetVisibility(false);
+    CenterChanceTopQuad = InitCenterMesh(TEXT("CenterChanceTopQuad"), false);
+    CenterChanceTopQuad->SetVisibility(false);
+    CenterCommunityTopQuad = InitCenterMesh(TEXT("CenterCommunityTopQuad"), false);
+    CenterCommunityTopQuad->SetVisibility(false);
+
     TileHoverRingMesh = InitCenterMesh(TEXT("TileHoverRingMesh"), false);
     TileHoverRingMesh->SetVisibility(false);
     TileSelectedRingMesh = InitCenterMesh(TEXT("TileSelectedRingMesh"), false);
@@ -404,6 +411,26 @@ ABoardGenerator::ABoardGenerator()
     if (CardDeckFinder.Succeeded())
     {
         CachedCardDeckMesh = CardDeckFinder.Object;
+    }
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
+    if (PlaneFinder.Succeeded())
+    {
+        CachedPlaneMesh = PlaneFinder.Object;
+    }
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> EmblemMatFinder(TEXT("/Game/Art/BoardProps/M_Board_CenterEmblem.M_Board_CenterEmblem"));
+    if (EmblemMatFinder.Succeeded())
+    {
+        CachedCenterEmblemMat = EmblemMatFinder.Object;
+    }
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> ChanceTopFinder(TEXT("/Game/Art/BoardProps/M_Board_ChanceCardTop.M_Board_ChanceCardTop"));
+    if (ChanceTopFinder.Succeeded())
+    {
+        CachedChanceCardTopMat = ChanceTopFinder.Object;
+    }
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> CommTopFinder(TEXT("/Game/Art/BoardProps/M_Board_CommunityCardTop.M_Board_CommunityCardTop"));
+    if (CommTopFinder.Succeeded())
+    {
+        CachedCommunityCardTopMat = CommTopFinder.Object;
     }
 
     auto RegisterSfx = [this](CityGames::ECitySfxKind Kind, const TCHAR* Path)
@@ -2420,7 +2447,7 @@ void ABoardGenerator::SpawnShowcasePawns(bool bFiveOnSameTile)
 
 UMaterialInterface* ABoardGenerator::ResolveOptionalBoardMaterial(const TCHAR* AssetPath) const
 {
-    if (AssetPath && AssetPath[0] != TEXT('\0'))
+    if (bPreferExternalBoardMaterials && AssetPath && AssetPath[0] != TEXT('\0'))
     {
         const FString PkgName = FPackageName::ObjectPathToPackageName(FString(AssetPath));
         if (!PkgName.IsEmpty() && FPackageName::DoesPackageExist(PkgName))
@@ -2880,7 +2907,45 @@ void ABoardGenerator::SetupCenterAreaDecor()
     {
         CenterSubtitleLabel->SetWorldSize(static_cast<float>(44.0 * (TileSize / 200.0)));
         CenterSubtitleLabel->SetText(FText::FromString(IsUsingEuropeThemeLandmarks() ? TEXT("AVRUPA TURU") : TEXT("DUNYA TURU")));
-        CenterSubtitleLabel->SetRelativeLocation(FVector(0.0, 0.35 * TileSize, TileHeight + 4.0));
+        CenterSubtitleLabel->SetRelativeLocation(CachedCenterEmblemMat
+            ? FVector(-1.15 * TileSize, -1.15 * TileSize, TileHeight + 4.0)
+            : FVector(0.0, 0.35 * TileSize, TileHeight + 4.0));
+    }
+
+    // Issue #97: Bind real #84 PNG emblem & card-back artwork onto 3D center planes (yaw 135 deg = upright in FixedIsometric).
+    UStaticMesh* PlaneMesh = CachedPlaneMesh ? CachedPlaneMesh.Get() : LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+    if (PlaneMesh && CenterEmblemQuad && CachedCenterEmblemMat)
+    {
+        CenterEmblemQuad->SetStaticMesh(PlaneMesh);
+        CenterEmblemQuad->SetMaterial(0, CachedCenterEmblemMat);
+        const double EmblemScale = (3.4 * TileSize) / BasicCubeSizeCm;
+        CenterEmblemQuad->SetRelativeLocation(FVector(0.0, -0.15 * TileSize, TileHeight + 3.2));
+        CenterEmblemQuad->SetRelativeRotation(FRotator(0.0f, 135.0f, 0.0f));
+        CenterEmblemQuad->SetRelativeScale3D(FVector(EmblemScale, EmblemScale, 1.0));
+        CenterEmblemQuad->SetVisibility(true);
+        if (CenterLogoLabel) { CenterLogoLabel->SetVisibility(false); }
+    }
+    if (PlaneMesh && CenterChanceTopQuad && CachedChanceCardTopMat)
+    {
+        CenterChanceTopQuad->SetStaticMesh(PlaneMesh);
+        CenterChanceTopQuad->SetMaterial(0, CachedChanceCardTopMat);
+        const double CardTopScale = (2.15 * TileSize) / BasicCubeSizeCm;
+        CenterChanceTopQuad->SetRelativeLocation(FVector(-DeckOff, DeckOff, DeckLabelZ + 0.8));
+        CenterChanceTopQuad->SetRelativeRotation(FRotator(0.0f, 135.0f, 0.0f));
+        CenterChanceTopQuad->SetRelativeScale3D(FVector(CardTopScale, CardTopScale, 1.0));
+        CenterChanceTopQuad->SetVisibility(true);
+        if (CenterChanceLabel) { CenterChanceLabel->SetVisibility(false); }
+    }
+    if (PlaneMesh && CenterCommunityTopQuad && CachedCommunityCardTopMat)
+    {
+        CenterCommunityTopQuad->SetStaticMesh(PlaneMesh);
+        CenterCommunityTopQuad->SetMaterial(0, CachedCommunityCardTopMat);
+        const double CardTopScale = (2.15 * TileSize) / BasicCubeSizeCm;
+        CenterCommunityTopQuad->SetRelativeLocation(FVector(DeckOff, -DeckOff, DeckLabelZ + 0.8));
+        CenterCommunityTopQuad->SetRelativeRotation(FRotator(0.0f, 135.0f, 0.0f));
+        CenterCommunityTopQuad->SetRelativeScale3D(FVector(CardTopScale, CardTopScale, 1.0));
+        CenterCommunityTopQuad->SetVisibility(true);
+        if (CenterCommunityLabel) { CenterCommunityLabel->SetVisibility(false); }
     }
 }
 

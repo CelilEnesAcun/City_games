@@ -106,6 +106,23 @@ ACityPawn::ACityPawn()
     {
         CachedBaseShapeMaterial = BaseMatFinder.Object;
     }
+
+    const TCHAR* CustomPawnPaths[5] = {
+        TEXT("/Game/Art/BoardProps/SM_Pawn_Crown.SM_Pawn_Crown"),
+        TEXT("/Game/Art/BoardProps/SM_Pawn_Car.SM_Pawn_Car"),
+        TEXT("/Game/Art/BoardProps/SM_Pawn_Rocket.SM_Pawn_Rocket"),
+        TEXT("/Game/Art/BoardProps/SM_Pawn_Diamond.SM_Pawn_Diamond"),
+        TEXT("/Game/Art/BoardProps/SM_Pawn_Knight.SM_Pawn_Knight"),
+    };
+    CustomPawnMeshes.SetNum(5);
+    for (int32 Idx = 0; Idx < 5; ++Idx)
+    {
+        ConstructorHelpers::FObjectFinder<UStaticMesh> PFinder(CustomPawnPaths[Idx]);
+        if (PFinder.Succeeded())
+        {
+            CustomPawnMeshes[Idx] = PFinder.Object;
+        }
+    }
 }
 
 bool ACityPawn::ConfigureForPlayer(int32 InPlayerId)
@@ -132,25 +149,30 @@ bool ACityPawn::ConfigureForRosterPlayer(int32 NetworkId, int32 ProfileId)
 
     if (PawnMesh)
     {
-        UStaticMesh* Mesh = nullptr;
-        switch (Profile->Shape)
+        UStaticMesh* Mesh = (CustomPawnMeshes.IsValidIndex(ProfileId) && CustomPawnMeshes[ProfileId])
+            ? CustomPawnMeshes[ProfileId].Get()
+            : nullptr;
+        if (!Mesh)
         {
-        case CityGames::EPawnShape::Cylinder:
-        case CityGames::EPawnShape::Star:
-            Mesh = CylinderMesh.Get();
-            break;
-        case CityGames::EPawnShape::Cube:
-            Mesh = CubeMesh.Get();
-            break;
-        case CityGames::EPawnShape::Cone:
-            Mesh = ConeMesh.Get();
-            break;
-        case CityGames::EPawnShape::Diamond:
-            Mesh = SphereMesh.Get();
-            break;
-        default:
-            Mesh = CylinderMesh.Get();
-            break;
+            switch (Profile->Shape)
+            {
+            case CityGames::EPawnShape::Cylinder:
+            case CityGames::EPawnShape::Star:
+                Mesh = CylinderMesh.Get();
+                break;
+            case CityGames::EPawnShape::Cube:
+                Mesh = CubeMesh.Get();
+                break;
+            case CityGames::EPawnShape::Cone:
+                Mesh = ConeMesh.Get();
+                break;
+            case CityGames::EPawnShape::Diamond:
+                Mesh = SphereMesh.Get();
+                break;
+            default:
+                Mesh = CylinderMesh.Get();
+                break;
+            }
         }
         if (!Mesh)
         {
@@ -208,16 +230,8 @@ bool ACityPawn::ConfigureForRosterPlayer(int32 NetworkId, int32 ProfileId)
 
         if (!PawnMaterial)
         {
-            UMaterialInterface* BaseMat = nullptr;
-            const TCHAR* OptPawnMatPkg = TEXT("/Game/Art/Materials/M_Board_Pawn");
-            if (FPackageName::DoesPackageExist(OptPawnMatPkg))
-            {
-                BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Art/Materials/M_Board_Pawn.M_Board_Pawn"));
-            }
-            if (!BaseMat)
-            {
-                BaseMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
-            }
+            // Temporarily use BasicShapeMaterial until M_Board_Pawn MP_BASE_COLOR pin ("") is fixed in #100.
+            UMaterialInterface* BaseMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
             if (BaseMat)
             {
                 PawnMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);

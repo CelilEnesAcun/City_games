@@ -301,6 +301,15 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Center")
     TObjectPtr<UTextRenderComponent> CenterCommunityLabel;
 
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Center")
+    TObjectPtr<UStaticMeshComponent> CenterEmblemQuad;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Center")
+    TObjectPtr<UStaticMeshComponent> CenterChanceTopQuad;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Center")
+    TObjectPtr<UStaticMeshComponent> CenterCommunityTopQuad;
+
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Interaction")
     TObjectPtr<UStaticMeshComponent> TileHoverRingMesh;
 
@@ -432,6 +441,10 @@ public:
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Monopoly")
     bool bShowPrebuiltLandmarks = false;
+
+    // Set to true once /Game/Art/Materials/M_Board_* materials have MP_BASE_COLOR connected via "" pin (#100).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Material")
+    bool bPreferExternalBoardMaterials = false;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout")
     double AspectRatio = 16.0 / 9.0;
@@ -570,6 +583,18 @@ private:
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> CachedCardDeckMesh;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CachedPlaneMesh;
+
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> CachedCenterEmblemMat;
+
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> CachedChanceCardTopMat;
+
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> CachedCommunityCardTopMat;
 
     UPROPERTY()
     TMap<int32, TObjectPtr<USoundWave>> CachedSfxSounds;
