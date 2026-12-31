@@ -66,7 +66,19 @@ public:
     void ApplyMonopolySnapshot(const FCityMonopolyHudSnapshot& Snapshot);
 
     virtual void DrawHUD() override;
+    virtual void NotifyHitBoxClick(FName BoxName) override;
+    virtual void NotifyHitBoxBeginCursorOver(FName BoxName) override;
+    virtual void NotifyHitBoxEndCursorOver(FName BoxName) override;
     void SyncFromGameState();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool HandleHudButtonClick(FName BoxName);
+
+    static TArray<FBox2D> ComputeCornerPlayerCardRects(int32 ViewportWidth, int32 ViewportHeight, int32 PlayerCount);
+    static FBox2D ComputeActionPanelRect(int32 ViewportWidth, int32 ViewportHeight);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|UI")
+    bool VerifyCornerPlayerCardsLayout(int32 ViewportWidth, int32 ViewportHeight, int32 PlayerCount) const;
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
     bool ComputeAndVerifyLayout(int32 ViewportWidth, int32 ViewportHeight) const;
@@ -137,4 +149,5 @@ public:
 private:
     uint32 LastSyncedStateHash = 0;
     double RentModalExpireWorldTime = 0.0;
+    FName HoveredHitBoxName = NAME_None;
 };
