@@ -660,6 +660,9 @@ void ABoardGenerator::SetCameraMode(ECityCameraMode NewMode)
         return;
     }
     CameraMode = NewMode;
+    SharedCameraState.Mode = (NewMode == ECityCameraMode::FreeOrbit)
+        ? CityGames::ECameraViewMode::FreeOrbit
+        : CityGames::ECameraViewMode::FixedIsometric;
     bCameraDirty = true;
     const int32 W = LastCameraViewportWidth > 0 ? LastCameraViewportWidth : 1280;
     const int32 H = LastCameraViewportHeight > 0 ? LastCameraViewportHeight : 720;
@@ -669,33 +672,34 @@ void ABoardGenerator::SetCameraMode(ECityCameraMode NewMode)
 
 ECityCameraMode ABoardGenerator::ToggleCameraMode()
 {
-    SetCameraMode(CameraMode == ECityCameraMode::FixedIsometric ? ECityCameraMode::FreeOrbit : ECityCameraMode::FixedIsometric);
+    SharedCameraState.ToggleMode();
+    CameraMode = (SharedCameraState.Mode == CityGames::ECameraViewMode::FreeOrbit)
+        ? ECityCameraMode::FreeOrbit
+        : ECityCameraMode::FixedIsometric;
+    bCameraDirty = true;
+    const int32 W = LastCameraViewportWidth > 0 ? LastCameraViewportWidth : 1280;
+    const int32 H = LastCameraViewportHeight > 0 ? LastCameraViewportHeight : 720;
+    ApplyBoardCameraTransform(W, H);
+    UpdateLabelsForCamera();
     return CameraMode;
 }
 
 void ABoardGenerator::AdjustOrbitCamera(double DeltaYawDeg, double DeltaPitchDeg, double DeltaZoom)
 {
-    if (CameraMode != ECityCameraMode::FreeOrbit)
+    if (SharedCameraState.Mode != CityGames::ECameraViewMode::FreeOrbit)
     {
         return;
     }
 
-    if (FMath::IsFinite(DeltaYawDeg))
-    {
-        OrbitYawDeg = FMath::Fmod(OrbitYawDeg + DeltaYawDeg, 360.0);
-        if (OrbitYawDeg < 0.0)
-        {
-            OrbitYawDeg += 360.0;
-        }
-    }
-    if (FMath::IsFinite(DeltaPitchDeg))
-    {
-        OrbitPitchDeg = FMath::Clamp(OrbitPitchDeg + DeltaPitchDeg, 20.0, 80.0);
-    }
-    if (FMath::IsFinite(DeltaZoom))
-    {
-        OrbitZoomScale = FMath::Clamp(OrbitZoomScale + DeltaZoom, 0.55, 1.85);
-    }
+    const float DY = FMath::IsFinite(DeltaYawDeg) ? static_cast<float>(DeltaYawDeg) : 0.0f;
+    // SharedCameraState stores negative pitch ([-75, -20]); caller passes positive-up delta matching BoardGenerator API.
+    const float DP = FMath::IsFinite(DeltaPitchDeg) ? static_cast<float>(-DeltaPitchDeg) : 0.0f;
+    const float DZ = FMath::IsFinite(DeltaZoom) ? static_cast<float>(DeltaZoom) : 0.0f;
+    SharedCameraState.ApplyOrbitDelta(DY, DP, DZ);
+
+    OrbitYawDeg = static_cast<double>(SharedCameraState.YawDeg);
+    OrbitPitchDeg = static_cast<double>(-SharedCameraState.PitchDeg);
+    OrbitZoomScale = static_cast<double>(SharedCameraState.Zoom);
 
     bCameraDirty = true;
     const int32 W = LastCameraViewportWidth > 0 ? LastCameraViewportWidth : 1280;
@@ -706,10 +710,13 @@ void ABoardGenerator::AdjustOrbitCamera(double DeltaYawDeg, double DeltaPitchDeg
 
 void ABoardGenerator::ResetCameraToIsometric()
 {
+    SharedCameraState.ResetToIsometric();
     CameraMode = ECityCameraMode::FixedIsometric;
+    IsometricYawDeg = static_cast<double>(SharedCameraState.YawDeg);
+    IsometricPitchDeg = static_cast<double>(-SharedCameraState.PitchDeg);
     OrbitYawDeg = IsometricYawDeg;
-    OrbitPitchDeg = FMath::Clamp(IsometricPitchDeg, 20.0, 80.0);
-    OrbitZoomScale = 1.0;
+    OrbitPitchDeg = IsometricPitchDeg;
+    OrbitZoomScale = static_cast<double>(SharedCameraState.Zoom);
     bCameraDirty = true;
     const int32 W = LastCameraViewportWidth > 0 ? LastCameraViewportWidth : 1280;
     const int32 H = LastCameraViewportHeight > 0 ? LastCameraViewportHeight : 720;
@@ -752,9 +759,17 @@ void ABoardGenerator::ApplyBoardCameraTransform(int32 ViewportWidth, int32 Viewp
     const double TanHalfVFov = FMath::Tan(HalfVFovRad);
     const double TanHalfHFov = TanHalfVFov * ViewportAspect;
 
-    const double ActiveYawDeg = (CameraMode == ECityCameraMode::FreeOrbit) ? OrbitYawDeg : IsometricYawDeg;
-    const double ActivePitchDeg = FMath::Clamp((CameraMode == ECityCameraMode::FreeOrbit) ? OrbitPitchDeg : IsometricPitchDeg, 20.0, 80.0);
-    const double ActiveZoom = (CameraMode == ECityCameraMode::FreeOrbit) ? FMath::Clamp(OrbitZoomScale, 0.55, 1.85) : 1.0;
+    // SharedCameraState uses 45 deg diagonal; add 180 deg offset so green 0 START sits in the bottom foreground.
+    const double LogicalYawDeg = (SharedCameraState.Mode == CityGames::ECameraViewMode::FreeOrbit)
+        ? static_cast<double>(SharedCameraState.YawDeg)
+        : static_cast<double>(CityGames::FCameraViewState::DefaultIsometricYawDeg);
+    const double ActiveYawDeg = LogicalYawDeg + 180.0;
+    const double ActivePitchDeg = (SharedCameraState.Mode == CityGames::ECameraViewMode::FreeOrbit)
+        ? FMath::Clamp(static_cast<double>(-SharedCameraState.PitchDeg), 20.0, 75.0)
+        : static_cast<double>(-CityGames::FCameraViewState::DefaultIsometricPitchDeg);
+    const double ActiveZoom = (SharedCameraState.Mode == CityGames::ECameraViewMode::FreeOrbit)
+        ? FMath::Clamp(static_cast<double>(SharedCameraState.Zoom), static_cast<double>(CityGames::FCameraViewState::MinZoom), static_cast<double>(CityGames::FCameraViewState::MaxZoom))
+        : static_cast<double>(CityGames::FCameraViewState::DefaultZoom);
 
     const double YawRad = FMath::DegreesToRadians(ActiveYawDeg);
     const double PitchRad = FMath::DegreesToRadians(ActivePitchDeg);
@@ -1057,15 +1072,17 @@ void ABoardGenerator::TriggerDiceRollAnimation(int32 FinalDie1, int32 FinalDie2,
         return;
     }
 
-    TargetDie1 = FinalDie1;
-    TargetDie2 = FinalDie2;
-    DiceAnimDurationSec = FMath::Clamp(DurationSec, 0.25, 2.0);
+    const float SafeDur = static_cast<float>(FMath::Clamp(DurationSec, 0.25, 2.0));
+    SharedDiceState.Start(FinalDie1, FinalDie2, SafeDur);
+    TargetDie1 = SharedDiceState.FinalDie1;
+    TargetDie2 = SharedDiceState.FinalDie2;
+    DiceAnimDurationSec = static_cast<double>(SharedDiceState.Duration);
     DiceAnimElapsedSec = 0.0;
-    bDiceAnimating = true;
+    bDiceAnimating = SharedDiceState.bPlaying;
     bDiceVisible = true;
 
-    DiceTargetRot1 = GetDieFaceUpRotation(FinalDie1);
-    DiceTargetRot2 = GetDieFaceUpRotation(FinalDie2);
+    DiceTargetRot1 = GetDieFaceUpRotation(TargetDie1);
+    DiceTargetRot2 = GetDieFaceUpRotation(TargetDie2);
     DiceStartRot1 = DiceTargetRot1 + FRotator(540.0, 360.0, 720.0);
     DiceStartRot2 = DiceTargetRot2 + FRotator(-720.0, 540.0, 360.0);
 
@@ -1075,22 +1092,24 @@ void ABoardGenerator::TriggerDiceRollAnimation(int32 FinalDie1, int32 FinalDie2,
 
 double ABoardGenerator::GetDiceAnimProgress() const
 {
-    if (!bDiceAnimating)
+    if (!bDiceAnimating && !bDiceVisible)
     {
-        return bDiceVisible ? 1.0 : 0.0;
+        return 0.0;
     }
-    return FMath::Clamp(DiceAnimElapsedSec / FMath::Max(0.01, DiceAnimDurationSec), 0.0, 1.0);
+    return static_cast<double>(SharedDiceState.GetNormalizedProgress());
 }
 
 void ABoardGenerator::TickDiceAnimation(double DeltaTime)
 {
-    if (!bDiceAnimating)
+    if (!bDiceAnimating && !SharedDiceState.bPlaying)
     {
         return;
     }
 
-    DiceAnimElapsedSec += FMath::Max(0.0, DeltaTime);
-    const double RawT = FMath::Clamp(DiceAnimElapsedSec / FMath::Max(0.01, DiceAnimDurationSec), 0.0, 1.0);
+    SharedDiceState.Tick(static_cast<float>(FMath::Max(0.0, DeltaTime)));
+    DiceAnimElapsedSec = static_cast<double>(SharedDiceState.Elapsed);
+    bDiceAnimating = SharedDiceState.bPlaying;
+    const double RawT = static_cast<double>(SharedDiceState.GetNormalizedProgress());
     // Ease-out cubic so tumbling slows naturally into final server value
     const double EaseT = 1.0 - FMath::Pow(1.0 - RawT, 3.0);
     const double BounceZ = FMath::Abs(FMath::Sin(RawT * PI * 2.0)) * (1.0 - RawT) * (TileSize * 1.15);
@@ -1115,7 +1134,7 @@ void ABoardGenerator::TickDiceAnimation(double DeltaTime)
         DiceRoot2->SetVisibility(true, true);
     }
 
-    if (RawT >= 1.0)
+    if (!SharedDiceState.bPlaying)
     {
         bDiceAnimating = false;
         if (DiceRoot1)

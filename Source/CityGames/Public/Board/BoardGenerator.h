@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "CityCardUiModel.h"
 #include "CityGamesTypes.h"
 #include "BoardGenerator.generated.h"
 
@@ -294,21 +295,23 @@ public:
     ECityCameraMode CameraMode = ECityCameraMode::FixedIsometric;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera")
-    double IsometricYawDeg = 225.0;
+    double IsometricYawDeg = 45.0;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera", meta = (ClampMin = "20.0", ClampMax = "80.0"))
-    double IsometricPitchDeg = 41.0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera", meta = (ClampMin = "20.0", ClampMax = "75.0"))
+    double IsometricPitchDeg = 40.0;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera")
-    double OrbitYawDeg = 225.0;
+    double OrbitYawDeg = 45.0;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera", meta = (ClampMin = "20.0", ClampMax = "80.0"))
-    double OrbitPitchDeg = 41.0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera", meta = (ClampMin = "20.0", ClampMax = "75.0"))
+    double OrbitPitchDeg = 40.0;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera", meta = (ClampMin = "0.55", ClampMax = "1.85"))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera", meta = (ClampMin = "0.60", ClampMax = "1.80"))
     double OrbitZoomScale = 1.0;
 
 private:
+    CityGames::FCameraViewState SharedCameraState;
+    CityGames::FDiceRollAnimState SharedDiceState;
     struct FBuildingAnimState
     {
         TObjectPtr<UStaticMeshComponent> Component;

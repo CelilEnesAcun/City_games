@@ -512,36 +512,37 @@ bool FCityGamesIssue68IsometricCameraAndOrbitTest::RunTest(const FString&)
     }
     Board->RebuildBoard();
 
-    // Default FixedIsometric camera at 45 deg diagonal (225 deg putting START in foreground) and 38-45 deg tilt + studio backdrop present.
+    // Default FixedIsometric camera matches Shared/CityCardUiModel.h FCameraViewState (Yaw=45 deg, Pitch=40 deg, Zoom=1.0).
     TestTrue(TEXT("Default camera mode is FixedIsometric"), Board->GetCameraMode() == ECityCameraMode::FixedIsometric);
-    TestEqual(TEXT("Default isometric yaw is 225 deg"), Board->GetOrbitYawDeg(), 225.0, 1e-3);
-    TestTrue(TEXT("Default isometric pitch in [38, 45] deg"), Board->IsometricPitchDeg >= 38.0 && Board->IsometricPitchDeg <= 45.0);
+    TestEqual(TEXT("Default isometric yaw is 45 deg"), Board->GetOrbitYawDeg(), 45.0, 1e-3);
+    TestEqual(TEXT("Default isometric pitch is 40 deg"), Board->GetOrbitPitchDeg(), 40.0, 1e-3);
     TestTrue(TEXT("Studio backdrop floor and walls configured"), Board->HasStudioBackdrop());
 
     // Orbit inputs ignored while in FixedIsometric.
     Board->AdjustOrbitCamera(30.0, 5.0, -0.2);
-    TestEqual(TEXT("Yaw unchanged in FixedIsometric"), Board->GetOrbitYawDeg(), 225.0, 1e-3);
+    TestEqual(TEXT("Yaw unchanged in FixedIsometric"), Board->GetOrbitYawDeg(), 45.0, 1e-3);
     TestEqual(TEXT("Zoom unchanged in FixedIsometric"), Board->GetOrbitZoomScale(), 1.0, 1e-3);
 
-    // Toggle to FreeOrbit, verify yaw wrap, pitch clamp, zoom clamp.
+    // Toggle to FreeOrbit, verify yaw wrap, pitch clamp [20, 75], zoom clamp [0.6, 1.8].
     TestTrue(TEXT("Toggle enters FreeOrbit"), Board->ToggleCameraMode() == ECityCameraMode::FreeOrbit);
     Board->AdjustOrbitCamera(120.0, -10.0, -0.3);
-    TestEqual(TEXT("Orbit yaw advanced to 345 deg"), Board->GetOrbitYawDeg(), 345.0, 1e-3);
-    TestEqual(TEXT("Orbit pitch adjusted to 31 deg"), Board->GetOrbitPitchDeg(), 31.0, 1e-3);
+    TestEqual(TEXT("Orbit yaw advanced to 165 deg"), Board->GetOrbitYawDeg(), 165.0, 1e-3);
+    TestEqual(TEXT("Orbit pitch adjusted to 30 deg"), Board->GetOrbitPitchDeg(), 30.0, 1e-3);
     TestEqual(TEXT("Orbit zoom adjusted to 0.70"), Board->GetOrbitZoomScale(), 0.70, 1e-3);
 
     Board->AdjustOrbitCamera(0.0, -200.0, -5.0);
     TestEqual(TEXT("Orbit pitch clamped at min 20 deg"), Board->GetOrbitPitchDeg(), 20.0, 1e-3);
-    TestEqual(TEXT("Orbit zoom clamped at min 0.55"), Board->GetOrbitZoomScale(), 0.55, 1e-3);
+    TestEqual(TEXT("Orbit zoom clamped at min 0.60"), Board->GetOrbitZoomScale(), 0.60, 1e-3);
 
     Board->AdjustOrbitCamera(0.0, 200.0, 5.0);
-    TestEqual(TEXT("Orbit pitch clamped at max 80 deg"), Board->GetOrbitPitchDeg(), 80.0, 1e-3);
-    TestEqual(TEXT("Orbit zoom clamped at max 1.85"), Board->GetOrbitZoomScale(), 1.85, 1e-3);
+    TestEqual(TEXT("Orbit pitch clamped at max 75 deg"), Board->GetOrbitPitchDeg(), 75.0, 1e-3);
+    TestEqual(TEXT("Orbit zoom clamped at max 1.80"), Board->GetOrbitZoomScale(), 1.80, 1e-3);
 
     // Reset returns cleanly to FixedIsometric.
     Board->ResetCameraToIsometric();
     TestTrue(TEXT("Reset restores FixedIsometric"), Board->GetCameraMode() == ECityCameraMode::FixedIsometric);
-    TestEqual(TEXT("Reset restores yaw 225 deg"), Board->GetOrbitYawDeg(), 225.0, 1e-3);
+    TestEqual(TEXT("Reset restores yaw 45 deg"), Board->GetOrbitYawDeg(), 45.0, 1e-3);
+    TestEqual(TEXT("Reset restores pitch 40 deg"), Board->GetOrbitPitchDeg(), 40.0, 1e-3);
     TestEqual(TEXT("Reset restores zoom 1.0"), Board->GetOrbitZoomScale(), 1.0, 1e-3);
 
     // Verify finite positive framing at wide 1280x720 and narrow 720x960.

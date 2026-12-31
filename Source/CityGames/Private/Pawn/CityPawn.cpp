@@ -253,6 +253,8 @@ bool ACityPawn::PlaceOnBoardTile(
         Placement->WorldPosition.Y,
         Placement->WorldPosition.Z);
     bHopping = false;
+    SharedHopState.bPlaying = false;
+    SharedHopState.TotalSteps = 0;
     HopTargets.Empty();
     HopStepIndex = 0;
     HopElapsedSec = 0.0;
@@ -350,8 +352,13 @@ bool ACityPawn::StartHopMoveToTile(
     HopStepIndex = 0;
     HopElapsedSec = 0.0;
     CurrentHopZOffset = 0.0;
+    HopTargetSlot = SlotInTile;
+    HopTargetTotal = TotalOnTile;
+    HopFinalTileIndex = TargetTileIndex;
     HopHeightCm = FMath::Clamp(Board->GetTileSize() * 0.48, 65.0, 140.0);
-    bHopping = true;
+    const int32 StepCount = Path.Num();
+    SharedHopState.StartHop(CurrentTileIndex, StepCount, CityGames::TileCount, static_cast<float>(FMath::Max(0.08, MoveStepDurationSec)), static_cast<float>(HopHeightCm));
+    bHopping = SharedHopState.bPlaying;
     HopOwnerBoard = Board;
     CurrentTileIndex = TargetTileIndex;
 
@@ -370,40 +377,56 @@ bool ACityPawn::AdvanceHopAnimation(double DeltaTime)
         return false;
     }
 
-    bool bPassedStartThisFrame = false;
-    const double StepDur = FMath::Max(0.08, MoveStepDurationSec);
-    HopElapsedSec += FMath::Max(0.0, DeltaTime);
-
-    while (HopElapsedSec >= StepDur && HopStepIndex < HopTargets.Num() - 1)
+    const CityGames::FPawnHopSample Sample = SharedHopState.Tick(static_cast<float>(FMath::Max(0.0, DeltaTime)));
+    const bool bPassedStartNow = Sample.bPassedStart;
+    if (bPassedStartNow)
     {
-        const int32 PrevStepIdx = HopStepIndex;
-        HopElapsedSec -= StepDur;
-        HopStartPos = HopTargets[HopStepIndex];
-        ++HopStepIndex;
-        if ((ActiveMovePath.IsValidIndex(PrevStepIdx) && ActiveMovePath[PrevStepIdx] == 0) ||
-            (ActiveMovePath.IsValidIndex(HopStepIndex) && ActiveMovePath[HopStepIndex] == 0))
+        bLastMovePassedStart = true;
+        if (ABoardGenerator* Board = HopOwnerBoard.Get())
         {
-            bPassedStartThisFrame = true;
-            if (ABoardGenerator* Board = HopOwnerBoard.Get())
+            if (!Board->IsStartPassFlashing())
             {
                 Board->TriggerStartPassFlash();
             }
         }
     }
 
-    const FVector& TargetPos = HopTargets[HopStepIndex];
-    const double RawAlpha = FMath::Clamp(HopElapsedSec / StepDur, 0.0, 1.0);
+    if (Sample.bFinished)
+    {
+        SetActorLocation(HopTargets.Last());
+        bHopping = false;
+        HopTargets.Empty();
+        HopStepIndex = 0;
+        HopElapsedSec = 0.0;
+        CurrentHopZOffset = 0.0;
+        if (PawnMesh)
+        {
+            PawnMesh->SetRelativeScale3D(BasePawnScale);
+            PawnMesh->SetRelativeLocation(FVector(0.0, 0.0, BaseMeshRelZ));
+        }
+        if (ShadowDisc)
+        {
+            ShadowDisc->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 + 1.5));
+            ShadowDisc->SetVisibility(false);
+        }
+        return bPassedStartNow;
+    }
+
+    const int32 StepIdx = FMath::Clamp(
+        (Sample.FromTile - SharedHopState.StartTile + SharedHopState.BoardTileCount) % SharedHopState.BoardTileCount,
+        0,
+        HopTargets.Num() - 1);
+    const FVector SegStart = (StepIdx == 0) ? HopStartPos : HopTargets[StepIdx - 1];
+    const FVector& SegEnd = HopTargets[StepIdx];
+    const double RawAlpha = FMath::Clamp(static_cast<double>(Sample.SegmentProgress), 0.0, 1.0);
     const double SmoothAlpha = RawAlpha * RawAlpha * (3.0 - 2.0 * RawAlpha);
+    const double Arc = (HopHeightCm > 0.0) ? static_cast<double>(Sample.ArcHeight) / HopHeightCm : 0.0;
 
-    // Parabolic hop arc peaking at mid-step
-    const double Arc = 4.0 * RawAlpha * (1.0 - RawAlpha);
-    CurrentHopZOffset = Arc * HopHeightCm;
-
-    FVector NewLoc = FMath::Lerp(HopStartPos, TargetPos, SmoothAlpha);
+    CurrentHopZOffset = static_cast<double>(Sample.ArcHeight);
+    FVector NewLoc = FMath::Lerp(SegStart, SegEnd, SmoothAlpha);
     NewLoc.Z += CurrentHopZOffset;
     SetActorLocation(NewLoc);
 
-    // Subtle squash-and-stretch during jump
     if (PawnMesh)
     {
         double StretchZ = 1.0 + 0.16 * Arc;
@@ -424,31 +447,7 @@ bool ACityPawn::AdvanceHopAnimation(double DeltaTime)
         ShadowDisc->SetVisibility(true);
     }
 
-    if (HopStepIndex >= HopTargets.Num() - 1 && RawAlpha >= 1.0)
-    {
-        SetActorLocation(HopTargets.Last());
-        bHopping = false;
-        HopTargets.Empty();
-        HopStepIndex = 0;
-        HopElapsedSec = 0.0;
-        CurrentHopZOffset = 0.0;
-        if (PawnMesh)
-        {
-            PawnMesh->SetRelativeScale3D(BasePawnScale);
-            PawnMesh->SetRelativeLocation(FVector(0.0, 0.0, BaseMeshRelZ));
-        }
-        if (ShadowDisc)
-        {
-            ShadowDisc->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 + 1.5));
-            ShadowDisc->SetVisibility(false);
-        }
-        if (bLastMovePassedStart && HopOwnerBoard.IsValid() && !HopOwnerBoard->IsStartPassFlashing())
-        {
-            HopOwnerBoard->TriggerStartPassFlash();
-        }
-    }
-
-    return bPassedStartThisFrame;
+    return bPassedStartNow;
 }
 
 TArray<int32> ACityPawn::StartClockwiseMoveToTile(const ABoardGenerator* Board, int32 TargetTileIndex)

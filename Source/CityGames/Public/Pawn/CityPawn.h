@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
+#include "CityCardUiModel.h"
 #include "CityPawn.generated.h"
 
 class ABoardGenerator;
@@ -116,8 +117,12 @@ private:
 
     bool bHopping = false;
     bool bLastMovePassedStart = false;
+    CityGames::FPawnHopAnimState SharedHopState;
     TArray<FVector> HopTargets;
     FVector HopStartPos = FVector::ZeroVector;
+    int32 HopTargetSlot = 0;
+    int32 HopTargetTotal = 1;
+    int32 HopFinalTileIndex = 0;
     int32 HopStepIndex = 0;
     double HopElapsedSec = 0.0;
     double HopHeightCm = 95.0;

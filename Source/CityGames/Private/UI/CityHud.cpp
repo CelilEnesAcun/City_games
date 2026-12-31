@@ -8,8 +8,11 @@
 #include "Containers/StringConv.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "ImageUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/Paths.h"
 
 #include "CityEconomyHud.h"
 #include "CityEndGameUi.h"
@@ -405,14 +408,76 @@ namespace
         FillSolidRect(Canvas, Rect.X + Rect.Width + 1.0, Rect.Y - 3.0, 2.0, Rect.Height + 6.0, OuterLine);
     }
 
-    void DrawIsometricBuildingBadge(UCanvas* Canvas, UFont* Font, const CityGames::FRect2D& Box, ECityBuildingTier Tier, const FLinearColor& AccentColor, int32 TileIndex)
+    void DrawUiIconTexture(UCanvas* Canvas, UTexture2D* Tex, double X, double Y, double W, double H)
+    {
+        if (!Canvas || !Tex || !Tex->GetResource() || W <= 0.0 || H <= 0.0)
+        {
+            return;
+        }
+        FCanvasTileItem Item(
+            FVector2D(static_cast<float>(X), static_cast<float>(Y)),
+            Tex->GetResource(),
+            FVector2D(static_cast<float>(W), static_cast<float>(H)),
+            FLinearColor::White);
+        Item.BlendMode = SE_BLEND_Translucent;
+        Canvas->DrawItem(Item);
+    }
+
+    CityGames::ENotificationIcon ToSharedNotifIcon(ECityToastKind Kind)
+    {
+        switch (Kind)
+        {
+        case ECityToastKind::Dice:       return CityGames::ENotificationIcon::DiceRoll;
+        case ECityToastKind::Rent:       return CityGames::ENotificationIcon::Rent;
+        case ECityToastKind::Tax:        return CityGames::ENotificationIcon::Tax;
+        case ECityToastKind::StartBonus: return CityGames::ENotificationIcon::Buy;
+        case ECityToastKind::Jail:       return CityGames::ENotificationIcon::Jail;
+        case ECityToastKind::Card:       return CityGames::ENotificationIcon::Chance;
+        default:                         return CityGames::ENotificationIcon::Upgrade;
+        }
+    }
+
+    ECityToastKind FromSharedNotifIcon(CityGames::ENotificationIcon Icon)
+    {
+        switch (Icon)
+        {
+        case CityGames::ENotificationIcon::DiceRoll: return ECityToastKind::Dice;
+        case CityGames::ENotificationIcon::Rent:     return ECityToastKind::Rent;
+        case CityGames::ENotificationIcon::Tax:      return ECityToastKind::Tax;
+        case CityGames::ENotificationIcon::Buy:      return ECityToastKind::StartBonus;
+        case CityGames::ENotificationIcon::Jail:     return ECityToastKind::Jail;
+        case CityGames::ENotificationIcon::Chance:   return ECityToastKind::Card;
+        default:                                     return ECityToastKind::Info;
+        }
+    }
+
+    void DrawIsometricBuildingBadge(UCanvas* Canvas, UFont* Font, const CityGames::FRect2D& Box, ECityBuildingTier Tier, const FLinearColor& AccentColor, int32 TileIndex, UTexture2D* IconTex = nullptr)
     {
         if (!Canvas || Box.Width < 30.0 || Box.Height < 30.0)
         {
             return;
         }
-        // Soft sky backdrop panel
-        FillSolidRect(Canvas, Box.X, Box.Y, Box.Width, Box.Height, SrgbLinear(218, 234, 246, 255));
+        // Soft sky backdrop panel matching #FBF6EC warm cream modal frame
+        FillSolidRect(Canvas, Box.X, Box.Y, Box.Width, Box.Height, SrgbLinear(240, 246, 250, 255));
+        if (IconTex && IconTex->GetResource())
+        {
+            const double Pad = 4.0;
+            const double Side = FMath::Min(Box.Width - Pad * 2.0, Box.Height - Pad * 2.0);
+            const double Ix = Box.X + (Box.Width - Side) * 0.5;
+            const double Iy = Box.Y + (Box.Height - Side) * 0.5;
+            DrawUiIconTexture(Canvas, IconTex, Ix, Iy, Side, Side);
+            const FLinearColor FrameCol = SrgbLinear(186, 174, 150, 255);
+            FillSolidRect(Canvas, Box.X, Box.Y, Box.Width, 2.0, FrameCol);
+            FillSolidRect(Canvas, Box.X, Box.Y + Box.Height - 2.0, Box.Width, 2.0, FrameCol);
+            FillSolidRect(Canvas, Box.X, Box.Y, 2.0, Box.Height, FrameCol);
+            FillSolidRect(Canvas, Box.X + Box.Width - 2.0, Box.Y, 2.0, Box.Height, FrameCol);
+            if (TileIndex >= 0 && Font)
+            {
+                FillSolidRect(Canvas, Box.X + 6.0, Box.Y + 6.0, 38.0, 19.0, AccentColor);
+                DrawPanelText(Canvas, Font, FString::Printf(TEXT("#%d"), TileIndex), FLinearColor::White, Box.X + 12.0, Box.Y + 8.0, 30.0, Box.Y + 25.0);
+            }
+            return;
+        }
         FillSolidRect(Canvas, Box.X, Box.Y + Box.Height * 0.62, Box.Width, Box.Height * 0.38, SrgbLinear(186, 212, 188, 255));
         // Frame outline
         const FLinearColor FrameCol = SrgbLinear(186, 174, 150, 255);
@@ -503,26 +568,116 @@ TArray<FCityPropertyTierRow> ACityHud::BuildPropertyTierRows(int32 PurchasePrice
 {
     const int32 SafePrice = FMath::Max(10, PurchasePrice);
     const int32 SafeRent = FMath::Max(4, BaseRent);
-    const int32 TierIdx = static_cast<int32>(CurrentTier);
-    const TCHAR* Names[5] = { TEXT("Arsa"), TEXT("Ev"), TEXT("Apartman"), TEXT("Site"), TEXT("Gökdelen") };
-    const double CostMult[5] = { 1.0, 0.5, 0.65, 0.85, 1.1 };
-    const double RentMult[5] = { 1.0, 2.5, 5.2, 8.8, 13.5 };
+    const std::array<int, CityGames::BuildingTierCount> BuildCosts = {
+        SafePrice,
+        FMath::RoundToInt(SafePrice * 0.5),
+        FMath::RoundToInt(SafePrice * 0.65),
+        FMath::RoundToInt(SafePrice * 0.85),
+        FMath::RoundToInt(SafePrice * 1.1)
+    };
+    const std::array<int, CityGames::BuildingTierCount> RentTable = {
+        SafeRent,
+        FMath::RoundToInt(SafeRent * 2.5),
+        FMath::RoundToInt(SafeRent * 5.2),
+        FMath::RoundToInt(SafeRent * 8.8),
+        FMath::RoundToInt(SafeRent * 13.5)
+    };
+
+    const CityGames::FPropertyCardModel SharedModel = CityGames::BuildPropertyCardModel(
+        0,
+        "",
+        0x2F6FA3u,
+        /*OwnerPlayerNumber=*/1,
+        static_cast<int>(CurrentTier),
+        /*bMortgaged=*/false,
+        /*ViewerPlayerNumber=*/1,
+        /*ViewerBalance=*/99999,
+        BuildCosts,
+        RentTable,
+        /*bCanBuildMore=*/true,
+        /*bIsPendingPurchaseOffer=*/false);
 
     TArray<FCityPropertyTierRow> Rows;
-    Rows.Reserve(5);
-    for (int32 i = 0; i < 5; ++i)
+    Rows.Reserve(CityGames::BuildingTierCount);
+    for (int32 i = 0; i < CityGames::BuildingTierCount; ++i)
     {
+        const CityGames::FBuildingTierRow& Src = SharedModel.Tiers[static_cast<std::size_t>(i)];
         FCityPropertyTierRow Row;
-        Row.Label = Names[i];
-        Row.BuildCost = FMath::RoundToInt(SafePrice * CostMult[i]);
-        Row.Rent = FMath::RoundToInt(SafeRent * RentMult[i]);
-        Row.SellValue = FMath::RoundToInt(Row.BuildCost * 0.5);
-        Row.bIsCurrent = (i == TierIdx);
-        Row.bIsNext = (i == TierIdx + 1);
-        Row.bAchieved = (i <= TierIdx);
+        Row.Label = FString(UTF8_TO_TCHAR(Src.Label.c_str()));
+        Row.BuildCost = Src.BuildCost;
+        Row.Rent = Src.RentAtTier;
+        Row.SellValue = FMath::RoundToInt(Src.BuildCost * 0.5);
+        Row.bIsCurrent = Src.bIsCurrent;
+        Row.bIsNext = Src.bIsNextUpgrade;
+        Row.bAchieved = Src.bUnlocked;
         Rows.Add(MoveTemp(Row));
     }
     return Rows;
+}
+
+FString ACityHud::ResolveUiIconFilePath(const FString& FileName)
+{
+    return FPaths::Combine(FPaths::ProjectContentDir(), TEXT("UI"), TEXT("Icons"), FileName);
+}
+
+FString ACityHud::GetTierIconFileName(ECityBuildingTier Tier)
+{
+    switch (Tier)
+    {
+    case ECityBuildingTier::House:      return TEXT("icon_tier1_ev.png");
+    case ECityBuildingTier::Apartment:  return TEXT("icon_tier2_apartman.png");
+    case ECityBuildingTier::Complex:    return TEXT("icon_tier3_site.png");
+    case ECityBuildingTier::Skyscraper: return TEXT("icon_tier4_gokdelen.png");
+    case ECityBuildingTier::Land:
+    default:                            return TEXT("icon_tier0_arsa.png");
+    }
+}
+
+FString ACityHud::GetToastIconFileName(ECityToastKind Kind)
+{
+    switch (Kind)
+    {
+    case ECityToastKind::Dice:       return TEXT("icon_notif_dice.png");
+    case ECityToastKind::Rent:       return TEXT("icon_notif_rent.png");
+    case ECityToastKind::Tax:        return TEXT("icon_notif_tax.png");
+    case ECityToastKind::StartBonus: return TEXT("icon_notif_buy.png");
+    case ECityToastKind::Jail:       return TEXT("icon_notif_jail.png");
+    case ECityToastKind::Card:       return TEXT("icon_notif_chance.png");
+    default:                         return TEXT("icon_notif_upgrade.png");
+    }
+}
+
+UTexture2D* ACityHud::GetOrLoadUiIcon(const FString& FileName)
+{
+    if (FileName.IsEmpty())
+    {
+        return nullptr;
+    }
+    if (TObjectPtr<UTexture2D>* Cached = CachedUiIcons.Find(FileName))
+    {
+        return Cached->Get();
+    }
+    if (FailedUiIconLoads.Contains(FileName))
+    {
+        return nullptr;
+    }
+
+    const FString FullPath = ResolveUiIconFilePath(FileName);
+    if (!FPaths::FileExists(FullPath))
+    {
+        FailedUiIconLoads.Add(FileName);
+        return nullptr;
+    }
+
+    UTexture2D* Tex = FImageUtils::ImportFileAsTexture2D(FullPath);
+    if (Tex)
+    {
+        CachedUiIcons.Add(FileName, Tex);
+        return Tex;
+    }
+
+    FailedUiIconLoads.Add(FileName);
+    return nullptr;
 }
 
 void ACityHud::ComputeEndScreenLayout(
@@ -704,17 +859,42 @@ void ACityHud::OpenChanceCardModal(const FString& Title, const FString& Body, bo
     bPurchaseModalOpen = false;
     ActiveOffer = FCityPendingOffer();
 
+    SharedEventCard.Show(
+        std::string(TCHAR_TO_UTF8(*Title)),
+        std::string(TCHAR_TO_UTF8(*Body)),
+        CityGames::ENotificationIcon::Chance,
+        0,
+        10.0f);
+
     ActiveCardModel = FCityActiveCardModel();
     ActiveCardModel.Kind = ECityCardModalKind::ChanceCard;
-    ActiveCardModel.Title = Title;
+    ActiveCardModel.Title = FString(UTF8_TO_TCHAR(SharedEventCard.Title.c_str()));
     ActiveCardModel.Subtitle = bIsCommunityChest ? TEXT("KAMU FONU") : TEXT("ŞANS KARTI");
-    ActiveCardModel.CardBody = Body;
+    ActiveCardModel.CardBody = FString(UTF8_TO_TCHAR(SharedEventCard.Description.c_str()));
     ActiveCardModel.bIsCommunityChest = bIsCommunityChest;
 }
 
 void ACityHud::CloseCardModal()
 {
+    SharedEventCard.Dismiss();
     ActiveCardModel = FCityActiveCardModel();
+}
+
+void ACityHud::SyncActiveToastsFromShared()
+{
+    const auto& Items = SharedToastQueue.GetActive();
+    ActiveToasts.Reset(static_cast<int32>(Items.size()));
+    // Present newest toast first at top-center while SharedToastQueue keeps FIFO eviction up to MaxToastNotifications (4).
+    for (int32 i = static_cast<int32>(Items.size()) - 1; i >= 0; --i)
+    {
+        const CityGames::FToastNotification& Src = Items[static_cast<std::size_t>(i)];
+        FCityToastMessage Dst;
+        Dst.Text = FString(UTF8_TO_TCHAR(Src.Text.c_str()));
+        Dst.Kind = FromSharedNotifIcon(Src.Icon);
+        Dst.RemainingSec = static_cast<double>(Src.RemainingSeconds);
+        Dst.DurationSec = static_cast<double>(Src.TotalDuration);
+        ActiveToasts.Add(MoveTemp(Dst));
+    }
 }
 
 void ACityHud::PushToastNotification(const FString& Text, ECityToastKind Kind, double DurationSec)
@@ -723,30 +903,15 @@ void ACityHud::PushToastNotification(const FString& Text, ECityToastKind Kind, d
     {
         return;
     }
-    const double SafeDur = FMath::Clamp(DurationSec, 0.5, 12.0);
-    FCityToastMessage Msg;
-    Msg.Text = Text;
-    Msg.Kind = Kind;
-    Msg.DurationSec = SafeDur;
-    Msg.RemainingSec = SafeDur;
-    ActiveToasts.Insert(MoveTemp(Msg), 0);
-    if (ActiveToasts.Num() > 3)
-    {
-        ActiveToasts.SetNum(3);
-    }
+    const float SafeDur = static_cast<float>(FMath::Clamp(DurationSec, 0.5, 12.0));
+    SharedToastQueue.Push(ToSharedNotifIcon(Kind), std::string(TCHAR_TO_UTF8(*Text)), 0, SafeDur);
+    SyncActiveToastsFromShared();
 }
 
 void ACityHud::TickToasts(double DeltaTime)
 {
-    const double Dt = FMath::Max(0.0, DeltaTime);
-    for (int32 i = ActiveToasts.Num() - 1; i >= 0; --i)
-    {
-        ActiveToasts[i].RemainingSec -= Dt;
-        if (ActiveToasts[i].RemainingSec <= 0.0)
-        {
-            ActiveToasts.RemoveAt(i);
-        }
-    }
+    SharedToastQueue.Tick(static_cast<float>(FMath::Max(0.0, DeltaTime)));
+    SyncActiveToastsFromShared();
 }
 
 TArray<FBox2D> ACityHud::ComputeCornerPlayerCardRects(int32 ViewportWidth, int32 ViewportHeight, int32 PlayerCount)
@@ -1650,7 +1815,7 @@ void ACityHud::DrawHUD()
         const double BodyH = CardRect.Height - HeaderH - FooterH - 28.0;
         const double LeftW = CardRect.Width * 0.34;
         const CityGames::FRect2D BadgeRect{ CardRect.X + InnerPad, BodyTop, LeftW - InnerPad, FMath::Max(80.0, BodyH - 24.0) };
-        DrawIsometricBuildingBadge(Canvas, Font, BadgeRect, ECityBuildingTier::Land, GroupCol, ActiveOffer.TileIndex);
+        DrawIsometricBuildingBadge(Canvas, Font, BadgeRect, ECityBuildingTier::Land, GroupCol, ActiveOffer.TileIndex, GetOrLoadUiIcon(GetTierIconFileName(ECityBuildingTier::Land)));
 
         const FLinearColor DarkInk = SrgbLinear(34, 42, 56);
         const FLinearColor MutedInk = SrgbLinear(96, 104, 118);
@@ -1725,7 +1890,7 @@ void ACityHud::DrawHUD()
         {
             const double LeftW = CardRect.Width * 0.34;
             const CityGames::FRect2D BadgeRect{ CardRect.X + InnerPad, BodyTop, LeftW - InnerPad, FMath::Max(80.0, BtnY - BodyTop - 42.0) };
-            DrawIsometricBuildingBadge(Canvas, Font, BadgeRect, ActiveCardModel.CurrentTier, HeaderCol, ActiveCardModel.TileIndex);
+            DrawIsometricBuildingBadge(Canvas, Font, BadgeRect, ActiveCardModel.CurrentTier, HeaderCol, ActiveCardModel.TileIndex, GetOrLoadUiIcon(GetTierIconFileName(ActiveCardModel.CurrentTier)));
             const int32 RentDiff = FMath::Max(0, ActiveCardModel.NextRent - ActiveCardModel.CurrentRent);
             DrawPanelText(Canvas, Font, FString::Printf(TEXT("Kira: %d -> %d (+%d TL)"), ActiveCardModel.CurrentRent, ActiveCardModel.NextRent, RentDiff), SrgbLinear(28, 124, 66), BadgeRect.X, BadgeRect.Y + BadgeRect.Height + 8.0, BadgeRect.Width + 60.0, BtnY - 4.0);
 
@@ -1753,7 +1918,7 @@ void ACityHud::DrawHUD()
         {
             const double LeftW = CardRect.Width * 0.34;
             const CityGames::FRect2D BadgeRect{ CardRect.X + InnerPad, BodyTop, LeftW - InnerPad, FMath::Max(72.0, BtnY - BodyTop - 18.0) };
-            DrawIsometricBuildingBadge(Canvas, Font, BadgeRect, ActiveCardModel.CurrentTier, HeaderCol, ActiveCardModel.TileIndex);
+            DrawIsometricBuildingBadge(Canvas, Font, BadgeRect, ActiveCardModel.CurrentTier, HeaderCol, ActiveCardModel.TileIndex, GetOrLoadUiIcon(GetTierIconFileName(ActiveCardModel.CurrentTier)));
 
             const double InfoX = CardRect.X + LeftW + 14.0;
             const double InfoW = CardRect.Width - LeftW - 14.0 - InnerPad;
@@ -1776,12 +1941,19 @@ void ACityHud::DrawHUD()
         }
         else // ChanceCard / CommunityChest
         {
-            const CityGames::FRect2D EmblemRect{ CardRect.X + CardRect.Width * 0.5 - 32.0, BodyTop + 4.0, 64.0, 64.0 };
-            FillSolidRect(Canvas, EmblemRect.X, EmblemRect.Y, EmblemRect.Width, EmblemRect.Height, HeaderCol);
-            DrawPanelText(Canvas, Font, ActiveCardModel.bIsCommunityChest ? TEXT("KF") : TEXT("?"), FLinearColor::White, EmblemRect.X + 24.0, EmblemRect.Y + 22.0, 40.0, EmblemRect.Y + 56.0);
-            DrawPanelText(Canvas, Font, ActiveCardModel.CardBody, DarkInk, CardRect.X + 22.0, BodyTop + 84.0, CardRect.Width - 44.0, BtnY - 8.0);
+            const CityGames::FRect2D EmblemRect{ CardRect.X + CardRect.Width * 0.5 - 38.0, BodyTop + 2.0, 76.0, 76.0 };
+            if (UTexture2D* ChanceIcon = GetOrLoadUiIcon(TEXT("icon_notif_chance.png")))
+            {
+                DrawUiIconTexture(Canvas, ChanceIcon, EmblemRect.X, EmblemRect.Y, EmblemRect.Width, EmblemRect.Height);
+            }
+            else
+            {
+                FillSolidRect(Canvas, EmblemRect.X, EmblemRect.Y, EmblemRect.Width, EmblemRect.Height, HeaderCol);
+                DrawPanelText(Canvas, Font, ActiveCardModel.bIsCommunityChest ? TEXT("KF") : TEXT("?"), FLinearColor::White, EmblemRect.X + 28.0, EmblemRect.Y + 26.0, 40.0, EmblemRect.Y + 60.0);
+            }
+            DrawPanelText(Canvas, Font, ActiveCardModel.CardBody, DarkInk, CardRect.X + 22.0, BodyTop + 88.0, CardRect.Width - 44.0, BtnY - 8.0);
             const double OkW = FMath::Min(180.0, CardRect.Width - 40.0);
-            DrawButton(this, Canvas, Font, HitBoxCloseCard, { CardRect.X + (CardRect.Width - OkW) * 0.5, BtnY, OkW, BtnH }, TEXT("Tamam"), true, HoveredHitBoxName == HitBoxCloseCard, HeaderCol, SrgbLinear(68, 52, 24));
+            DrawButton(this, Canvas, Font, HitBoxCloseCard, { CardRect.X + (CardRect.Width - OkW) * 0.5, BtnY, OkW, BtnH }, TEXT("Tamam"), true, HoveredHitBoxName == HitBoxCloseCard, SrgbLinear(33, 150, 243), SrgbLinear(25, 118, 210));
         }
     }
     else if (bRentModalOpen || bMonopolyLobby || bMonopolyAuction || bMonopolyDebt || bMonopolyPostMove)
@@ -1925,29 +2097,37 @@ void ACityHud::DrawHUD()
             SrgbLinear(132, 186, 232, 235));
     }
 
-    // Top-center stacked event toast notifications
+    // Top-center stacked event toast notifications (using CityGames::MaxToastNotifications + 512x512 PNG icons)
     if (ActiveToasts.Num() > 0 && Canvas->SizeY >= 360.0f)
     {
         const bool bNarrowView = Canvas->SizeX < 900.0f;
-        const double MaxPillW = FMath::Min(420.0, static_cast<double>(Canvas->SizeX) * (bNarrowView ? 0.88 : 0.46));
-        const double PillH = 28.0;
+        const double MaxPillW = FMath::Min(440.0, static_cast<double>(Canvas->SizeX) * (bNarrowView ? 0.88 : 0.46));
+        const double PillH = 30.0;
         double ToastY = bNarrowView ? (0.20 * static_cast<double>(Canvas->SizeY) + 40.0) : 10.0;
-        const int32 MaxToasts = bNarrowView ? 2 : 3;
+        const int32 MaxToasts = bNarrowView ? 2 : CityGames::MaxToastNotifications;
         for (int32 i = 0; i < ActiveToasts.Num() && i < MaxToasts; ++i)
         {
             const FCityToastMessage& Toast = ActiveToasts[i];
+            UTexture2D* ToastIcon = GetOrLoadUiIcon(GetToastIconFileName(Toast.Kind));
+            const double IconW = ToastIcon ? 22.0 : 0.0;
             float Tw = 0.0f, Th = 0.0f;
             if (Font)
             {
                 Canvas->TextSize(Font, Toast.Text, Tw, Th);
             }
-            const double PillW = FMath::Clamp(static_cast<double>(Tw) + 32.0, 150.0, MaxPillW);
+            const double PillW = FMath::Clamp(static_cast<double>(Tw) + 34.0 + IconW + (ToastIcon ? 6.0 : 0.0), 160.0, MaxPillW);
             const double PillX = (static_cast<double>(Canvas->SizeX) - PillW) * 0.5;
             const FLinearColor Accent = GetToastAccentColor(Toast.Kind);
             FillSolidRect(Canvas, PillX, ToastY, PillW, PillH, SrgbLinear(20, 30, 44, 232));
             FillSolidRect(Canvas, PillX, ToastY, 5.0, PillH, Accent);
             FillSolidRect(Canvas, PillX, ToastY + PillH - 1.0, PillW, 1.0, SrgbLinear(112, 148, 184, 180));
-            DrawPanelText(Canvas, Font, Toast.Text, FLinearColor(0.96f, 0.98f, 1.0f, 1.0f), PillX + 12.0, ToastY + 6.0, PillW - 20.0, ToastY + PillH);
+            double TextX = PillX + 12.0;
+            if (ToastIcon)
+            {
+                DrawUiIconTexture(Canvas, ToastIcon, TextX, ToastY + (PillH - IconW) * 0.5, IconW, IconW);
+                TextX += IconW + 6.0;
+            }
+            DrawPanelText(Canvas, Font, Toast.Text, FLinearColor(0.96f, 0.98f, 1.0f, 1.0f), TextX, ToastY + 7.0, PillW - (TextX - PillX) - 10.0, ToastY + PillH);
             ToastY += PillH + 5.0;
         }
     }
@@ -2099,6 +2279,7 @@ void ACityHud::TriggerReturnToMainMenu()
     LocalPlayerId = -1;
     ActivePlayerId = -1;
     CloseCardModal();
+    SharedToastQueue.Clear();
     ActiveToasts.Empty();
     LastObservedDieTurn = -1;
     LastObservedDie1 = 0;

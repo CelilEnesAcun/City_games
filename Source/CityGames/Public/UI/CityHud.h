@@ -2,8 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
+#include "CityCardUiModel.h"
 #include "CityGamesTypes.h"
 #include "CityHud.generated.h"
+
+class UTexture2D;
 
 UENUM(BlueprintType)
 enum class ECityCardModalKind : uint8
@@ -235,6 +238,10 @@ public:
     static void ComputeEndScreenLayout(int32 ViewportWidth, int32 ViewportHeight, int32 PlayerCount, FBox2D& OutModalRect, TArray<FBox2D>& OutRowRects, FBox2D& OutReturnBtnRect);
     static FBox2D ComputeCameraToggleRect(int32 ViewportWidth, int32 ViewportHeight);
     static FBox2D ComputeCameraResetRect(int32 ViewportWidth, int32 ViewportHeight);
+    static FString ResolveUiIconFilePath(const FString& FileName);
+    static FString GetTierIconFileName(ECityBuildingTier Tier);
+    static FString GetToastIconFileName(ECityToastKind Kind);
+    UTexture2D* GetOrLoadUiIcon(const FString& FileName);
 
     virtual void DrawHUD() override;
     virtual void NotifyHitBoxClick(FName BoxName) override;
@@ -318,6 +325,15 @@ public:
     bool MatchesEndScreenState(const ACityHud* Other) const;
 
 private:
+    CityGames::FToastQueue SharedToastQueue;
+    CityGames::FEventCardModal SharedEventCard;
+
+    UPROPERTY(Transient)
+    TMap<FString, TObjectPtr<UTexture2D>> CachedUiIcons;
+    TSet<FString> FailedUiIconLoads;
+
+    void SyncActiveToastsFromShared();
+
     uint32 LastSyncedStateHash = 0;
     double RentModalExpireWorldTime = 0.0;
     double LastToastTickWorldTime = -1.0;

@@ -604,17 +604,40 @@ bool FCityGamesIssue70CardsToastsAndNarrowEndScreenTest::RunTest(const FString&)
     TestTrue(TEXT("Purchase modal opened"), Hud->IsPurchaseModalOpen());
     TestTrue(TEXT("Extra card modal cleared when Purchase opens"), Hud->GetActiveCardModalKind() == ECityCardModalKind::None);
 
-    // 3. Toast queue caps at 3 items and expires cleanly.
+    // 3. Toast queue uses Shared/CityCardUiModel.h FToastQueue (caps at MaxToastNotifications = 4) and expires cleanly.
     Hud->PushToastNotification(TEXT("T1"), ECityToastKind::Dice, 2.0);
     Hud->PushToastNotification(TEXT("T2"), ECityToastKind::Rent, 3.0);
     Hud->PushToastNotification(TEXT("T3"), ECityToastKind::Tax, 4.0);
     Hud->PushToastNotification(TEXT("T4"), ECityToastKind::StartBonus, 5.0);
-    TestEqual(TEXT("Toast queue capped at 3"), Hud->GetToastCount(), 3);
-    TestEqual(TEXT("Newest toast at index 0"), Hud->GetToastText(0), FString(TEXT("T4")));
+    Hud->PushToastNotification(TEXT("T5"), ECityToastKind::Card, 6.0);
+    TestEqual(TEXT("Toast queue capped at MaxToastNotifications (4)"), Hud->GetToastCount(), CityGames::MaxToastNotifications);
+    TestEqual(TEXT("Newest toast at index 0"), Hud->GetToastText(0), FString(TEXT("T5")));
     Hud->TickToasts(3.5);
-    TestEqual(TEXT("T2 expired, T3 & T4 remain"), Hud->GetToastCount(), 2);
-    Hud->TickToasts(2.0);
+    TestEqual(TEXT("T2 expired, T3/T4/T5 remain"), Hud->GetToastCount(), 3);
+    Hud->TickToasts(3.0);
     TestEqual(TEXT("All toasts expired"), Hud->GetToastCount(), 0);
+
+    // 3b. Verify all 13 split 512x512 PNG icons from art-card-icons-v1 exist under Content/UI/Icons/.
+    const TCHAR* ExpectedIcons[13] = {
+        TEXT("icon_tier0_arsa.png"),
+        TEXT("icon_tier1_ev.png"),
+        TEXT("icon_tier2_apartman.png"),
+        TEXT("icon_tier3_site.png"),
+        TEXT("icon_tier4_gokdelen.png"),
+        TEXT("icon_notif_buy.png"),
+        TEXT("icon_notif_upgrade.png"),
+        TEXT("icon_notif_sell_mortgage.png"),
+        TEXT("icon_notif_rent.png"),
+        TEXT("icon_notif_chance.png"),
+        TEXT("icon_notif_tax.png"),
+        TEXT("icon_notif_jail.png"),
+        TEXT("icon_notif_dice.png")
+    };
+    for (const TCHAR* IconName : ExpectedIcons)
+    {
+        const FString IconPath = ACityHud::ResolveUiIconFilePath(IconName);
+        TestTrue(*FString::Printf(TEXT("Icon PNG exists: %s"), IconName), IFileManager::Get().FileExists(*IconPath));
+    }
 
     // 4. Issue #66 regression fix: 640x420 end screen fits ALL 5 standings strictly above return button.
     const FIntPoint EndResList[2] = { FIntPoint(640, 420), FIntPoint(1280, 720) };
