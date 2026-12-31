@@ -11,7 +11,7 @@
 <details>
 <summary>CU8 · İlk kontrol listesi · 6/6 tamamlandı</summary>
 
-**Teslim** Furkan'ın [sunum dalı](https://github.com/CelilEnesAcun/City_games/tree/feat/fu1-fu7-presentation) için Ubuntu test raporu. Kendi çalışmalarını koru. Furkan'ın dalına doğrudan gönderim yapma.
+**Teslim** Furkan'ın [sunum PR'ı](https://github.com/CelilEnesAcun/City_games/pull/2) için Ubuntu test raporu. Kendi çalışmalarını koru. Furkan'ın dalına doğrudan gönderim yapma.
 
 - [x] Önce güncel `main` üzerinde yedi ortak kural testini çalıştır. Aşağıdaki kurulum ve test notlarını kullan.
 - [x] Furkan güncel `main`i sunum dalına alınca PR'daki son commit'i ayrı bir yerel dalda aç. Sürümü Windows test raporuyla karşılaştır.
@@ -23,7 +23,7 @@
 </details>
 
 - [x] **Ubuntu raporunu [PR #2'ye](https://github.com/CelilEnesAcun/City_games/pull/2) yaz.** [Kendi dalında](https://github.com/CelilEnesAcun/City_games/commit/c1fe61d) işaretlediğin 14 test, 40 kare, köşeler, 39 → 0 → 1 geçişi ve 452/488 bakiyeleri için test ettiğin commit'i belirt. Windows raporu `6da1f43` için. Ubuntu ve G++ sürümünü, geçen/toplam dosya sayısını, uyarıları ve varsa ilk hatanın tekrar adımlarını ekle. Aynı sürümü test ettiysen mevcut çıktıyı kullan.
-- [x] **[CU8 düzeltme PR'ını aç](https://github.com/CelilEnesAcun/City_games/compare/main...fix/cu8-shared-rule-fixes).** Hedef `main`, kaynak `fix/cu8-shared-rule-fixes`. Güncel görev planını koru. [İkinci düzeltme turu](https://github.com/CelilEnesAcun/City_games/commit/81e6b16) dahil kira, taşma, rota ve kare verisi değişikliklerini test sonuçlarıyla açıkla. Bu dalın sonuçlarını PR #2 raporundan ayrı tut.
+- [x] **[CU8 düzeltme PR'ını aç](https://github.com/CelilEnesAcun/City_games/pull/4).** Hedef `main`, kaynak `fix/cu8-shared-rule-fixes`. Güncel görev planını koru. [İkinci düzeltme turu](https://github.com/CelilEnesAcun/City_games/commit/81e6b16) dahil kira, taşma, rota ve kare verisi değişikliklerini test sonuçlarıyla açıkla. Bu dalın sonuçlarını PR #2 raporundan ayrı tut.
 - [ ] **Yeni sürümü doğrula.** Furkan PR #2'yi güncellediğinde son commit'i ayrı bir yerel dalda test et. Windows ile aynı SHA ve aynı test listesini karşılaştır. Furkan'ın dalına gönderim yapma.
 
 ### Tüm testleri tek komutla çalıştır

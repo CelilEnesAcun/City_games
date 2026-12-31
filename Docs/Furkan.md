@@ -4,6 +4,10 @@
 
 **Sorumluluk** Windows derlemesi, Unreal projesi, tahta, piyonlar, arayüz ve ağ bağlantıları. Cüneyt ortak kuralları ve Ubuntu testlerini yürütür. Celil teslimleri inceler.
 
+## Güncel görev
+
+[UE 5.6.1 ile güncel LAN dalını derle, Win64 paketini test et ve sonuçları PR #21'e yaz.](Win64Teslim.md)
+
 ## FU8 · PR #2 için düzeltmeler
 
 [FurkanS19](https://github.com/FurkanS19) · [PR #2](https://github.com/CelilEnesAcun/City_games/pull/2) açık. Aynı PR ve `feat/fu1-fu7-presentation` dalı üzerinden devam et. Cüneyt ortak kuralları, sen arayüzü ve Windows doğrulamasını üstleniyorsun.
@@ -20,9 +24,9 @@
 FU8 incelemedeyken başlayabilirsin. İki işi ayrı PR'larda tut.
 
 - [x] **UE 5.6.1**, Visual Studio 2022 Build Tools 17.14, MSVC v143 x64/x86 ve Windows SDK 10.0.22621.0 kurulumunu doğrula. Projeyi başka sürüme dönüştürme.
-- [x] [Unreal dalındaki derleme rehberini](https://github.com/CelilEnesAcun/City_games/blob/setup/ue-project/README.md) izle. `CityGamesEditor` hedefini derle ve boş `Entry` haritasını aç. Proje, modül ve derleme sorunlarını sen üstleniyorsun.
+- [x] [Unreal dalındaki derleme rehberini](https://github.com/CelilEnesAcun/City_games/blob/73e58505b02e0769430997b3977c33e9df1e2220/README.md) izle. `CityGamesEditor` hedefini derle ve boş `Entry` haritasını aç. Proje, modül ve derleme sorunlarını sen üstleniyorsun.
 - [x] Editor'de `CityGames.Shared.PurchaseAndRent` testini çalıştır. Derleme, açılış ve test sonucunu ayrı yaz. Hata varsa ilk hata satırı ve tekrar adımlarını ekle.
-- [x] FU8 birleşince güncel `main`i `setup/ue-project` dalına al ve kontrolleri tekrarla. [Unreal PR'ına](https://github.com/CelilEnesAcun/City_games/compare/main...setup/ue-project) son commit'i, Editor görüntüsünü ve test sonucunu ekle. Yerel derleme çıktılarını gönderme.
+- [x] FU8 birleşince güncel `main`i `setup/ue-project` dalına al ve kontrolleri tekrarla. [Unreal PR'ına](https://github.com/CelilEnesAcun/City_games/pull/5) son commit'i, Editor görüntüsünü ve test sonucunu ekle. Yerel derleme çıktılarını gönderme.
 
 ## Unreal geliştirme sırası
 

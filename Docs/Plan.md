@@ -4,14 +4,18 @@
 
 **Cüneyt ve Furkan geliştirir. Celil inceler, testleri doğrular ve birleştirme kararını verir.** Hata düzeltmesi, test kodu ve uygulama değişiklikleri ilgili geliştiriciye döner.
 
-## Şimdi yapılacaklar
+## Güncel görev
+
+Furkan, [Win64 paket teslimi](Win64Teslim.md) için `fix/lan-session-validation` dalını kullanacak. Celil sonuçları inceleyecek ve iki bilgisayardaki testi koordine edecek.
+
+## Önceki görev dağılımı
 
 | Sorumlu | İlk iş | Celil'e teslim |
 | --- | --- | --- |
-| [Cüneyt](Cuneyt.md) · Ubuntu | **CU8** · [PR #2'ye](https://github.com/CelilEnesAcun/City_games/pull/2) Ubuntu raporunu yaz ve [ortak düzeltmeler için PR aç](https://github.com/CelilEnesAcun/City_games/compare/main...fix/cu8-shared-rule-fixes). | İki ayrı commit için ayrı test sonuçları |
+| [Cüneyt](Cuneyt.md) · Ubuntu | **CU8** · [PR #2'ye](https://github.com/CelilEnesAcun/City_games/pull/2) Ubuntu raporunu yaz ve [ortak düzeltmeleri PR #4'te doğrula](https://github.com/CelilEnesAcun/City_games/pull/4). | İki ayrı commit için ayrı test sonuçları |
 | [Furkan](Furkan.md) · Windows | **FU8** · PR #2'de bakiye, kurucu, eşitlik ve kazanan mesajı bulgularını düzelt. | Regresyon testleri, son SHA ve Windows raporu |
 | [Cüneyt](Cuneyt.md) · Ortak kurallar | **CU9** · Eşitlik örneklerini önce Furkan'a ilet. Para sınırları, Windows makroları, tekrarlı işlemler ve durum farklarını doğrula. | Ortak kural testleri ve gerekiyorsa ayrı düzeltme PR'ları |
-| [Furkan](Furkan.md) · Unreal | **FU9** · [Unreal dalında](https://github.com/CelilEnesAcun/City_games/tree/setup/ue-project) UE 5.6.1 derlemesini ve Editor testini başlat. | Ayrı PR, derleme günlüğü, Editor görüntüsü ve test sonucu |
+| [Furkan](Furkan.md) · Unreal | **FU9** · [Unreal projesinde](https://github.com/CelilEnesAcun/City_games/pull/5) UE 5.6.1 derlemesini ve Editor testini başlat. | Ayrı PR, derleme günlüğü, Editor görüntüsü ve test sonucu |
 | [Cüneyt](Cuneyt.md) · Kayıtlar | **CU10** · Furkan'dan gerçek Editor ve LAN kayıtları gelince karşılaştır. | İlk ayrışan tur veya eşleşme raporu |
 | [Celil](Celil.md) · Denetim | **CE0** · PR'ları, ortak test sürümünü ve kabul kanıtlarını kontrol et. | Kabul kararı veya ilgili geliştiriciye geri bildirim |
 
