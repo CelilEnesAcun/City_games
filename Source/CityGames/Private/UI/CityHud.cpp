@@ -210,20 +210,24 @@ namespace
             return;
         }
 
-        if (MaxBottomY > 0.0 && Y + 14.0 > MaxBottomY)
+        FString Clipped = Text;
+        float TextW = 0.0f;
+        float TextH = 0.0f;
+        Canvas->TextSize(Font, Clipped, TextW, TextH);
+        const double MeasuredH = TextH > 0.0f ? static_cast<double>(TextH) : 14.0;
+        if (MaxBottomY > 0.0 && Y + MeasuredH > MaxBottomY)
         {
             return;
         }
 
-        FString Clipped = Text;
-        if (MaxWidth > 0.0)
+        if (MaxWidth > 0.0 && TextW > static_cast<float>(MaxWidth))
         {
-            float TextW = 0.0f;
-            float TextH = 0.0f;
-            Canvas->TextSize(Font, Clipped, TextW, TextH);
-            if (TextW > static_cast<float>(MaxWidth))
+            const FString Ellipsis = TEXT("...");
+            float EllipsisW = 0.0f;
+            float EllipsisH = 0.0f;
+            Canvas->TextSize(Font, Ellipsis, EllipsisW, EllipsisH);
+            if (EllipsisW <= static_cast<float>(MaxWidth))
             {
-                const FString Ellipsis = TEXT("...");
                 while (Clipped.Len() > 0)
                 {
                     Clipped.LeftChopInline(1);
@@ -233,6 +237,22 @@ namespace
                         Clipped += Ellipsis;
                         break;
                     }
+                }
+            }
+            else
+            {
+                while (Clipped.Len() > 0)
+                {
+                    Clipped.LeftChopInline(1);
+                    Canvas->TextSize(Font, Clipped, TextW, TextH);
+                    if (TextW <= static_cast<float>(MaxWidth))
+                    {
+                        break;
+                    }
+                }
+                if (Clipped.IsEmpty())
+                {
+                    return;
                 }
             }
         }

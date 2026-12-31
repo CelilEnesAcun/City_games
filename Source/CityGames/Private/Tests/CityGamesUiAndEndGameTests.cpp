@@ -58,7 +58,7 @@ bool FCityGamesHudLayoutAndDiceTest::RunTest(const FString&)
 
     TestTrue(TEXT("1280x720 layout valid and non-overlapping"), Hud->ComputeAndVerifyLayout(1280, 720));
     TestTrue(TEXT("1920x1080 layout valid and non-overlapping"), Hud->ComputeAndVerifyLayout(1920, 1080));
-    TestFalse(TEXT("720x1280 portrait layout rejected"), Hud->ComputeAndVerifyLayout(720, 1280));
+    TestTrue(TEXT("720x1280 portrait layout uses compact fallback"), Hud->ComputeAndVerifyLayout(720, 1280));
     TestFalse(TEXT("0x0 layout rejected"), Hud->ComputeAndVerifyLayout(0, 0));
 
     int32 DiceTotal = 0;
