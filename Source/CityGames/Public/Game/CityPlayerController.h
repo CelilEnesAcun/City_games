@@ -115,16 +115,17 @@ public:
     UFUNCTION(Server, Reliable)
     void ServerSetPlayerDisplayName(const FString& DisplayName);
 
-    UFUNCTION(Server, Reliable)
-    void ServerRequestChangeLobbySeat(int32 NewSeatId);
+    UFUNCTION(BlueprintCallable, Category = "CityGames|LAN")
+    void ClearConnectionError();
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|LAN")
+    int32 GetActiveHostPort() const { return ActiveHostPort; }
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Menu")
     void ExitGameFromMenu();
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Menu")
     void ReturnToMainMenuFromEndScreen();
-
-    void ClearConnectionError();
 
     UFUNCTION(BlueprintPure, Category = "CityGames|LAN")
     FString GetLocalLanIpv4Address() const;
@@ -255,6 +256,9 @@ private:
     FDelegateHandle TravelFailureHandle;
     bool bShowcasePawnsLocked = false;
     uint32 LastSyncedSummaryHash = 0;
+    int32 ActiveHostPort = 7777;
+    bool bDisplayNameSyncedToServer = false;
+    FString LastSyncedDisplayName;
 
     bool bRollRequestInFlight = false;
     int32 RollInFlightTurnNumber = -1;

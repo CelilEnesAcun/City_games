@@ -6,6 +6,7 @@
 #include "Game/CityPlayerState.h"
 #include "GameFramework/GameSession.h"
 #include "UI/CityHud.h"
+#include "UI/CityProfileSubsystem.h"
 #include "CityDiceMovement.h"
 #include "CityEconomy.h"
 #include "CityGameRules.h"
@@ -392,18 +393,14 @@ bool ACityGameMode::SetRegisteredPlayerDisplayName(int32 PlayerId, const FString
         return false;
     }
 
-    FString CleanName = NewDisplayName;
-    CleanName.ReplaceInline(TEXT("?"), TEXT(""));
-    CleanName.ReplaceInline(TEXT("&"), TEXT(""));
-    CleanName.ReplaceInline(TEXT("="), TEXT(""));
-    CleanName.ReplaceInline(TEXT("\r"), TEXT(""));
-    CleanName.ReplaceInline(TEXT("\n"), TEXT(""));
-    CleanName = CleanName.TrimStartAndEnd();
-    if (CleanName.Len() > 32)
+    // Bug Hunter #2: Display names can only change before the match begins.
+    if (AuthState->MatchPhase != ECityMatchPhase::Lobby && AuthState->MatchPhase != ECityMatchPhase::MainMenu)
     {
-        CleanName.LeftInline(32);
+        return false;
     }
-    if (CleanName.Len() < 1)
+
+    const FString CleanName = UCityProfileSubsystem::SanitizeDisplayName(NewDisplayName);
+    if (CleanName.IsEmpty())
     {
         return false;
     }
@@ -429,65 +426,6 @@ bool ACityGameMode::SetRegisteredPlayerDisplayName(int32 PlayerId, const FString
             }
         }
     }
-    SyncToGameState();
-    return true;
-}
-
-bool ACityGameMode::ChangeRegisteredPlayerSeat(int32 CurrentPlayerId, int32 NewSeatId, FString& OutError)
-{
-    OutError.Reset();
-    if (!AuthState)
-    {
-        OutError = TEXT("Sunucu durumu hazır değil.");
-        return false;
-    }
-    if (AuthState->MatchPhase != ECityMatchPhase::Lobby && AuthState->MatchPhase != ECityMatchPhase::MainMenu)
-    {
-        OutError = TEXT("Maç başladıktan sonra koltuk değiştirilemez.");
-        return false;
-    }
-    if (NewSeatId < 0 || NewSeatId > 4)
-    {
-        OutError = TEXT("Koltuk numarası 0–4 arasında olmalıdır.");
-        return false;
-    }
-
-    FCityRegisteredPlayer* Caller = AuthState->FindRegistered(CurrentPlayerId);
-    if (!Caller)
-    {
-        OutError = TEXT("Oyuncu kaydı bulunamadı.");
-        return false;
-    }
-    if (CurrentPlayerId == NewSeatId)
-    {
-        return true;
-    }
-    if (AuthState->FindRegistered(NewSeatId) != nullptr)
-    {
-        OutError = TEXT("Bu koltuk başka bir oyuncu tarafından dolu.");
-        return false;
-    }
-
-    Caller->PlayerId = NewSeatId;
-    if (UWorld* World = GetWorld())
-    {
-        for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
-        {
-            if (APlayerController* PC = It->Get())
-            {
-                if (ACityPlayerState* PS = PC->GetPlayerState<ACityPlayerState>(); PS && PS->CityPlayerId == CurrentPlayerId)
-                {
-                    PS->CityPlayerId = NewSeatId;
-                    if (ACityPlayerController* CityPC = Cast<ACityPlayerController>(PC))
-                    {
-                        CityPC->LocalCityPlayerId = NewSeatId;
-                    }
-                    break;
-                }
-            }
-        }
-    }
-    AuthState->NextPlayerId = FMath::Max(AuthState->NextPlayerId, NewSeatId + 1);
     SyncToGameState();
     return true;
 }
@@ -529,7 +467,7 @@ bool ACityGameMode::StartMatchWithPlayers(const TArray<FString>& PlayerNames, in
     return StartRegisteredLanMatch(InitialBalance, MaxTurns);
 }
 
-bool ACityGameMode::StartRegisteredLanMatch(int32 InitialBalance, int32 MaxTurns)
+bool ACityGameMode::StartRegisteredLanMatch(int32 InitialBalance, int32 MaxTurns, bool bShuffleTurnOrder)
 {
     if (!AuthState || AuthState->MatchPhase != ECityMatchPhase::Lobby)
     {
@@ -540,6 +478,18 @@ bool ACityGameMode::StartRegisteredLanMatch(int32 InitialBalance, int32 MaxTurns
     if (!InitialState.has_value())
     {
         return false;
+    }
+
+    if (bShuffleTurnOrder && PlayerCount >= 2)
+    {
+        for (int32 i = PlayerCount - 1; i > 0; --i)
+        {
+            const int32 SwapIdx = FMath::RandRange(0, i);
+            if (SwapIdx != i)
+            {
+                AuthState->RegisteredPlayers.Swap(i, SwapIdx);
+            }
+        }
     }
 
     AuthState->CoreState = *InitialState;

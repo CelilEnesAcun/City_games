@@ -164,17 +164,10 @@ void ACityPlayerController::BeginPlay()
                 {
                     Profile->SetCurrentMenuScreen(ECityMenuScreen::Lobby);
                 }
-                if (Profile->IsSignedIn())
-                {
-                    ServerSetPlayerDisplayName(Profile->GetSignedInDisplayName());
-                    const int32 PreferredSeat = Profile->GetPreferredMatchPlayerId();
-                    if (PreferredSeat >= 0 && PreferredSeat <= 4)
-                    {
-                        ServerRequestChangeLobbySeat(PreferredSeat);
-                    }
-                }
             }
         }
+        bDisplayNameSyncedToServer = false;
+        LastSyncedDisplayName.Reset();
 
         const bool bSkipOverlayForCapture = bCaptureActive && !CaptureMode.StartsWith(TEXT("issue57_"), ESearchCase::IgnoreCase);
         if (!bLanAutoActive && !bSkipOverlayForCapture)
@@ -245,13 +238,26 @@ void ACityPlayerController::SyncActionGuards(const ACityGameState* State)
 bool ACityPlayerController::TriggerHostLanAction()
 {
     const ACityGameState* State = GetClassicGameState();
-    if (State && GetNetMode() == NM_Standalone &&
-        (State->MatchPhase == ECityMatchPhase::MainMenu || State->MatchPhase == ECityMatchPhase::Lobby))
+    if (!State || GetNetMode() != NM_Standalone ||
+        (State->MatchPhase != ECityMatchPhase::MainMenu && State->MatchPhase != ECityMatchPhase::Lobby))
     {
-        CityHostLan();
-        return true;
+        return false;
     }
-    return false;
+
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (const UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+        {
+            if (!Profile->IsSignedIn())
+            {
+                NotifyConnectionFailed(TEXT("Oda kurmadan önce oyuncu adınızı girin."));
+                return false;
+            }
+        }
+    }
+
+    CityHostLan(ActiveHostPort);
+    return !bInConnectionError && (GetNetMode() == NM_ListenServer || (GetWorld() && GetWorld()->GetNetDriver() != nullptr));
 }
 
 bool ACityPlayerController::TriggerStartLanMatchAction()
@@ -484,6 +490,27 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
         SyncLobbyRosterFromGameState(TickGS);
     }
 
+    // Bug Hunter #2: sync display name only after CityPlayerId is replicated and before match starts.
+    if (!bCaptureActive &&
+        TickGS &&
+        (TickGS->MatchPhase == ECityMatchPhase::Lobby || TickGS->MatchPhase == ECityMatchPhase::MainMenu) &&
+        ResolveEffectivePlayerId() >= 0)
+    {
+        if (UGameInstance* GI = GetGameInstance())
+        {
+            if (const UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>(); Profile && Profile->IsSignedIn())
+            {
+                const FString DesiredName = Profile->GetSignedInDisplayName();
+                if (!bDisplayNameSyncedToServer || LastSyncedDisplayName != DesiredName)
+                {
+                    ServerSetPlayerDisplayName(DesiredName);
+                    bDisplayNameSyncedToServer = true;
+                    LastSyncedDisplayName = DesiredName;
+                }
+            }
+        }
+    }
+
     if (MenuOverlayWidget.IsValid())
     {
         MenuOverlayWidget->RefreshState();
@@ -671,10 +698,7 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                         }
                         else
                         {
-                            if (!Profile->LoginProfile(TEXT("furkan"), AuthErr))
-                            {
-                                Profile->RegisterProfile(TEXT("furkan"), TEXT("Furkan Ş."), AuthErr);
-                            }
+                            Profile->EnterWithDisplayName(TEXT("Furkan Ş."), AuthErr);
                             if (CaptureMode.Equals(TEXT("issue57_main_menu"), ESearchCase::IgnoreCase))
                             {
                                 Profile->SetCurrentMenuScreen(ECityMenuScreen::MainMenu);
@@ -966,6 +990,11 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
 bool ACityPlayerController::HostLanSession(const FString& HostName, int32 Port, FString& OutError)
 {
     OutError.Reset();
+    if (!LanClientState)
+    {
+        OutError = TEXT("LAN istemci durumu başlatılamadı.");
+        return false;
+    }
 
     const int32 HostId = LocalCityPlayerId >= 0 ? LocalCityPlayerId : 0;
     const std::string HostNameUtf8(TCHAR_TO_UTF8(*HostName));
@@ -981,6 +1010,7 @@ bool ACityPlayerController::HostLanSession(const FString& HostName, int32 Port, 
 
     bInConnectionError = false;
     LastLanError.Reset();
+    ActiveHostPort = Port;
     LocalCityPlayerId = LanClientState->UiState.LocalPlayerId;
     return true;
 }
@@ -988,6 +1018,11 @@ bool ACityPlayerController::HostLanSession(const FString& HostName, int32 Port, 
 bool ACityPlayerController::JoinLanSession(const FString& HostAddress, int32 Port, FString& OutError)
 {
     OutError.Reset();
+    if (!LanClientState)
+    {
+        OutError = TEXT("LAN istemci durumu başlatılamadı.");
+        return false;
+    }
 
     const std::string AddressUtf8(TCHAR_TO_UTF8(*HostAddress));
     LanClientState->UiState = CityGames::BeginJoinLanUi(AddressUtf8, Port);
@@ -1010,12 +1045,6 @@ FCityLanDiscovery& ACityPlayerController::GetLanDiscovery()
     return LanClientState->Discovery;
 }
 
-void ACityPlayerController::ClearConnectionError()
-{
-    bInConnectionError = false;
-    LastLanError.Reset();
-}
-
 void ACityPlayerController::NotifyConnectionFailed(const FString& Reason)
 {
     if (bPendingMenuJoin)
@@ -1029,10 +1058,22 @@ void ACityPlayerController::NotifyConnectionFailed(const FString& Reason)
             }
         }
     }
+    if (!LanClientState)
+    {
+        bInConnectionError = true;
+        LastLanError = Reason;
+        return;
+    }
     const std::string ReasonUtf8(TCHAR_TO_UTF8(*Reason));
     CityGames::ApplyConnectionFailure(LanClientState->UiState, ReasonUtf8);
     bInConnectionError = true;
     LastLanError = UTF8_TO_TCHAR(LanClientState->UiState.ErrorMessage.c_str());
+}
+
+void ACityPlayerController::ClearConnectionError()
+{
+    bInConnectionError = false;
+    LastLanError.Reset();
 }
 
 bool ACityPlayerController::SyncLobbyRosterFromGameState(const ACityGameState* State)
@@ -1269,7 +1310,7 @@ void ACityPlayerController::ServerStartLanMatch_Implementation(int32 InitialBala
             UE_LOG(LogTemp, Warning, TEXT("ACityPlayerController::ServerStartLanMatch rejected: player %d is not authoritative host."), CallerId);
             return;
         }
-        GM->StartRegisteredLanMatch(InitialBalance, MaxTurns);
+        GM->StartRegisteredLanMatch(InitialBalance, MaxTurns, /*bShuffleTurnOrder=*/!bLanAutoActive);
     }
 }
 
@@ -1379,24 +1420,6 @@ void ACityPlayerController::ServerSetPlayerDisplayName_Implementation(const FStr
     }
 }
 
-void ACityPlayerController::ServerRequestChangeLobbySeat_Implementation(int32 NewSeatId)
-{
-    UWorld* World = GetWorld();
-    if (!World)
-    {
-        return;
-    }
-
-    if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
-    {
-        FString Err;
-        if (!GM->ChangeRegisteredPlayerSeat(ResolveEffectivePlayerId(), NewSeatId, Err))
-        {
-            UE_LOG(LogTemp, Warning, TEXT("ServerRequestChangeLobbySeat(%d) rejected: %s"), NewSeatId, *Err);
-        }
-    }
-}
-
 void ACityPlayerController::ExitGameFromMenu()
 {
     if (UWorld* World = GetWorld())
@@ -1409,8 +1432,13 @@ void ACityPlayerController::ExitGameFromMenu()
 
 void ACityPlayerController::ReturnToMainMenuFromEndScreen()
 {
-    bInConnectionError = false;
-    LastLanError.Reset();
+    ClearConnectionError();
+    if (LanClientState)
+    {
+        *LanClientState = FCityLanClientState{};
+    }
+    bDisplayNameSyncedToServer = false;
+    LastSyncedDisplayName.Reset();
     if (UGameInstance* GI = GetGameInstance())
     {
         if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())

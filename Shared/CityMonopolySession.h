@@ -364,6 +364,7 @@ namespace CityGames
             LastDie2 = 0;
             PendingBuyTileIndex = -1;
             PendingDebt = FMonopolyPendingDebt{};
+            PendingDebtQueue.clear();
             ActiveAuction = FMonopolyActiveAuction{};
             bEarnedExtraRoll = false;
             bPendingForcedBailMove = false;
@@ -601,12 +602,7 @@ namespace CityGames
                 OutError = "En yüksek teklif zaten bu oyuncuya ait.";
                 return false;
             }
-            const auto& Board = GetBoardTilesForTheme(CoreState.Theme);
-            const int TileIdx = ActiveAuction.TileIndex;
-            const int MinFloor = (TileIdx >= 0 && TileIdx < TileCount)
-                ? (std::max)(1, Board[static_cast<std::size_t>(TileIdx)].PurchasePrice / 2)
-                : 1;
-            const int RequiredMin = (ActiveAuction.HighestBid > 0) ? (ActiveAuction.HighestBid + 1) : MinFloor;
+            const int RequiredMin = GetAuctionMinimumBid();
             if (Amount < RequiredMin || Amount <= 0)
             {
                 OutError = "Teklif mevcut en yüksek tekliften büyük ve asgari başlangıç bedelinde olmalıdır.";
@@ -940,8 +936,27 @@ namespace CityGames
             LastBannerTr = Debtor->Name + " iflas etti!";
             EmitEvent(EMonopolyVisualEventKind::PlayerBankrupted, PlayerId, PendingDebt.CreditorPlayerId, -1, Available, EBuildingTier::Land, LastBannerTr);
 
+            const bool bWasActiveDebtor = (PlayerId == GetActivePlayerId());
             PendingDebt = FMonopolyPendingDebt{};
             bPendingForcedBailMove = false;
+            if (!bWasActiveDebtor)
+            {
+                const auto& Board = GetBoardTilesForTheme(CoreState.Theme);
+                EvaluateMonopolyGameEnd(CoreState, Board);
+                if (CoreState.bFinished)
+                {
+                    PendingDebtQueue.clear();
+                    bEarnedExtraRoll = false;
+                    Phase = EMonopolySessionPhase::Finished;
+                    SubPhase = EMonopolyTurnSubPhase::None;
+                    LastBannerTr = "Maç sona erdi.";
+                    EmitEvent(EMonopolyVisualEventKind::MatchFinished, CoreState.WinnerPlayerId, CoreState.WinningTeamId, -1, 0, EBuildingTier::Land, LastBannerTr);
+                    return true;
+                }
+                ActivateNextQueuedDebtOrResume();
+                return true;
+            }
+            PendingDebtQueue.clear();
             bEarnedExtraRoll = false;
             ++CoreState.CompletedTurns;
             FinishTurnOrMatch();
@@ -1042,6 +1057,7 @@ namespace CityGames
                 PendingBuyTileIndex = -1;
                 ActiveAuction = FMonopolyActiveAuction{};
                 PendingDebt = FMonopolyPendingDebt{};
+                PendingDebtQueue.clear();
                 bPendingForcedBailMove = false;
                 bEarnedExtraRoll = false;
                 LastBannerTr = "Kurucu ayrıldığı için maç sona erdi.";
@@ -1049,16 +1065,52 @@ namespace CityGames
                 return;
             }
 
+            if (!PendingDebtQueue.empty())
+            {
+                PendingDebtQueue.erase(
+                    std::remove_if(
+                        PendingDebtQueue.begin(),
+                        PendingDebtQueue.end(),
+                        [PlayerId](const FMonopolyPendingDebt& D)
+                        {
+                            return D.DebtorPlayerId == PlayerId || D.CreditorPlayerId == PlayerId;
+                        }),
+                    PendingDebtQueue.end());
+            }
+
             if (SubPhase == EMonopolyTurnSubPhase::AwaitingDebtLiquidation)
             {
-                if (PendingDebt.CreditorPlayerId == PlayerId &&
-                    PendingDebt.RecipientPlayerIds.empty() &&
-                    !bPendingForcedBailMove)
+                if (PendingDebt.DebtorPlayerId == PlayerId && !bWasActive)
+                {
+                    PendingDebt = FMonopolyPendingDebt{};
+                    const auto& Board = GetBoardTilesForTheme(CoreState.Theme);
+                    EvaluateMonopolyGameEnd(CoreState, Board);
+                    if (CoreState.bFinished)
+                    {
+                        PendingDebtQueue.clear();
+                        PendingBuyTileIndex = -1;
+                        ActiveAuction = FMonopolyActiveAuction{};
+                        bPendingForcedBailMove = false;
+                        bEarnedExtraRoll = false;
+                        Phase = EMonopolySessionPhase::Finished;
+                        SubPhase = EMonopolyTurnSubPhase::None;
+                        LastBannerTr = "Maç sona erdi.";
+                        EmitEvent(EMonopolyVisualEventKind::MatchFinished, CoreState.WinnerPlayerId, CoreState.WinningTeamId, -1, 0, EBuildingTier::Land, LastBannerTr);
+                        return;
+                    }
+                    ActivateNextQueuedDebtOrResume();
+                }
+                else if (PendingDebt.CreditorPlayerId == PlayerId &&
+                         PendingDebt.RecipientPlayerIds.empty() &&
+                         !bPendingForcedBailMove)
                 {
                     // Alacaklı koptu ve mülkü serbest bırakıldı: kira borcunu iptal et.
                     PendingDebt = FMonopolyPendingDebt{};
-                    SubPhase = EMonopolyTurnSubPhase::PostMoveManagement;
-                    LastBannerTr = "Alacaklı ayrıldığı için kira borcu iptal edildi.";
+                    ActivateNextQueuedDebtOrResume();
+                    if (PendingDebtQueue.empty() && !PendingDebt.bActive)
+                    {
+                        LastBannerTr = "Alacaklı ayrıldığı için borç iptal edildi.";
+                    }
                 }
                 else if (PendingDebt.CreditorPlayerId == PlayerId)
                 {
@@ -1113,6 +1165,7 @@ namespace CityGames
                 }
                 PendingBuyTileIndex = -1;
                 PendingDebt = FMonopolyPendingDebt{};
+                PendingDebtQueue.clear();
                 bPendingForcedBailMove = false;
                 bEarnedExtraRoll = false;
                 FinishTurnOrMatch();
@@ -1277,18 +1330,19 @@ namespace CityGames
                              !HasAuctionPassed(ViewingPlayerId) &&
                              ViewingPlayerId != ActiveAuction.HighestBidderId)
                     {
-                        La.bCanBidAuction = Viewer->Balance > ActiveAuction.HighestBid;
+                        La.bCanBidAuction = Viewer->Balance >= GetAuctionMinimumBid();
                         La.bCanPassAuction = true;
                     }
-                    else if (bIsActive && SubPhase == EMonopolyTurnSubPhase::AwaitingDebtLiquidation)
+                    else if (SubPhase == EMonopolyTurnSubPhase::AwaitingDebtLiquidation &&
+                             ViewingPlayerId == PendingDebt.DebtorPlayerId)
                     {
                         La.bMustResolveDebt = true;
                         La.bCanManageAssets = false;
                         La.bCanLiquidateAssets = true;
                         La.bCanDeclareBankruptcy = true;
                     }
-                    else if (!bIsActive &&
-                             SubPhase == EMonopolyTurnSubPhase::AwaitingDebtLiquidation &&
+                    else if (SubPhase == EMonopolyTurnSubPhase::AwaitingDebtLiquidation &&
+                             ViewingPlayerId != PendingDebt.DebtorPlayerId &&
                              IsTeams2v2(CoreState) &&
                              AreTeammates(CoreState, ViewingPlayerId, PendingDebt.DebtorPlayerId) &&
                              Viewer->Balance > 0)
@@ -1544,27 +1598,29 @@ namespace CityGames
                         {
                             continue;
                         }
-                        int Ded = 0;
-                        int Cred = 0;
-                        bool OtherBankrupt = false;
-                        ChargeMonopolyPlayer(CoreState, Other, Card.PrimaryValue, Player, Ded, Cred, OtherBankrupt);
-                        TotalCollected = SafeAddInt(TotalCollected, Cred);
-                        if (OtherBankrupt)
+                        if (Other.Balance >= Card.PrimaryValue)
                         {
-                            Other.bInJail = false;
-                            Other.JailTurnsLeft = 0;
-                            EmitEvent(EMonopolyVisualEventKind::PlayerBankrupted, Other.PlayerId, PlayerId, Other.TileIndex, Ded, EBuildingTier::Land, Other.Name + " kart ödemesinde iflas etti!");
+                            Other.Balance -= Card.PrimaryValue;
+                            Player->Balance = SafeAddInt(Player->Balance, Card.PrimaryValue);
+                            TotalCollected = SafeAddInt(TotalCollected, Card.PrimaryValue);
+                        }
+                        else
+                        {
+                            PendingDebtQueue.push_back(FMonopolyPendingDebt{
+                                true,
+                                Other.PlayerId,
+                                PlayerId,
+                                Card.PrimaryValue,
+                                std::string(Card.Title),
+                                {},
+                                0
+                            });
                         }
                     }
                     EmitEvent(EMonopolyVisualEventKind::CardDrawn, PlayerId, -1, Player->TileIndex, TotalCollected, EBuildingTier::Land, std::string(Card.Title), Deck, Card.CardId);
-                    EvaluateMonopolyGameEnd(CoreState, Board);
-                    if (CoreState.bFinished)
+                    if (!PendingDebtQueue.empty())
                     {
-                        Phase = EMonopolySessionPhase::Finished;
-                        SubPhase = EMonopolyTurnSubPhase::None;
-                        bEarnedExtraRoll = false;
-                        LastBannerTr = "Maç sona erdi.";
-                        EmitEvent(EMonopolyVisualEventKind::MatchFinished, CoreState.WinnerPlayerId, CoreState.WinningTeamId, -1, 0, EBuildingTier::Land, LastBannerTr);
+                        ActivateNextQueuedDebtOrResume();
                         return;
                     }
                     SubPhase = EMonopolyTurnSubPhase::PostMoveManagement;
@@ -1719,17 +1775,79 @@ namespace CityGames
                     return;
                 }
             }
+            if (!PendingDebtQueue.empty())
+            {
+                ActivateNextQueuedDebtOrResume();
+                return;
+            }
             SubPhase = EMonopolyTurnSubPhase::PostMoveManagement;
             LastBannerTr = Debtor.Name + " borcunu ödedi.";
+        }
+
+        void ActivateNextQueuedDebtOrResume()
+        {
+            while (!PendingDebtQueue.empty())
+            {
+                FMonopolyPendingDebt Next = std::move(PendingDebtQueue.front());
+                PendingDebtQueue.erase(PendingDebtQueue.begin());
+                FMonopolyPlayer* Debtor = FindMonopolyPlayerMutable(CoreState, Next.DebtorPlayerId);
+                if (Debtor == nullptr || Debtor->bBankrupt || Debtor->bDisconnected)
+                {
+                    continue;
+                }
+                if (Debtor->Balance >= Next.AmountOwed)
+                {
+                    Debtor->Balance -= Next.AmountOwed;
+                    if (Next.CreditorPlayerId >= 0)
+                    {
+                        if (FMonopolyPlayer* Creditor = FindMonopolyPlayerMutable(CoreState, Next.CreditorPlayerId))
+                        {
+                            if (!Creditor->bBankrupt && !Creditor->bDisconnected)
+                            {
+                                Creditor->Balance = SafeAddInt(Creditor->Balance, Next.AmountOwed);
+                            }
+                        }
+                        EmitEvent(EMonopolyVisualEventKind::RentPaid, Debtor->PlayerId, Next.CreditorPlayerId, Debtor->TileIndex, Next.AmountOwed, EBuildingTier::Land, "Kart borcu ödendi.");
+                    }
+                    continue;
+                }
+                PendingDebt = std::move(Next);
+                SubPhase = EMonopolyTurnSubPhase::AwaitingDebtLiquidation;
+                LastBannerTr = Debtor->Name + " için yetersiz nakit! " + std::to_string(PendingDebt.AmountOwed) + " borç için varlık satın veya iflas ilan edin.";
+                return;
+            }
+            PendingDebt = FMonopolyPendingDebt{};
+            SubPhase = EMonopolyTurnSubPhase::PostMoveManagement;
+        }
+
+        [[nodiscard]] int GetAuctionMinimumBid() const noexcept
+        {
+            if (ActiveAuction.HighestBid > 0)
+            {
+                return (ActiveAuction.HighestBid < (std::numeric_limits<int>::max)())
+                    ? (ActiveAuction.HighestBid + 1)
+                    : (std::numeric_limits<int>::max)();
+            }
+            const auto& Board = GetBoardTilesForTheme(CoreState.Theme);
+            const int TileIdx = ActiveAuction.TileIndex;
+            if (TileIdx >= 0 && TileIdx < TileCount)
+            {
+                return (std::max)(1, Board[static_cast<std::size_t>(TileIdx)].PurchasePrice / 2);
+            }
+            return 1;
         }
 
         bool StartAuction(int TileIdx)
         {
             ActiveAuction = FMonopolyActiveAuction{};
             ActiveAuction.TileIndex = TileIdx;
+            const auto& Board = GetBoardTilesForTheme(CoreState.Theme);
+            const int MinFloor = (TileIdx >= 0 && TileIdx < TileCount)
+                ? (std::max)(1, Board[static_cast<std::size_t>(TileIdx)].PurchasePrice / 2)
+                : 1;
             for (const auto& P : CoreState.Players)
             {
-                if (!P.bBankrupt && !P.bDisconnected && P.Balance > 0)
+                if (!P.bBankrupt && !P.bDisconnected && P.Balance >= MinFloor)
                 {
                     ActiveAuction.EligibleBidderIds.push_back(P.PlayerId);
                 }
@@ -1882,6 +2000,7 @@ namespace CityGames
         int LastDie2 = 0;
         int PendingBuyTileIndex = -1;
         FMonopolyPendingDebt PendingDebt{};
+        std::vector<FMonopolyPendingDebt> PendingDebtQueue;
         FMonopolyActiveAuction ActiveAuction{};
         bool bEarnedExtraRoll = false;
         bool bPendingForcedBailMove = false;

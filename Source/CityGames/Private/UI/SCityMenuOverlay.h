@@ -47,22 +47,16 @@ private:
     UCityProfileSubsystem* GetProfile() const;
     int32 GetActiveWidgetIndex() const;
     EVisibility GetOverlayVisibility() const;
-    EVisibility GetRegisterFieldVisibility() const;
     EVisibility GetErrorVisibility() const;
     FText GetErrorText() const;
-    FText GetAuthTitleText() const;
-    FText GetAuthSubmitText() const;
     FText GetSignedInBadgeText() const;
     FText GetLobbyHostInfoText() const;
     FText GetLobbyStatusText() const;
     bool IsHostStartEnabled() const;
     EVisibility GetStartButtonVisibility() const;
 
-    FReply OnSwitchToLoginTab();
-    FReply OnSwitchToRegisterTab();
     FReply OnAuthSubmit();
     FReply OnSaveDisplayNameClicked();
-    FReply OnSeatClicked(int32 SeatId);
     FReply OnHostRoomClicked();
     FReply OnOpenJoinScreenClicked();
     FReply OnSignOutClicked();
@@ -77,21 +71,17 @@ private:
 
     void RefreshLanRoomSearch();
     void RebuildLobbyRosterBox();
-    void RebuildLobbySeatSelector();
 
     TWeakObjectPtr<ACityPlayerController> OwningPC;
-    bool bRegisterMode = false;
     bool bAwaitingLanRooms = false;
     FText LanSearchStatus;
     FString InlineError;
     uint32 LastRosterHash = 0;
 
-    TSharedPtr<SEditableTextBox> ProfileHandleInput;
     TSharedPtr<SEditableTextBox> DisplayNameInput;
     TSharedPtr<SEditableTextBox> EditDisplayNameInput;
     TSharedPtr<SEditableTextBox> JoinIpInput;
     TSharedPtr<SEditableTextBox> JoinPortInput;
     TSharedPtr<SVerticalBox> DiscoveredRoomsBox;
     TSharedPtr<SVerticalBox> LobbyRosterBox;
-    TSharedPtr<SHorizontalBox> LobbySeatBox;
 };
