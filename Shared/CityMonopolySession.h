@@ -151,6 +151,8 @@ namespace CityGames
         bool bCanBidAuction = false;
         bool bCanPassAuction = false;
         bool bCanManageAssets = false;
+        bool bCanLiquidateAssets = false;
+        bool bCanTransferCashToTeammate = false;
         bool bCanEndTurn = false;
         bool bMustResolveDebt = false;
         bool bCanDeclareBankruptcy = false;
@@ -1281,13 +1283,37 @@ namespace CityGames
                     else if (bIsActive && SubPhase == EMonopolyTurnSubPhase::AwaitingDebtLiquidation)
                     {
                         La.bMustResolveDebt = true;
-                        La.bCanManageAssets = true;
+                        La.bCanManageAssets = false;
+                        La.bCanLiquidateAssets = true;
                         La.bCanDeclareBankruptcy = true;
+                    }
+                    else if (!bIsActive &&
+                             SubPhase == EMonopolyTurnSubPhase::AwaitingDebtLiquidation &&
+                             IsTeams2v2(CoreState) &&
+                             AreTeammates(CoreState, ViewingPlayerId, PendingDebt.DebtorPlayerId) &&
+                             Viewer->Balance > 0)
+                    {
+                        La.bCanTransferCashToTeammate = true;
                     }
                     else if (bIsActive && SubPhase == EMonopolyTurnSubPhase::PostMoveManagement)
                     {
                         La.bCanManageAssets = true;
+                        La.bCanLiquidateAssets = true;
                         La.bCanEndTurn = true;
+                        if (IsTeams2v2(CoreState) && Viewer->Balance > 0)
+                        {
+                            for (const auto& Other : CoreState.Players)
+                            {
+                                if (Other.PlayerId != ViewingPlayerId &&
+                                    !Other.bBankrupt &&
+                                    !Other.bDisconnected &&
+                                    AreTeammates(CoreState, ViewingPlayerId, Other.PlayerId))
+                                {
+                                    La.bCanTransferCashToTeammate = true;
+                                    break;
+                                }
+                            }
+                        }
                     }
                 }
             }

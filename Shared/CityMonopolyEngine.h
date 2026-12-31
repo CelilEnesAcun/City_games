@@ -1042,8 +1042,10 @@ namespace CityGames
             int TeamActive[2] = {0, 0};
             std::int64_t TeamCash[2] = {0, 0};
             int TeamProps[2] = {0, 0};
+            int TeamMinPlayerId[2] = {-1, -1};
             int TeamBestPlayer[2] = {-1, -1};
             std::int64_t TeamBestPlayerWorth[2] = {-1, -1};
+            int TeamBestPlayerBalance[2] = {-1, -1};
 
             for (const auto& Player : State.Players)
             {
@@ -1054,6 +1056,10 @@ namespace CityGames
                 const int T = Player.TeamId;
                 ++TeamActive[T];
                 TeamCash[T] += static_cast<std::int64_t>(Player.Balance);
+                if (TeamMinPlayerId[T] == -1 || Player.PlayerId < TeamMinPlayerId[T])
+                {
+                    TeamMinPlayerId[T] = Player.PlayerId;
+                }
                 const std::int64_t Worth = ComputeMonopolyNetWorth64(State, Player.PlayerId, Tiles);
                 for (const int OwnerId : State.Owners)
                 {
@@ -1064,10 +1070,13 @@ namespace CityGames
                 }
                 if (TeamBestPlayer[T] == -1 ||
                     Worth > TeamBestPlayerWorth[T] ||
-                    (Worth == TeamBestPlayerWorth[T] && Player.PlayerId < TeamBestPlayer[T]))
+                    (Worth == TeamBestPlayerWorth[T] && Player.Balance > TeamBestPlayerBalance[T]) ||
+                    (Worth == TeamBestPlayerWorth[T] && Player.Balance == TeamBestPlayerBalance[T] &&
+                     Player.PlayerId < TeamBestPlayer[T]))
                 {
                     TeamBestPlayer[T] = Player.PlayerId;
                     TeamBestPlayerWorth[T] = Worth;
+                    TeamBestPlayerBalance[T] = Player.Balance;
                 }
             }
 
@@ -1100,9 +1109,12 @@ namespace CityGames
                 const std::int64_t Worth0 = ComputeTeamNetWorth64(State, 0, Tiles);
                 const std::int64_t Worth1 = ComputeTeamNetWorth64(State, 1, Tiles);
                 int BestTeam = 0;
+                const bool bTieByProps = (Worth1 == Worth0 && TeamCash[1] == TeamCash[0] && TeamProps[1] == TeamProps[0]);
                 if (Worth1 > Worth0 ||
                     (Worth1 == Worth0 && TeamCash[1] > TeamCash[0]) ||
-                    (Worth1 == Worth0 && TeamCash[1] == TeamCash[0] && TeamProps[1] > TeamProps[0]))
+                    (Worth1 == Worth0 && TeamCash[1] == TeamCash[0] && TeamProps[1] > TeamProps[0]) ||
+                    (bTieByProps && TeamMinPlayerId[1] != -1 &&
+                     (TeamMinPlayerId[0] == -1 || TeamMinPlayerId[1] < TeamMinPlayerId[0])))
                 {
                     BestTeam = 1;
                 }
@@ -1932,15 +1944,36 @@ namespace CityGames
             return Result;
         }
 
-        From->Balance -= Offer.OfferCash;
-        To->Balance = SafeAddInt(To->Balance, Offer.OfferCash);
-        To->Balance -= Offer.RequestCash;
-        From->Balance = SafeAddInt(From->Balance, Offer.RequestCash);
+        // Net cash/card deltas so two-way swaps near INT_MAX never lose value.
+        const std::int64_t NetCashFromTo =
+            static_cast<std::int64_t>(Offer.OfferCash) - static_cast<std::int64_t>(Offer.RequestCash);
+        if (NetCashFromTo > 0)
+        {
+            const int Delta = static_cast<int>(NetCashFromTo);
+            From->Balance -= Delta;
+            To->Balance = SafeAddInt(To->Balance, Delta);
+        }
+        else if (NetCashFromTo < 0)
+        {
+            const int Delta = static_cast<int>(-NetCashFromTo);
+            To->Balance -= Delta;
+            From->Balance = SafeAddInt(From->Balance, Delta);
+        }
 
-        From->FreeJailCards -= Offer.OfferFreeJailCards;
-        To->FreeJailCards = SafeAddInt(To->FreeJailCards, Offer.OfferFreeJailCards);
-        To->FreeJailCards -= Offer.RequestFreeJailCards;
-        From->FreeJailCards = SafeAddInt(From->FreeJailCards, Offer.RequestFreeJailCards);
+        const std::int64_t NetCardsFromTo =
+            static_cast<std::int64_t>(Offer.OfferFreeJailCards) - static_cast<std::int64_t>(Offer.RequestFreeJailCards);
+        if (NetCardsFromTo > 0)
+        {
+            const int Delta = static_cast<int>(NetCardsFromTo);
+            From->FreeJailCards -= Delta;
+            To->FreeJailCards = SafeAddInt(To->FreeJailCards, Delta);
+        }
+        else if (NetCardsFromTo < 0)
+        {
+            const int Delta = static_cast<int>(-NetCardsFromTo);
+            To->FreeJailCards -= Delta;
+            From->FreeJailCards = SafeAddInt(From->FreeJailCards, Delta);
+        }
 
         for (const int TileIndex : Offer.OfferTiles)
         {
@@ -2663,10 +2696,46 @@ namespace CityGames
             });
         }
         FEndGameScreenState Screen = BuildEndGameScreen(UiReason, Standings);
-        if (State.bFinished && State.WinnerPlayerId >= 0)
+        if (State.bFinished)
         {
-            // Keep exact WinnerPlayerId from EvaluateMonopolyGameEnd (respects Teams2v2 and full tie-break order).
-            Screen.WinnerPlayerId = State.WinnerPlayerId;
+            std::sort(
+                Screen.Standings.begin(),
+                Screen.Standings.end(),
+                [&State](const FPlayerStandingUi& A, const FPlayerStandingUi& B)
+                {
+                    const bool bActiveA = (!A.bBankrupt && !A.bDisconnected);
+                    const bool bActiveB = (!B.bBankrupt && !B.bDisconnected);
+                    if (bActiveA != bActiveB)
+                    {
+                        return bActiveA;
+                    }
+                    if (IsTeams2v2(State) && State.WinningTeamId != UnassignedTeamId)
+                    {
+                        const bool bTeamWinA = (GetPlayerTeamId(State, A.PlayerId) == State.WinningTeamId);
+                        const bool bTeamWinB = (GetPlayerTeamId(State, B.PlayerId) == State.WinningTeamId);
+                        if (bTeamWinA != bTeamWinB)
+                        {
+                            return bTeamWinA;
+                        }
+                    }
+                    if (A.NetWorth != B.NetWorth)
+                    {
+                        return A.NetWorth > B.NetWorth;
+                    }
+                    if (A.Balance != B.Balance)
+                    {
+                        return A.Balance > B.Balance;
+                    }
+                    return A.PlayerId < B.PlayerId;
+                });
+            for (std::size_t Idx = 0; Idx < Screen.Standings.size(); ++Idx)
+            {
+                Screen.Standings[Idx].Rank = static_cast<int>(Idx) + 1;
+            }
+            if (State.WinnerPlayerId >= 0)
+            {
+                Screen.WinnerPlayerId = State.WinnerPlayerId;
+            }
         }
         return Screen;
     }

@@ -418,6 +418,38 @@ namespace
         EvaluateMonopolyGameEnd(State);
         assert(State.bFinished && State.WinningTeamId == 1 && State.EndReason == EGameEndReason::LastPlayerStanding);
     }
+
+    void TestTradeIntMaxAndEndScreenParity()
+    {
+        // 1) Two-way trade near INT_MAX must not lose cash via sequential clamping.
+        auto TradeState = *MakeInitialMonopolyState(2, EBoardTheme::WorldTour);
+        const int MaxInt = (std::numeric_limits<int>::max)();
+        TradeState.Players[0].Balance = MaxInt;
+        TradeState.Players[1].Balance = MaxInt;
+        FTradeOffer Offer{};
+        Offer.FromPlayerId = 0;
+        Offer.ToPlayerId = 1;
+        Offer.OfferCash = 500;
+        Offer.RequestCash = 500;
+        const auto Tr = TryExecuteTrade(TradeState, Offer);
+        assert(Tr.Status == ETradeStatus::Success);
+        assert(TradeState.Players[0].Balance == MaxInt && TradeState.Players[1].Balance == MaxInt);
+
+        // 2) Teams2v2 end screen ranks winning team player #1 even if a losing-team player is richer individually.
+        FMonopolyPreGameSetup Setup = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 4, EMonopolyEconomyPreset::Classic);
+        Setup.PlayMode = EMatchPlayMode::Teams2v2;
+        auto TeamState = *MakeInitialMonopolyStateFromSetup(Setup);
+        TeamState.Players[0].Balance = 1000; // Team 0 total = 2000
+        TeamState.Players[2].Balance = 1000;
+        TeamState.Players[1].Balance = 1600; // Team 1 total = 1700 (but P1 individually richest)
+        TeamState.Players[3].Balance = 100;
+        TeamState.RoundNumber = TeamState.MaxRounds + 1;
+        EvaluateMonopolyGameEnd(TeamState);
+        assert(TeamState.bFinished && TeamState.WinningTeamId == 0 && TeamState.WinnerPlayerId == 0);
+        const auto Screen = BuildMonopolyEndGameScreen(TeamState);
+        assert(Screen.WinnerPlayerId == 0);
+        assert(!Screen.Standings.empty() && Screen.Standings[0].PlayerId == 0 && Screen.Standings[0].Rank == 1);
+    }
 }
 
 int main()
@@ -432,6 +464,7 @@ int main()
     TestPreGameSetupLiquidationAndRoundWrap();
     TestMortgageTradeAndAuction();
     TestTeams2v2Mode();
+    TestTradeIntMaxAndEndScreenParity();
     std::cout << "PASS: CityMonopolyEngine themes, 5-tier buildings, Round-1 lock, cards, jail, and bankruptcy verified.\n";
     return EXIT_SUCCESS;
 }

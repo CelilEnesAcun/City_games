@@ -326,6 +326,35 @@ namespace
             assert(Session.EndTurn(P1, Err));
             assert(Session.GetSubPhase() == EMonopolyTurnSubPhase::WaitingForRoll);
         }
+
+        // 3) 2v2 borç tasfiyesinde borçlu bCanLiquidateAssets=true / bCanManageAssets=false; takım arkadaşı bCanTransferCashToTeammate=true
+        {
+            FMonopolySession Session;
+            std::string Err;
+            int P0 = -1, P1 = -1, P2 = -1, P3 = -1;
+            assert(Session.RegisterPlayer("A1", true, P0, Err));
+            assert(Session.RegisterPlayer("B1", false, P1, Err));
+            assert(Session.RegisterPlayer("A2", false, P2, Err));
+            assert(Session.RegisterPlayer("B2", false, P3, Err));
+            FMonopolySessionLobbyConfig Cfg;
+            Cfg.Setup = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 4, EMonopolyEconomyPreset::Custom);
+            Cfg.Setup.InitialBalance = 200;
+            Cfg.Setup.IncomeTax = 250;
+            Cfg.Setup.PlayMode = EMatchPlayMode::Teams2v2;
+            assert(Session.ConfigureLobby(Cfg, Err));
+            assert(Session.StartMatch(P0, Err));
+            assert(Session.RollDice(P0, 1, 3, Err)); // #4 Gelir Vergisi (250 > 200)
+            assert(Session.GetSubPhase() == EMonopolyTurnSubPhase::AwaitingDebtLiquidation);
+            const auto DebtorSnap = Session.BuildHudSnapshot(P0);
+            assert(DebtorSnap.LocalActions.bMustResolveDebt);
+            assert(!DebtorSnap.LocalActions.bCanManageAssets);
+            assert(DebtorSnap.LocalActions.bCanLiquidateAssets);
+            assert(DebtorSnap.LocalActions.bCanDeclareBankruptcy);
+            const auto MateSnap = Session.BuildHudSnapshot(P2);
+            assert(MateSnap.LocalActions.bCanTransferCashToTeammate);
+            const auto OppSnap = Session.BuildHudSnapshot(P1);
+            assert(!OppSnap.LocalActions.bCanTransferCashToTeammate);
+        }
     }
 
     void TestDoublesExtraRollAndThreeDoublesJail()
