@@ -189,6 +189,74 @@ namespace
         const auto Bankr = ProcessMonopolyTurn(S4, {0, {1, 2}, false, EJailEscapeAction::RollDoubles});
         assert(Bankr.bAccepted && Bankr.bBankrupted && S4.Players[0].bBankrupt && !S4.Players[0].bInJail);
     }
+
+    void TestPreGameSetupLiquidationAndRoundWrap()
+    {
+        // Presets and custom Starting Cash / Pass-Start Bonus selection.
+        const auto Fast = MakePreGameSetupFromPreset(EBoardTheme::Turkey, 4, EMonopolyEconomyPreset::Fast);
+        assert(ValidatePreGameSetup(Fast).bValid);
+        assert(Fast.InitialBalance == 1000 && Fast.StartBonus == 150 && Fast.IncomeTax == 120);
+        const auto Tycoon = MakePreGameSetupFromPreset(EBoardTheme::Europe, 5, EMonopolyEconomyPreset::Tycoon);
+        assert(ValidatePreGameSetup(Tycoon).bValid);
+        assert(Tycoon.InitialBalance == 2500 && Tycoon.StartBonus == 350);
+
+        FMonopolyPreGameSetup Custom{};
+        Custom.Theme = EBoardTheme::WorldTour;
+        Custom.PlayerCount = 3;
+        Custom.InitialBalance = 1800;
+        Custom.StartBonus = 325;
+        Custom.MaxRounds = 30;
+        Custom.Preset = EMonopolyEconomyPreset::Custom;
+        assert(ValidatePreGameSetup(Custom).bValid);
+        auto State = *MakeInitialMonopolyStateFromSetup(Custom);
+        assert(State.Players[0].Balance == 1800);
+        State.Players[0].TileIndex = 39;
+        const auto Wrap = ProcessMonopolyTurn(State, {0, {1, 1}, false}); // 39 -> 1 (Kahire, no card)
+        assert(Wrap.bPassedStart && Wrap.AmountCredited == 325 && State.Players[0].Balance == 2125);
+
+        // Out-of-range setup values rejected cleanly.
+        FMonopolyPreGameSetup Bad = Custom;
+        Bad.InitialBalance = 100; // < 200
+        assert(!ValidatePreGameSetup(Bad).bValid && !MakeInitialMonopolyStateFromSetup(Bad).has_value());
+        Bad = Custom;
+        Bad.StartBonus = -1;
+        assert(!ValidatePreGameSetup(Bad).bValid);
+        Bad = Custom;
+        Bad.PlayerCount = 6;
+        assert(!ValidatePreGameSetup(Bad).bValid);
+
+        // Asset liquidation (50% refund) + reverse even-building rule.
+        auto Liq = *MakeInitialMonopolyState(2, EBoardTheme::WorldTour);
+        Liq.Players[0].Balance = 2000;
+        Liq.Players[0].CompletedLaps = 1;
+        Liq.RoundNumber = 2;
+        Liq.Owners[1] = 0;
+        Liq.Owners[3] = 0;
+        assert(TryUpgradeProperty(Liq, 0, 1, EBuildingTier::House).Status == EBuildStatus::Success);
+        assert(TryUpgradeProperty(Liq, 0, 3, EBuildingTier::House).Status == EBuildStatus::Success);
+        assert(TryUpgradeProperty(Liq, 0, 1, EBuildingTier::Apartment).Status == EBuildStatus::Success);
+        // Cannot sell tile 3 House while tile 1 is Apartment (spread would be 2).
+        assert(TryDowngradeProperty(Liq, 0, 3).Status == ELiquidationStatus::ViolatesEvenBuildingRule);
+        // Cannot sell land while buildings exist.
+        assert(TrySellPropertyToBank(Liq, 0, 1).Status == ELiquidationStatus::HasBuildingsOnTile);
+        const int BeforeSell = Liq.Players[0].Balance;
+        const auto Down = TryDowngradeProperty(Liq, 0, 1); // Apartment cost=75 -> 50% refund=37
+        assert(Down.Status == ELiquidationStatus::Success && Down.RefundPaid == 37);
+        assert(Liq.Players[0].Balance == BeforeSell + 37 && Liq.BuildingTiers[1] == EBuildingTier::House);
+        assert(TryDowngradeProperty(Liq, 0, 1).Status == ELiquidationStatus::Success);
+        assert(TryDowngradeProperty(Liq, 0, 3).Status == ELiquidationStatus::Success);
+        const auto Sold = TrySellPropertyToBank(Liq, 0, 1); // Land price=60 -> 50% refund=30
+        assert(Sold.Status == ELiquidationStatus::Success && Sold.RefundPaid == 30 && Liq.Owners[1] == UnownedTile);
+
+        // Mid-round elimination must NOT advance RoundNumber before table wraps.
+        auto WrapTest = *MakeInitialMonopolyState(4, EBoardTheme::WorldTour);
+        WrapTest.ActivePlayerSlot = 2;
+        WrapTest.Players[2].bBankrupt = true;
+        AdvanceMonopolyActiveSlot(WrapTest);
+        assert(WrapTest.ActivePlayerSlot == 3 && WrapTest.RoundNumber == 1);
+        AdvanceMonopolyActiveSlot(WrapTest);
+        assert(WrapTest.ActivePlayerSlot == 0 && WrapTest.RoundNumber == 2);
+    }
 }
 
 int main()
@@ -200,6 +268,7 @@ int main()
     TestCardsWrapAndJail();
     TestMaintenanceCardAndBankruptcy();
     TestAuditRegressions();
+    TestPreGameSetupLiquidationAndRoundWrap();
     std::cout << "PASS: CityMonopolyEngine themes, 5-tier buildings, Round-1 lock, cards, jail, and bankruptcy verified.\n";
     return EXIT_SUCCESS;
 }

@@ -25,6 +25,125 @@ namespace CityGames
     inline constexpr int IncomeTaxTileIndex = 4;
     inline constexpr int LuxuryTaxTileIndex = 38;
 
+    inline constexpr int MinSelectableInitialBalance = 200;
+    inline constexpr int MaxSelectableInitialBalance = 100000;
+    inline constexpr int MinSelectableStartBonus = 0;
+    inline constexpr int MaxSelectableStartBonus = 20000;
+    inline constexpr int MinSelectableMaxRounds = 1;
+    inline constexpr int MaxSelectableMaxRounds = 200;
+
+    enum class EMonopolyEconomyPreset : std::uint8_t
+    {
+        Fast,
+        Classic,
+        Tycoon,
+        Custom
+    };
+
+    [[nodiscard]] constexpr std::string_view GetEconomyPresetNameTr(EMonopolyEconomyPreset Preset) noexcept
+    {
+        switch (Preset)
+        {
+        case EMonopolyEconomyPreset::Fast:
+            return "Hızlı";
+        case EMonopolyEconomyPreset::Classic:
+            return "Klasik";
+        case EMonopolyEconomyPreset::Tycoon:
+            return "Zengin";
+        case EMonopolyEconomyPreset::Custom:
+            return "Özel";
+        }
+        return "Klasik";
+    }
+
+    struct FMonopolyPreGameSetup
+    {
+        EBoardTheme Theme = EBoardTheme::WorldTour;
+        int PlayerCount = 4;
+        int InitialBalance = 1500;
+        int StartBonus = 200;
+        int MaxRounds = 40;
+        int IncomeTax = 200;
+        int LuxuryTax = 100;
+        int JailBailFee = 50;
+        EMonopolyEconomyPreset Preset = EMonopolyEconomyPreset::Classic;
+    };
+
+    struct FPreGameValidationResult
+    {
+        bool bValid = false;
+        std::string_view ErrorReason;
+    };
+
+    [[nodiscard]] constexpr FMonopolyPreGameSetup MakePreGameSetupFromPreset(
+        EBoardTheme Theme,
+        int PlayerCount,
+        EMonopolyEconomyPreset Preset) noexcept
+    {
+        FMonopolyPreGameSetup Setup{};
+        Setup.Theme = Theme;
+        Setup.PlayerCount = PlayerCount;
+        Setup.Preset = Preset;
+        switch (Preset)
+        {
+        case EMonopolyEconomyPreset::Fast:
+            Setup.InitialBalance = 1000;
+            Setup.StartBonus = 150;
+            Setup.MaxRounds = 25;
+            Setup.IncomeTax = 120;
+            Setup.LuxuryTax = 75;
+            Setup.JailBailFee = 50;
+            break;
+        case EMonopolyEconomyPreset::Tycoon:
+            Setup.InitialBalance = 2500;
+            Setup.StartBonus = 350;
+            Setup.MaxRounds = 40;
+            Setup.IncomeTax = 200;
+            Setup.LuxuryTax = 100;
+            Setup.JailBailFee = 50;
+            break;
+        case EMonopolyEconomyPreset::Classic:
+        case EMonopolyEconomyPreset::Custom:
+            Setup.InitialBalance = 1500;
+            Setup.StartBonus = 200;
+            Setup.MaxRounds = 40;
+            Setup.IncomeTax = 200;
+            Setup.LuxuryTax = 100;
+            Setup.JailBailFee = 50;
+            break;
+        }
+        return Setup;
+    }
+
+    [[nodiscard]] constexpr FPreGameValidationResult ValidatePreGameSetup(
+        const FMonopolyPreGameSetup& Setup) noexcept
+    {
+        if (Setup.PlayerCount < MinPlayers || Setup.PlayerCount > MaxPlayers)
+        {
+            return FPreGameValidationResult{false, "Oyuncu sayısı 2 ile 5 arasında olmalıdır."};
+        }
+        if (Setup.InitialBalance < MinSelectableInitialBalance ||
+            Setup.InitialBalance > MaxSelectableInitialBalance)
+        {
+            return FPreGameValidationResult{false, "Başlangıç parası 200 ile 100000 arasında olmalıdır."};
+        }
+        if (Setup.StartBonus < MinSelectableStartBonus ||
+            Setup.StartBonus > MaxSelectableStartBonus)
+        {
+            return FPreGameValidationResult{false, "Başlangıç geçiş ödülü 0 ile 20000 arasında olmalıdır."};
+        }
+        if (Setup.MaxRounds < MinSelectableMaxRounds ||
+            Setup.MaxRounds > MaxSelectableMaxRounds)
+        {
+            return FPreGameValidationResult{false, "Maksimum tur sayısı 1 ile 200 arasında olmalıdır."};
+        }
+        if (Setup.IncomeTax < 0 || Setup.LuxuryTax < 0 || Setup.JailBailFee < 0)
+        {
+            return FPreGameValidationResult{false, "Vergi ve kefalet tutarları negatif olamaz."};
+        }
+        return FPreGameValidationResult{true, ""};
+    }
+
     struct FMonopolyEconomyConfig
     {
         int InitialBalance = 1500;
@@ -456,6 +575,22 @@ namespace CityGames
         return State;
     }
 
+    [[nodiscard]] inline std::optional<FMonopolyGameState> MakeInitialMonopolyStateFromSetup(
+        const FMonopolyPreGameSetup& Setup)
+    {
+        if (!ValidatePreGameSetup(Setup).bValid)
+        {
+            return std::nullopt;
+        }
+        FMonopolyEconomyConfig Config{};
+        Config.InitialBalance = Setup.InitialBalance;
+        Config.StartBonus = Setup.StartBonus;
+        Config.IncomeTax = Setup.IncomeTax;
+        Config.LuxuryTax = Setup.LuxuryTax;
+        Config.JailBailFee = Setup.JailBailFee;
+        return MakeInitialMonopolyState(Setup.PlayerCount, Setup.Theme, Config, Setup.MaxRounds);
+    }
+
     [[nodiscard]] inline int CountOwnedInGroup(
         const FMonopolyGameState& State,
         int PlayerId,
@@ -651,33 +786,24 @@ namespace CityGames
         {
             return;
         }
-        int ActiveCount = 0;
-        for (const auto& P : State.Players)
-        {
-            if (!P.bBankrupt && !P.bDisconnected)
-            {
-                ++ActiveCount;
-            }
-        }
-        if (ActiveCount <= 0)
-        {
-            return;
-        }
-
-        ++State.TurnsInCurrentRound;
-        if (State.TurnsInCurrentRound >= ActiveCount)
-        {
-            State.TurnsInCurrentRound = 0;
-            ++State.RoundNumber;
-        }
-
+        const int OldSlot = State.ActivePlayerSlot;
         for (int Step = 1; Step <= Count; ++Step)
         {
-            const int Candidate = (State.ActivePlayerSlot + Step) % Count;
+            const int Candidate = (OldSlot + Step) % Count;
             const auto& Player = State.Players[static_cast<std::size_t>(Candidate)];
             if (!Player.bBankrupt && !Player.bDisconnected)
             {
                 State.ActivePlayerSlot = Candidate;
+                // Only advance RoundNumber when the active slot truly wraps around the table.
+                if (Candidate <= OldSlot)
+                {
+                    ++State.RoundNumber;
+                    State.TurnsInCurrentRound = 0;
+                }
+                else
+                {
+                    ++State.TurnsInCurrentRound;
+                }
                 return;
             }
         }
@@ -896,6 +1022,192 @@ namespace CityGames
             return TryUpgradeProperty(State, PlayerId, TileIndex, Next, Tiles);
         }
         return TryUpgradeProperty(State, PlayerId, TileIndex, EBuildingTier::House, Tiles);
+    }
+
+    enum class ELiquidationStatus : std::uint8_t
+    {
+        Success,
+        GameFinished,
+        InvalidPlayer,
+        InvalidTile,
+        NotOwner,
+        NoBuildingsToSell,
+        HasBuildingsOnTile,
+        GroupHasHighTierBuildings,
+        ViolatesEvenBuildingRule
+    };
+
+    struct FLiquidationResult
+    {
+        ELiquidationStatus Status = ELiquidationStatus::InvalidTile;
+        int PlayerId = -1;
+        int TileIndex = -1;
+        EBuildingTier PreviousTier = EBuildingTier::Land;
+        EBuildingTier NewTier = EBuildingTier::Land;
+        int RefundPaid = 0;
+        int BalanceAfter = 0;
+    };
+
+    // Bankaya 1 kademe bina satisi (%50 iade), ters dengeli yapilasma kuraliyla.
+    [[nodiscard]] inline FLiquidationResult TryDowngradeProperty(
+        FMonopolyGameState& State,
+        int PlayerId,
+        int TileIndex,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles) noexcept
+    {
+        FLiquidationResult Result{};
+        Result.PlayerId = PlayerId;
+        Result.TileIndex = TileIndex;
+
+        if (State.bFinished)
+        {
+            Result.Status = ELiquidationStatus::GameFinished;
+            return Result;
+        }
+        FMonopolyPlayer* Player = FindMonopolyPlayerMutable(State, PlayerId);
+        if (Player == nullptr || Player->bBankrupt || Player->bDisconnected)
+        {
+            Result.Status = ELiquidationStatus::InvalidPlayer;
+            return Result;
+        }
+        Result.BalanceAfter = Player->Balance;
+
+        if (TileIndex < 0 || TileIndex >= TileCount)
+        {
+            Result.Status = ELiquidationStatus::InvalidTile;
+            return Result;
+        }
+        const auto Slot = static_cast<std::size_t>(TileIndex);
+        const auto& Tile = Tiles[Slot];
+        if (Tile.Index != TileIndex || Tile.Kind != ETileKind::Property)
+        {
+            Result.Status = ELiquidationStatus::InvalidTile;
+            return Result;
+        }
+        if (State.Owners[Slot] != PlayerId)
+        {
+            Result.Status = ELiquidationStatus::NotOwner;
+            return Result;
+        }
+
+        const EBuildingTier CurrentTier = State.BuildingTiers[Slot];
+        Result.PreviousTier = CurrentTier;
+        Result.NewTier = CurrentTier;
+        if (CurrentTier == EBuildingTier::Land)
+        {
+            Result.Status = ELiquidationStatus::NoBuildingsToSell;
+            return Result;
+        }
+
+        int MaxSiblingTier = 0;
+        for (std::size_t Other = 0; Other < Tiles.size(); ++Other)
+        {
+            if (Tiles[Other].Kind == ETileKind::Property &&
+                Tiles[Other].GroupId == Tile.GroupId &&
+                State.Owners[Other] == PlayerId)
+            {
+                const int OtherTier = static_cast<int>(State.BuildingTiers[Other]);
+                if (OtherTier > MaxSiblingTier)
+                {
+                    MaxSiblingTier = OtherTier;
+                }
+            }
+        }
+        const int NextTierInt = static_cast<int>(CurrentTier) - 1;
+        if (MaxSiblingTier - NextTierInt > 1)
+        {
+            Result.Status = ELiquidationStatus::ViolatesEvenBuildingRule;
+            return Result;
+        }
+
+        const int TierCost = GetBuildingUpgradeCost(ComputeBuildingPriceSchedule(Tile), CurrentTier);
+        const int Refund = TierCost / 2;
+        const EBuildingTier NextTier = static_cast<EBuildingTier>(static_cast<std::uint8_t>(NextTierInt));
+
+        State.BuildingTiers[Slot] = NextTier;
+        const int Invested = State.InvestedBuildingCost[Slot];
+        State.InvestedBuildingCost[Slot] = (Invested > TierCost) ? (Invested - TierCost) : 0;
+        Player->Balance = SafeAddInt(Player->Balance, Refund);
+
+        Result.Status = ELiquidationStatus::Success;
+        Result.NewTier = NextTier;
+        Result.RefundPaid = Refund;
+        Result.BalanceAfter = Player->Balance;
+        return Result;
+    }
+
+    // Yapisiz (Arsa) mulkun bankaya %50 iade ile satisi.
+    [[nodiscard]] inline FLiquidationResult TrySellPropertyToBank(
+        FMonopolyGameState& State,
+        int PlayerId,
+        int TileIndex,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles) noexcept
+    {
+        FLiquidationResult Result{};
+        Result.PlayerId = PlayerId;
+        Result.TileIndex = TileIndex;
+
+        if (State.bFinished)
+        {
+            Result.Status = ELiquidationStatus::GameFinished;
+            return Result;
+        }
+        FMonopolyPlayer* Player = FindMonopolyPlayerMutable(State, PlayerId);
+        if (Player == nullptr || Player->bBankrupt || Player->bDisconnected)
+        {
+            Result.Status = ELiquidationStatus::InvalidPlayer;
+            return Result;
+        }
+        Result.BalanceAfter = Player->Balance;
+
+        if (TileIndex < 0 || TileIndex >= TileCount)
+        {
+            Result.Status = ELiquidationStatus::InvalidTile;
+            return Result;
+        }
+        const auto Slot = static_cast<std::size_t>(TileIndex);
+        const auto& Tile = Tiles[Slot];
+        if (Tile.Index != TileIndex || Tile.Kind != ETileKind::Property)
+        {
+            Result.Status = ELiquidationStatus::InvalidTile;
+            return Result;
+        }
+        if (State.Owners[Slot] != PlayerId)
+        {
+            Result.Status = ELiquidationStatus::NotOwner;
+            return Result;
+        }
+        if (State.BuildingTiers[Slot] != EBuildingTier::Land)
+        {
+            Result.Status = ELiquidationStatus::HasBuildingsOnTile;
+            return Result;
+        }
+        if (IsBuildableGroup(Tile.GroupId))
+        {
+            for (std::size_t Other = 0; Other < Tiles.size(); ++Other)
+            {
+                if (Other != Slot &&
+                    Tiles[Other].Kind == ETileKind::Property &&
+                    Tiles[Other].GroupId == Tile.GroupId &&
+                    State.Owners[Other] == PlayerId &&
+                    State.BuildingTiers[Other] >= EBuildingTier::Complex)
+                {
+                    Result.Status = ELiquidationStatus::GroupHasHighTierBuildings;
+                    return Result;
+                }
+            }
+        }
+
+        const int Refund = Tile.PurchasePrice / 2;
+        State.Owners[Slot] = UnownedTile;
+        State.BuildingTiers[Slot] = EBuildingTier::Land;
+        State.InvestedBuildingCost[Slot] = 0;
+        Player->Balance = SafeAddInt(Player->Balance, Refund);
+
+        Result.Status = ELiquidationStatus::Success;
+        Result.RefundPaid = Refund;
+        Result.BalanceAfter = Player->Balance;
+        return Result;
     }
 
     [[nodiscard]] inline FCardResolution DrawAndApplyCard(
@@ -1260,7 +1572,8 @@ namespace CityGames
                 const int OwnerId = State.Owners[Slot];
                 if (OwnerId == UnownedTile)
                 {
-                    if (Input.bWantsToBuy && Active.Balance >= Tile.PurchasePrice)
+                    // Auto-buy only on the player's own dice landing, never unexpectedly via card movement.
+                    if (Chain == 0 && Input.bWantsToBuy && Active.Balance >= Tile.PurchasePrice)
                     {
                         Active.Balance -= Tile.PurchasePrice;
                         State.Owners[Slot] = Active.PlayerId;

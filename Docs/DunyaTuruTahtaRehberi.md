@@ -42,7 +42,7 @@ Bu rehber **Issue #30** kapsamında hazırlanan **3 seçilebilir tema** (`Dünya
 | 17 | Topluluk Kasası 2 | `Community` | 0 | — | — | Kart çek |
 | 18 | **Roma** | `Property` | 4 | 180 | 28 | 100 / 150 / 200 / 300 |
 | 19 | **İstanbul** | `Property` | 4 | 200 | 32 | 100 / 150 / 200 / 300 |
-| 20 | **Ücretsiz Park** | `FreeParking` | 0 | — | — | Bekleme |
+| 20 | **Ücretsiz Park** | `FreeParking` | 0 | — | — | İşlem yok / güvenli durak |
 | 21 | Sidney | `Property` | 5 | 220 | 36 | 150 / 225 / 300 / 450 |
 | 22 | Şans Kartı 2 | `Chance` | 0 | — | — | Kart çek |
 | 23 | Auckland | `Property` | 5 | 220 | 36 | 150 / 225 / 300 / 450 |
@@ -65,14 +65,23 @@ Bu rehber **Issue #30** kapsamında hazırlanan **3 seçilebilir tema** (`Dünya
 
 ---
 
-## 3. Yapılaşma ve 1. Tur Kilidi (`Shared/CityMonopolyEngine.h`)
+## 3. Oyun Öncesi Ekonomi Seçimi ve Yapılaşma (`Shared/CityMonopolyEngine.h`)
 
-- **Başlangıç bakiyesi:** `1500` · **Başlangıç geçiş bonusu:** `+200`
+Oyuncular maça başlamadan önce **tema (`Dünya Turu` / `Avrupa` / `Türkiye`)**, **başlangıç parası (`InitialBalance`: `200..100000`)**, **başlangıç geçiş ödülü (`StartBonus`: `0..20000`)**, **maksimum tur (`1..200`)** ve **ekonomi profilini (`EMonopolyEconomyPreset`)** seçebilir (`ValidatePreGameSetup` + `MakeInitialMonopolyStateFromSetup`):
+
+| Profil | Başlangıç Parası | Başlangıç Geçiş Ödülü | Gelir / Lüks Vergisi | Maks. Tur |
+| --- | --- | --- | --- | --- |
+| **Hızlı (`Fast`)** | `1000` | `+150` | `120 / 75` | `25` |
+| **Klasik (`Classic`)** | `1500` | `+200` | `200 / 100` | `40` |
+| **Zengin (`Tycoon`)** | `2500` | `+350` | `200 / 100` | `40` |
+| **Özel (`Custom`)** | Seçilen değer | Seçilen değer | Seçilen değer | Seçilen değer |
+
 - **5 kademe:** `Arsa (1x, tam grupta 2x)` → `Ev (3x)` → `Apartman (6x)` → `Site (10x)` → `Gökdelen (16x)`.
 - **Adım adım kural:** Seviye atlanamaz (`CannotSkipTier`).
 - **1. tur / ilk lap kilidi:** `CompletedLaps < 1` veya `RoundNumber < 2` iken `Site` ve `Gökdelen` kurulumu **`HighTierLockedOnFirstRound`** ile reddedilir.
 - **Tam renk grubu ve dengeli yapılaşma:** `Site` ve `Gökdelen` tam renk grubu sahipliği (`RequiresFullGroup`) ister; aynı grupta sahibi olunan arsalar arasında en fazla **1 seviye** fark olabilir (`ViolatesEvenBuildingRule`).
-- **İflas/ayrılma:** Oyuncunun mülkleri serbest kalır ve yapı kademeleri `Arsa` seviyesine sıfırlanır.
+- **Bankaya satış / tasfiye (`%50` iade):** Oyuncular `TryDowngradeProperty` ile bina kademesini (`%50` iade, ters dengeli yapılaşma kuralıyla), `TrySellPropertyToBank` ile yapısız `Arsa` mülkünü (`%50` iade) bankaya satabilir.
+- **İflas/ayrılma:** Oyuncunun mülkleri serbest kalır ve yapı kademeleri `Arsa` seviyesine sıfırlanır. Hapishanedeki mal sahibi kira almaya devam eder.
 
 ---
 
