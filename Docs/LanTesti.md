@@ -1,0 +1,36 @@
+# İki bilgisayarda LAN testi
+
+İki Windows bilgisayarda aynı Win64 **Development** paketini ve aynı depo sürümünü kullan. Yayımlanmış [v0.1-lan-test](https://github.com/CelilEnesAcun/City_games/releases/tag/v0.1-lan-test) paketi `8ded6bf` koduna ait. Bu pakette sonraki maç başlatma ve piyon düzeltmeleri yok. Bu düzeltmelerin kabulü için güncel koddan yeniden paket almak gerekiyor.
+
+## Üç turluk otomatik kontrol
+
+1. İki makinede de paketi tamamen çıkar. PowerShell'de depo köküne geç. Komutlardaki oyun yolunu ve örnek IP adresini kendi ortamına göre değiştir.
+2. İstemci komutunu önceden hazırla. Her iki komutun sonuna `-Preview` ekleyerek oyunu açmadan parametreleri denetleyebilirsin.
+3. İlk PC'de sunucuyu başlat.
+
+```powershell
+.\Scripts\RunLanCheck.ps1 -Role host -GameExe 'D:\CityGames\CityGames.exe'
+```
+
+4. Harita açılınca ikinci PC'de istemciyi başlat. Senaryo 35 saniyede zaman aşımına uğrar. Varsayılan port 7777. İstersen iki komuta da aynı `-Port` değerini ekle.
+
+```powershell
+.\Scripts\RunLanCheck.ps1 -Role client -ServerAddress 192.168.1.20 -GameExe 'D:\CityGames\CityGames.exe'
+```
+
+5. Başlatıcı DirectX 11 kullanır. Paket içindeki test modu iki oyuncu gelince satın alma, kira ve 39 → 0 → 1 geçişini oynatır. İki süreç de kendiliğinden kapanır. Her bilgisayarda `Saved/CityGamesLogs/` altında zaman damgalı bir rapor oluşur.
+6. İki raporu aynı bilgisayarda topla. Aşağıdaki örnekteki adları gerçek dosya adlarıyla değiştir. Ubuntu'da `python` yerine `python3` kullanılabilir.
+
+```powershell
+python Scripts/compare_lan.py Saved/CityGamesLogs/host.txt Saved/CityGamesLogs/client.txt
+```
+
+Çıkış kodu `0` eşleşme, `1` farklı sonuç, `2` geçersiz veya eksik dosya anlamına gelir. Üçüncü turun sonunda P0 için 652 ve P1 için 488 beklenir. İki dosyadaki oyuncu adları ve son özet de aynı olmalı. Gerçek kişi ve makine adlarını paylaşmadan önce iki kayıtta aynı takma adları kullan.
+
+## Manuel kabul
+
+- İki fiziksel bilgisayardaki üç turluk testin ardından farklı bir oturumda 4–5 oyuncuyla dene. Tek PC üzerinde çalışan iki süreç yalnızca yerel bağlantıyı doğrular.
+- Beş kişilik lobide bir misafir ayrılsın ve biri yeniden katılsın. Beş farklı piyon etiketi görünmeli. Bir oyuncu oyun sırasında ayrıldığında diğer oyuncuların görünümü değişmemeli.
+- Kurucu `CityStartMatch 500 40` ile maçı başlatsın. İlk satın alma teklifinde ve ilk tur sonunda komutu yinelemek teklifi, mülkleri, bakiyeleri ya da geçmişi sıfırlamamalı.
+- İflas, kopma ve tur sınırında kazananı ve sıralamayı karşılaştır. Her iki makinede aynı tur tamamlandıktan sonra `CityExportLog host.txt` ve `CityExportLog client.txt` kullan. Bu dosyalar oyunun kendi `Saved/CityGamesLogs` klasörüne yazılır.
+- Test edilen commit'i, paket sürümünü, oyuncu sayısını, kullanılan grafik modunu ve varsa ilk farkı kaydet. DirectX 12'de siyah görüntü sorununu ayrıca yeniden dene.
