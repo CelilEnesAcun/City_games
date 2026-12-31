@@ -9,6 +9,7 @@
 #include "CityLanLobbyUi.h"
 #include "CityTurnHud.h"
 
+#include "Camera/CameraActor.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -100,12 +101,15 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
         CachedBoard = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass()));
     }
 
-    if (AActor* CurrentTarget = GetViewTarget(); !Cast<ABoardGenerator>(CurrentTarget))
+    if (!bCaptureActive)
     {
-        if (CachedBoard.IsValid())
+        if (AActor* CurrentTarget = GetViewTarget(); !Cast<ABoardGenerator>(CurrentTarget))
         {
-            bAutoManageActiveCameraTarget = false;
-            SetViewTarget(CachedBoard.Get());
+            if (CachedBoard.IsValid())
+            {
+                bAutoManageActiveCameraTarget = false;
+                SetViewTarget(CachedBoard.Get());
+            }
         }
     }
 
@@ -238,6 +242,69 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 GS->EndReason = ECityEndReason::MaxRoundsReached;
                 GS->WinnerPlayerId = Hud->WinnerPlayerId;
             }
+            else if (CaptureMode.Equals(TEXT("worldtour_board"), ESearchCase::IgnoreCase))
+            {
+                if (Hud)
+                {
+                    Hud->bShowHUD = false;
+                }
+                Board->RebuildCityLandmarks();
+                if (GM)
+                {
+                    GM->StartMatchWithPlayers(FiveNames, 1500, 40);
+                    GM->SetPlayerTileIndexForTest(0, 19);
+                    GM->SetPlayerTileIndexForTest(1, 32);
+                    GM->SetPlayerTileIndexForTest(2, 34);
+                    GM->SetPlayerTileIndexForTest(3, 0);
+                    GM->SetPlayerTileIndexForTest(4, 10);
+                }
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+            }
+            else if (CaptureMode.StartsWith(TEXT("worldtour_closeup_"), ESearchCase::IgnoreCase))
+            {
+                if (Hud)
+                {
+                    Hud->bShowHUD = false;
+                }
+                Board->RebuildCityLandmarks();
+                int32 TargetTile = 19;
+                double SideSign = 1.0; // Istanbul on right edge (+X); Paris/Londra on left edge (-X)
+                if (CaptureMode.EndsWith(TEXT("paris"), ESearchCase::IgnoreCase))
+                {
+                    TargetTile = 32;
+                    SideSign = -1.0;
+                }
+                else if (CaptureMode.EndsWith(TEXT("londra"), ESearchCase::IgnoreCase))
+                {
+                    TargetTile = 34;
+                    SideSign = -1.0;
+                }
+
+                if (GM)
+                {
+                    GM->StartMatchWithPlayers(FiveNames, 1500, 40);
+                    GM->SetPlayerTileIndexForTest(0, TargetTile);
+                    GM->SetPlayerTileIndexForTest(1, 0);
+                    GM->SetPlayerTileIndexForTest(2, 10);
+                    GM->SetPlayerTileIndexForTest(3, 20);
+                    GM->SetPlayerTileIndexForTest(4, 30);
+                }
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+
+                FVector TileCenter = FVector::ZeroVector;
+                if (Board->GetTileWorldCenter(TargetTile, TileCenter))
+                {
+                    // Oblique 3/4 view from inside the board showing landmark facade, P1 pawn, and city label side-by-side.
+                    const FVector LookTarget = TileCenter + FVector(SideSign * 14.0, -8.0, 48.0);
+                    const FVector CamLoc = TileCenter + FVector(-SideSign * 185.0, -320.0, 175.0);
+                    const FRotator CamRot = (LookTarget - CamLoc).Rotation();
+                    if (ACameraActor* CamActor = World->SpawnActor<ACameraActor>(CamLoc, CamRot))
+                    {
+                        bAutoManageActiveCameraTarget = false;
+                        SetViewTarget(CamActor);
+                    }
+                }
+            }
 
             bCaptureScenePrepared = true;
             CaptureTimerSec = 0.0f;
@@ -245,7 +312,8 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
         }
 
         CaptureTimerSec += DeltaTime;
-        if (!bCaptureRequested && CaptureTimerSec >= 1.2f)
+        const float MinWaitSec = CaptureMode.StartsWith(TEXT("worldtour_"), ESearchCase::IgnoreCase) ? 3.0f : 1.2f;
+        if (!bCaptureRequested && CaptureTimerSec >= MinWaitSec)
         {
             FPaths::MakeStandardFilename(CaptureOutPath);
             FScreenshotRequest::RequestScreenshot(CaptureOutPath, /*bShowUI=*/true, /*bAddFilenameSuffix=*/false);
