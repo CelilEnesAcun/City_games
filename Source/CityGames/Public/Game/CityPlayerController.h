@@ -27,6 +27,7 @@ public:
     int32 GetEffectiveCityPlayerId() const;
 
     virtual void BeginPlay() override;
+    virtual void SetupInputComponent() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void PlayerTick(float DeltaTime) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -186,6 +187,13 @@ public:
     static FString SanitizeExportLogFileName(const FString& FileName);
 
 private:
+    const ACityGameState* GetClassicGameState() const;
+    void HostLanFromKeyboard();
+    void StartLanMatchFromKeyboard();
+    void RollFromKeyboard();
+    void BuyFromKeyboard();
+    void PassFromKeyboard();
+    void ReturnToLobbyFromKeyboard();
     int32 ResolveEffectivePlayerId() const;
     void HandleAutomationTick(float DeltaTime);
 
