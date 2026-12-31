@@ -12,10 +12,12 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
 #include "Pawn/CityPawn.h"
+#include "Sound/SoundWave.h"
 #include "UObject/ConstructorHelpers.h"
 
 #include "CityBoardView.h"
@@ -398,6 +400,29 @@ ABoardGenerator::ABoardGenerator()
     {
         CachedCardDeckMesh = CardDeckFinder.Object;
     }
+
+    auto RegisterSfx = [this](CityGames::ECitySfxKind Kind, const TCHAR* Path)
+    {
+        ConstructorHelpers::FObjectFinder<USoundWave> Finder(Path);
+        if (Finder.Succeeded())
+        {
+            CachedSfxSounds.Add(static_cast<int32>(Kind), Finder.Object);
+        }
+    };
+    RegisterSfx(CityGames::ECitySfxKind::DiceRoll,       TEXT("/Game/Audio/SFX/SFX_DiceRoll.SFX_DiceRoll"));
+    RegisterSfx(CityGames::ECitySfxKind::PawnHop,        TEXT("/Game/Audio/SFX/SFX_PawnHop.SFX_PawnHop"));
+    RegisterSfx(CityGames::ECitySfxKind::BuyProperty,    TEXT("/Game/Audio/SFX/SFX_BuyProperty.SFX_BuyProperty"));
+    RegisterSfx(CityGames::ECitySfxKind::RentPay,        TEXT("/Game/Audio/SFX/SFX_RentPay.SFX_RentPay"));
+    RegisterSfx(CityGames::ECitySfxKind::BuildUpgrade,   TEXT("/Game/Audio/SFX/SFX_BuildUpgrade.SFX_BuildUpgrade"));
+    RegisterSfx(CityGames::ECitySfxKind::BuildDowngrade, TEXT("/Game/Audio/SFX/SFX_BuildUpgrade.SFX_BuildUpgrade"));
+    RegisterSfx(CityGames::ECitySfxKind::CardDraw,       TEXT("/Game/Audio/SFX/SFX_CardDraw.SFX_CardDraw"));
+    RegisterSfx(CityGames::ECitySfxKind::AuctionBid,     TEXT("/Game/Audio/SFX/SFX_AuctionBid.SFX_AuctionBid"));
+    RegisterSfx(CityGames::ECitySfxKind::AuctionWin,     TEXT("/Game/Audio/SFX/SFX_BuyProperty.SFX_BuyProperty"));
+    RegisterSfx(CityGames::ECitySfxKind::JailBuzzer,     TEXT("/Game/Audio/SFX/SFX_JailBuzzer.SFX_JailBuzzer"));
+    RegisterSfx(CityGames::ECitySfxKind::Bankrupt,       TEXT("/Game/Audio/SFX/SFX_Bankrupt.SFX_Bankrupt"));
+    RegisterSfx(CityGames::ECitySfxKind::Victory,        TEXT("/Game/Audio/SFX/SFX_Victory.SFX_Victory"));
+    RegisterSfx(CityGames::ECitySfxKind::StartPass,      TEXT("/Game/Audio/SFX/SFX_BuyProperty.SFX_BuyProperty"));
+    RegisterSfx(CityGames::ECitySfxKind::UiClick,        TEXT("/Game/Audio/SFX/SFX_PawnHop.SFX_PawnHop"));
 }
 
 void ABoardGenerator::OnConstruction(const FTransform& Transform)
@@ -416,6 +441,10 @@ void ABoardGenerator::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
     const double Dt = static_cast<double>(DeltaTime);
+    if (FMath::IsFinite(Dt) && Dt > 0.0)
+    {
+        AudioClockSec += Dt;
+    }
     TickDiceAnimation(Dt);
     TickBuildingAnimations(Dt);
     TickStartPassFlash(Dt);
@@ -1218,6 +1247,7 @@ void ABoardGenerator::TriggerDiceRollAnimation(int32 FinalDie1, int32 FinalDie2,
 
     UpdateDiceRestingTransform();
     TickDiceAnimation(0.0);
+    PlayBoardSfx(static_cast<int32>(CityGames::ECitySfxKind::DiceRoll));
 }
 
 double ABoardGenerator::GetDiceAnimProgress() const
@@ -1286,6 +1316,7 @@ void ABoardGenerator::TriggerStartPassFlash(double DurationSec)
     StartFlashDurationSec = FMath::Clamp(SafeDur, 0.2, 2.5);
     StartFlashRemainingSec = StartFlashDurationSec;
     TickStartPassFlash(0.0);
+    PlayBoardSfx(static_cast<int32>(CityGames::ECitySfxKind::StartPass));
 }
 
 void ABoardGenerator::TickStartPassFlash(double DeltaTime)
@@ -2081,6 +2112,13 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
         if (Ev.Seq > LastProcessedVisualEventSeq)
         {
             LastProcessedVisualEventSeq = Ev.Seq;
+        }
+
+        const CityGames::ECitySfxKind MappedSfx = CityGames::MapVisualEventToSfx(
+            static_cast<CityGames::EMonopolyVisualEventKind>(static_cast<uint8>(Ev.Kind)));
+        if (MappedSfx != CityGames::ECitySfxKind::None)
+        {
+            PlayBoardSfx(static_cast<int32>(MappedSfx));
         }
 
         switch (Ev.Kind)
@@ -3006,4 +3044,50 @@ void ABoardGenerator::SyncMonopolyTilesFromSnapshot(const TArray<FCityMonopolyTi
             UpdateTileMortgageVisual(T.TileIndex, T.bMortgaged);
         }
     }
+}
+
+bool ABoardGenerator::PlayBoardSfx(int32 SfxKindId)
+{
+    if (SfxKindId <= 0 || SfxKindId >= static_cast<int32>(CityGames::ECitySfxKind::Count))
+    {
+        return false;
+    }
+    const CityGames::ECitySfxKind Kind = static_cast<CityGames::ECitySfxKind>(static_cast<uint8>(SfxKindId));
+    float Gain = 0.0f;
+    const double NowSec = (GetWorld() && GetWorld()->IsGameWorld()) ? GetWorld()->GetTimeSeconds() : AudioClockSec;
+    AudioClockSec = FMath::Max(AudioClockSec, NowSec);
+    if (!AudioScheduler.TryAcceptCue(Kind, AudioClockSec, AudioMixConfig, Gain))
+    {
+        return false;
+    }
+    ++PlayedSfxCount;
+    LastPlayedSfxKind = SfxKindId;
+    if (!IsRunningCommandlet())
+    {
+        if (UWorld* World = GetWorld(); World && World->IsGameWorld())
+        {
+            if (USoundWave* Sound = CachedSfxSounds.FindRef(SfxKindId).Get())
+            {
+                const float Pitch = (Kind == CityGames::ECitySfxKind::BuildDowngrade) ? 0.78f :
+                                    (Kind == CityGames::ECitySfxKind::StartPass) ? 1.15f : 1.0f;
+                UGameplayStatics::PlaySound2D(World, Sound, Gain, Pitch);
+            }
+        }
+    }
+    return true;
+}
+
+void ABoardGenerator::SetAudioMuted(bool bMute)
+{
+    AudioMixConfig.bMuted = bMute;
+}
+
+bool ABoardGenerator::ToggleAudioMute()
+{
+    return CityGames::ToggleAudioMute(AudioMixConfig);
+}
+
+bool ABoardGenerator::IsAudioMuted() const
+{
+    return AudioMixConfig.bMuted;
 }

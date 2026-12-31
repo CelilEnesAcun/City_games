@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "CityCardUiModel.h"
 #include "CityGamesTypes.h"
+#include "CityAudioModel.h"
 #include "BoardGenerator.generated.h"
 
 class ACityPawn;
@@ -13,6 +14,7 @@ class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USceneComponent;
+class USoundWave;
 class USkyLightComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -195,6 +197,24 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "Board|Monopoly")
     int32 GetCityColorStripCount() const { return TileColorStripComponents.Num(); }
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Audio")
+    bool PlayBoardSfx(int32 SfxKindId);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Audio")
+    void SetAudioMuted(bool bMute);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Audio")
+    bool ToggleAudioMute();
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Audio")
+    bool IsAudioMuted() const;
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Audio")
+    int32 GetPlayedSfxCount() const { return PlayedSfxCount; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Audio")
+    int32 GetLastPlayedSfxKind() const { return LastPlayedSfxKind; }
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
     void UpdateTileOwnershipVisual(int32 TileIndex, int32 OwnerPlayerId, int32 OwnerProfileIndex, bool bAnimate = true);
@@ -510,6 +530,15 @@ private:
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> CachedCardDeckMesh;
+
+    UPROPERTY()
+    TMap<int32, TObjectPtr<USoundWave>> CachedSfxSounds;
+
+    CityGames::FAudioMixConfig AudioMixConfig;
+    CityGames::FAudioCueScheduler AudioScheduler;
+    double AudioClockSec = 0.0;
+    int32 PlayedSfxCount = 0;
+    int32 LastPlayedSfxKind = 0;
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UStaticMeshComponent>> DiePipComponents;

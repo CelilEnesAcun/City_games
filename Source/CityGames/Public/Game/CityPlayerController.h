@@ -250,6 +250,15 @@ public:
     UFUNCTION(Exec)
     void CityJoinLan(const FString& Address, int32 Port = 7777);
 
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Audio")
+    bool ToggleAudioMute();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Audio")
+    void SetAudioMuted(bool bMute);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Audio")
+    bool IsAudioMuted() const;
+
     static FString BuildHostListenTravelUrl(int32 Port, bool bMonopoly = false);
     static FString SanitizeExportLogFileName(const FString& FileName);
 
@@ -266,6 +275,7 @@ private:
     void ResetCameraFromKeyboard();
     void ZoomCameraInFromWheel();
     void ZoomCameraOutFromWheel();
+    void ToggleAudioMuteFromKeyboard();
     int32 ResolveEffectivePlayerId() const;
     void HandleAutomationTick(float DeltaTime);
     void AttachMenuOverlay();
@@ -285,6 +295,7 @@ private:
     FString LastAnimBanner;
     int32 ActiveHostPort = 7777;
     bool bDisplayNameSyncedToServer = false;
+    bool bLocalAudioMuted = false;
     FString LastSyncedDisplayName;
 
     bool bRollRequestInFlight = false;

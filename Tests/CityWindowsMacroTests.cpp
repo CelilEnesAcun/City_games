@@ -16,6 +16,7 @@
 #define min(a, b) (((a) < (b)) ? (a) : (b))
 #define max(a, b) (((a) > (b)) ? (a) : (b))
 
+#include "../Shared/CityAudioModel.h"
 #include "../Shared/CityCardUiModel.h"
 #include "../Shared/CityDiceMovement.h"
 #include "../Shared/CityEconomy.h"
@@ -113,6 +114,16 @@ int main()
         std::cerr << "CityLanDiscoveryProtocol macro compatibility check failed\n";
         return EXIT_FAILURE;
     }
-    std::cout << "PASS: all 11 shared headers compile and pass with Windows min/max macros defined.\n";
+    CityGames::FAudioMixConfig AudioCfg;
+    CityGames::FAudioCueScheduler AudioSched;
+    float AudioGain = 0.0f;
+    if (CityGames::MapVisualEventToSfx(CityGames::EMonopolyVisualEventKind::PropertyPurchased) != CityGames::ECitySfxKind::BuyProperty ||
+        !AudioSched.TryAcceptCue(CityGames::ECitySfxKind::BuyProperty, 0.5, AudioCfg, AudioGain) ||
+        AudioGain <= 0.0f)
+    {
+        std::cerr << "CityAudioModel macro compatibility check failed\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "PASS: all 12 shared headers compile and pass with Windows min/max macros defined.\n";
     return EXIT_SUCCESS;
 }

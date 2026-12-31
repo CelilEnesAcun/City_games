@@ -430,9 +430,12 @@ bool ACityPawn::AdvanceHopAnimation(double DeltaTime)
             }
         }
     }
-
     if (Sample.bFinished)
     {
+        if (ABoardGenerator* Board = HopOwnerBoard.Get())
+        {
+            Board->PlayBoardSfx(static_cast<int32>(CityGames::ECitySfxKind::PawnHop));
+        }
         SetActorLocation(HopTargets.Last());
         bHopping = false;
         HopTargets.Empty();

@@ -818,4 +818,63 @@ bool FCityGamesIssue89BoardPropsOwnershipAndNarrowIsoTest::RunTest(const FString
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue95AudioSfxAndMuteTest,
+    "CityGames.Issue95.AudioSfxAndMute",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue95AudioSfxAndMuteTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue95AudioWorld"));
+    if (!TestNotNull(TEXT("Issue95 world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+    Board->RebuildBoard();
+    TestFalse(TEXT("Audio unmuted by default"), Board->IsAudioMuted());
+    TestEqual(TEXT("Zero SFX played initially"), Board->GetPlayedSfxCount(), 0);
+
+    // Dice roll plays DiceRoll SFX.
+    Board->TriggerDiceRollAnimation(2, 4, 0.4);
+    TestEqual(TEXT("DiceRoll incremented played SFX count"), Board->GetPlayedSfxCount(), 1);
+    TestEqual(TEXT("Last SFX kind is DiceRoll"), Board->GetLastPlayedSfxKind(), static_cast<int32>(CityGames::ECitySfxKind::DiceRoll));
+
+    // Cooldown prevents duplicate DiceRoll burst immediately.
+    Board->TriggerDiceRollAnimation(3, 5, 0.4);
+    TestEqual(TEXT("Cooldown blocked duplicate DiceRoll SFX"), Board->GetPlayedSfxCount(), 1);
+
+    // Distinct event (PropertyPurchased) plays immediately.
+    FCityMonopolyVisualEvent BuyEv;
+    BuyEv.Seq = 1;
+    BuyEv.Kind = ECityMonopolyVisualEventKind::PropertyPurchased;
+    BuyEv.PrimaryPlayerId = 0;
+    BuyEv.TileIndex = 3;
+    Board->ApplyMonopolyVisualEvents({ BuyEv });
+    TestEqual(TEXT("PropertyPurchased played BuyProperty SFX"), Board->GetPlayedSfxCount(), 2);
+    TestEqual(TEXT("Last SFX kind is BuyProperty"), Board->GetLastPlayedSfxKind(), static_cast<int32>(CityGames::ECitySfxKind::BuyProperty));
+
+    // Mute blocks further cues.
+    TestTrue(TEXT("ToggleAudioMute mutes"), Board->ToggleAudioMute());
+    TestTrue(TEXT("IsAudioMuted returns true"), Board->IsAudioMuted());
+    Board->TriggerStartPassFlash(0.5);
+    TestEqual(TEXT("Muted board suppressed StartPass SFX"), Board->GetPlayedSfxCount(), 2);
+
+    // Unmute allows playback again.
+    TestFalse(TEXT("ToggleAudioMute unmutes"), Board->ToggleAudioMute());
+    Board->TriggerStartPassFlash(0.5);
+    TestEqual(TEXT("Unmuted board played StartPass SFX"), Board->GetPlayedSfxCount(), 3);
+
+    return true;
+}
+
 #endif
