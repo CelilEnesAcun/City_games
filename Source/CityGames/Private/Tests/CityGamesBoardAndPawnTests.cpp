@@ -358,6 +358,25 @@ bool FCityGamesWorldTourLandmarksTest::RunTest(const FString&)
             DistSq >= FMath::Square(PawnRadius - 0.5));
     }
 
+    // PR #39 review regression: repeated RebuildBoard() reuses existing components, and Clear+Rebuild allocates unique FNames without collision.
+    UStaticMeshComponent* FirstIstanbulComp = Board->CityLandmarkComponents.FindRef(19).Get();
+    const FName FirstIstanbulName = FirstIstanbulComp ? FirstIstanbulComp->GetFName() : NAME_None;
+    Board->RebuildBoard();
+    Board->RebuildBoard();
+    TestEqual(TEXT("Repeated RebuildBoard keeps three landmarks"), Board->GetCityLandmarkCount(), 3);
+    TestEqual(TEXT("Repeated RebuildBoard keeps three labels"), Board->CityLabelComponents.Num(), 3);
+    TestEqual(TEXT("Repeated RebuildBoard reuses tile 19 component"), Board->CityLandmarkComponents.FindRef(19).Get(), FirstIstanbulComp);
+
+    Board->ClearCityLandmarks();
+    TestEqual(TEXT("ClearCityLandmarks empties landmarks"), Board->GetCityLandmarkCount(), 0);
+    Board->RebuildBoard();
+    TestEqual(TEXT("RebuildBoard after Clear recreates three landmarks"), Board->GetCityLandmarkCount(), 3);
+    UStaticMeshComponent* RecreatedIstanbulComp = Board->CityLandmarkComponents.FindRef(19).Get();
+    if (TestNotNull(TEXT("Recreated tile 19 component valid"), RecreatedIstanbulComp))
+    {
+        TestTrue(TEXT("Recreated tile 19 component has unique FName before GC"), RecreatedIstanbulComp->GetFName() != FirstIstanbulName);
+    }
+
     return true;
 }
 

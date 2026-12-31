@@ -175,6 +175,7 @@ private:
 
     bool bHasShowcasePawns = false;
     bool bShowcaseFiveOnSameTile = false;
+    bool bCityMeshFallbackAttempted[3] = { false, false, false };
     int32 LastCameraViewportWidth = 0;
     int32 LastCameraViewportHeight = 0;
 };

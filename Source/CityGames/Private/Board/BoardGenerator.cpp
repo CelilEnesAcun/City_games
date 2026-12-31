@@ -538,10 +538,9 @@ void ABoardGenerator::ClearCityLandmarks()
 
 void ABoardGenerator::RebuildCityLandmarks()
 {
-    ClearCityLandmarks();
-
     if (!(TileSize > 0.0) || !std::isfinite(TileSize) || !std::isfinite(TileHeight))
     {
+        ClearCityLandmarks();
         return;
     }
 
@@ -555,26 +554,37 @@ void ABoardGenerator::RebuildCityLandmarks()
     {
         int32 TileIndex;
         const TCHAR* LabelText;
-        UStaticMesh* CachedMesh;
+        TObjectPtr<UStaticMesh>& CachedMesh;
         const TCHAR* MeshPath;
         double SideSign;   // +1: landmark on +X (outer Edge 1), -1: landmark on -X (outer Edge 3)
         float YawDeg;      // front (+X) faces inward toward board center
     };
 
-    const FCityLandmarkSpec Specs[] = {
-        { 19, TEXT("ISTANBUL"), CachedCityMeshIstanbul.Get(), IstanbulMeshPath,  1.0, 180.0f },
-        { 32, TEXT("PARIS"),    CachedCityMeshParis.Get(),    ParisMeshPath,    -1.0,   0.0f },
-        { 34, TEXT("LONDRA"),   CachedCityMeshLondra.Get(),   LondraMeshPath,   -1.0,   0.0f },
+    FCityLandmarkSpec Specs[3] = {
+        { 19, TEXT("ISTANBUL"), CachedCityMeshIstanbul, IstanbulMeshPath,  1.0, 180.0f },
+        { 32, TEXT("PARIS"),    CachedCityMeshParis,    ParisMeshPath,    -1.0,   0.0f },
+        { 34, TEXT("LONDRA"),   CachedCityMeshLondra,   LondraMeshPath,   -1.0,   0.0f },
     };
 
     const double ScaleRatio = 0.94 * (TileSize / 200.0);
     const double LandmarkOffsetX = 0.30 * TileSize;
     // Place city name just inside the board's inner rim with generous clearance so neither landmark nor center pawn occludes it.
     const double LabelOffsetX = 0.95 * TileSize;
+    TSet<int32> ActiveTiles;
 
-    for (const FCityLandmarkSpec& Spec : Specs)
+    for (int32 SpecIdx = 0; SpecIdx < 3; ++SpecIdx)
     {
-        UStaticMesh* Mesh = Spec.CachedMesh ? Spec.CachedMesh : LoadObject<UStaticMesh>(nullptr, Spec.MeshPath);
+        FCityLandmarkSpec& Spec = Specs[SpecIdx];
+        UStaticMesh* Mesh = Spec.CachedMesh.Get();
+        if (!Mesh && !bCityMeshFallbackAttempted[SpecIdx])
+        {
+            bCityMeshFallbackAttempted[SpecIdx] = true;
+            Mesh = LoadObject<UStaticMesh>(nullptr, Spec.MeshPath);
+            if (Mesh)
+            {
+                Spec.CachedMesh = Mesh;
+            }
+        }
         if (!Mesh)
         {
             continue;
@@ -586,37 +596,103 @@ void ABoardGenerator::RebuildCityLandmarks()
             continue;
         }
 
-        const FName MeshCompName(*FString::Printf(TEXT("CityLandmark_%d"), Spec.TileIndex));
-        UStaticMeshComponent* MeshComp = NewObject<UStaticMeshComponent>(this, MeshCompName);
+        ActiveTiles.Add(Spec.TileIndex);
+
+        UStaticMeshComponent* MeshComp = nullptr;
+        if (TObjectPtr<UStaticMeshComponent>* ExistingMesh = CityLandmarkComponents.Find(Spec.TileIndex))
+        {
+            if (*ExistingMesh && IsValid(*ExistingMesh))
+            {
+                MeshComp = ExistingMesh->Get();
+            }
+        }
+        if (!MeshComp)
+        {
+            const FName BaseMeshName(*FString::Printf(TEXT("CityLandmark_%d"), Spec.TileIndex));
+            const FName UniqueMeshName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), BaseMeshName);
+            MeshComp = NewObject<UStaticMeshComponent>(this, UniqueMeshName);
+            if (MeshComp)
+            {
+                MeshComp->SetupAttachment(SceneRoot);
+                MeshComp->SetMobility(EComponentMobility::Movable);
+                MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                MeshComp->RegisterComponent();
+                CityLandmarkComponents.Add(Spec.TileIndex, MeshComp);
+            }
+        }
         if (MeshComp)
         {
-            MeshComp->SetupAttachment(SceneRoot);
-            MeshComp->SetMobility(EComponentMobility::Movable);
             MeshComp->SetStaticMesh(Mesh);
-            MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             MeshComp->SetRelativeLocation(FVector(CenterOpt->X + Spec.SideSign * LandmarkOffsetX, CenterOpt->Y, TileHeight));
             MeshComp->SetRelativeRotation(FRotator(0.0f, Spec.YawDeg, 0.0f));
             MeshComp->SetRelativeScale3D(FVector(ScaleRatio));
-            MeshComp->RegisterComponent();
-            CityLandmarkComponents.Add(Spec.TileIndex, MeshComp);
         }
 
-        const FName LabelCompName(*FString::Printf(TEXT("CityLabel_%d"), Spec.TileIndex));
-        UTextRenderComponent* LabelComp = NewObject<UTextRenderComponent>(this, LabelCompName);
+        UTextRenderComponent* LabelComp = nullptr;
+        if (TObjectPtr<UTextRenderComponent>* ExistingLabel = CityLabelComponents.Find(Spec.TileIndex))
+        {
+            if (*ExistingLabel && IsValid(*ExistingLabel))
+            {
+                LabelComp = ExistingLabel->Get();
+            }
+        }
+        if (!LabelComp)
+        {
+            const FName BaseLabelName(*FString::Printf(TEXT("CityLabel_%d"), Spec.TileIndex));
+            const FName UniqueLabelName = MakeUniqueObjectName(this, UTextRenderComponent::StaticClass(), BaseLabelName);
+            LabelComp = NewObject<UTextRenderComponent>(this, UniqueLabelName);
+            if (LabelComp)
+            {
+                LabelComp->SetupAttachment(SceneRoot);
+                LabelComp->SetMobility(EComponentMobility::Movable);
+                LabelComp->SetHorizontalAlignment(EHTA_Center);
+                LabelComp->SetVerticalAlignment(EVRTA_TextCenter);
+                LabelComp->SetTextRenderColor(FColor(248, 250, 252));
+                LabelComp->RegisterComponent();
+                CityLabelComponents.Add(Spec.TileIndex, LabelComp);
+            }
+        }
         if (LabelComp)
         {
-            LabelComp->SetupAttachment(SceneRoot);
-            LabelComp->SetMobility(EComponentMobility::Movable);
-            LabelComp->SetHorizontalAlignment(EHTA_Center);
-            LabelComp->SetVerticalAlignment(EVRTA_TextCenter);
             LabelComp->SetWorldSize(static_cast<float>(28.0 * (TileSize / 200.0)));
-            LabelComp->SetTextRenderColor(FColor(248, 250, 252));
             LabelComp->SetText(FText::FromString(Spec.LabelText));
             LabelComp->SetRelativeLocation(FVector(CenterOpt->X - Spec.SideSign * LabelOffsetX, CenterOpt->Y, TileHeight + 2.5));
             LabelComp->SetRelativeRotation(FRotator(90.0f, 90.0f, 0.0f));
-            LabelComp->RegisterComponent();
-            CityLabelComponents.Add(Spec.TileIndex, LabelComp);
         }
+    }
+
+    TArray<int32> StaleMeshes;
+    for (const auto& Pair : CityLandmarkComponents)
+    {
+        if (!ActiveTiles.Contains(Pair.Key) || !Pair.Value || !IsValid(Pair.Value))
+        {
+            if (Pair.Value && IsValid(Pair.Value))
+            {
+                Pair.Value->DestroyComponent();
+            }
+            StaleMeshes.Add(Pair.Key);
+        }
+    }
+    for (const int32 Key : StaleMeshes)
+    {
+        CityLandmarkComponents.Remove(Key);
+    }
+
+    TArray<int32> StaleLabels;
+    for (const auto& Pair : CityLabelComponents)
+    {
+        if (!ActiveTiles.Contains(Pair.Key) || !Pair.Value || !IsValid(Pair.Value))
+        {
+            if (Pair.Value && IsValid(Pair.Value))
+            {
+                Pair.Value->DestroyComponent();
+            }
+            StaleLabels.Add(Pair.Key);
+        }
+    }
+    for (const int32 Key : StaleLabels)
+    {
+        CityLabelComponents.Remove(Key);
     }
 }
 
