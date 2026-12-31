@@ -20,7 +20,7 @@ Aynı beş oyunculu sahnede iki grafik modu da başarı koduyla kapandı. İlk D
 
 ### Tekrarlama
 
-Win64 Development paketini çıkar. Depo kökünde PowerShell aç. Aşağıdaki örnekte paketin içindeki gerçek oyun dosyasının yolunu kullan.
+Win64 Development paketini çıkar. Depo kökünde PowerShell 7 aç. Aşağıdaki örnekte paketin içindeki gerçek oyun dosyasının yolunu kullan.
 
 ```powershell
 .\Scripts\TestWin64Graphics.ps1 -GameExe 'D:\CityGames\Binaries\Win64\CityGames.exe' -Runs 2
@@ -32,6 +32,8 @@ Her turda DX11 ve DX12 ayrı açılır. Betik, günlükten kullanılan grafik mo
 
 ## Üç turluk bağlantı kontrolü
 
-Tek Windows bilgisayarda iki ayrı süreç DX11 ile `127.0.0.1:17883` üzerinden bağlandı. İkisi de başarıyla kapandı. `Scripts/compare_lan.py` üç turun ve maç özetlerinin eşleştiğini doğruladı. P0 birinci karede 652, P1 üçüncü karede 488 bakiye ile bitirdi.
+[Yerel kontrol](../LanTesti.md) sırasında tek Windows bilgisayarda iki ayrı süreç DX11 ile `127.0.0.1:17883` üzerinden bağlandı. İkisi de başarıyla kapandı. `Scripts/compare_lan.py` üç turun ve maç özetlerinin eşleştiğini doğruladı. P0 birinci karede 652, P1 üçüncü karede 488 bakiye ile bitirdi.
+
+PowerShell 7 ile `TestLanLoopback.ps1` hem varsayılan 17883 portunda hem de 17884 portunda geçti. İki denemede de 3. karenin sahibi P0 idi.
 
 Bu paket daha sonraki lobi ve piyon düzeltmelerini içermiyor. Güncel daldan yeni paket alındığında grafik kontrolünü, [iki bilgisayarda LAN testini](../LanTesti.md) ve 4–5 oyunculu oturumu tamamla.

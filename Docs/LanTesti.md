@@ -2,7 +2,19 @@
 
 İki Windows bilgisayarda aynı Win64 **Development** paketini ve aynı depo sürümünü kullan. Yayımlanmış [v0.1-lan-test](https://github.com/CelilEnesAcun/City_games/releases/tag/v0.1-lan-test) paketi `8ded6bf` koduna ait. Bu pakette sonraki maç başlatma ve piyon düzeltmeleri yok. Bu düzeltmelerin kabulü için güncel koddan yeniden paket almak gerekiyor.
 
-## Üç turluk otomatik kontrol
+## Tek bilgisayarda hızlı kontrol
+
+Önce aynı paketin iki kopyasını yerel olarak çalıştırabilirsin. Paketi bir kez çıkarman yeterli. Depo kökünde PowerShell 7 aç ve `Binaries\Win64` altındaki oyun dosyasını göster.
+
+```powershell
+.\Scripts\TestLanLoopback.ps1 -GameExe 'D:\CityGames\Binaries\Win64\CityGames.exe'
+```
+
+Betik DX11 ile sunucuyu başlatır. Sunucu belirtilen portu dinlemeye başladığında istemci `127.0.0.1` adresine bağlanır. Varsayılan 17883 portu doluysa örneğin `-Port 17884` ekle. Üç tur sonunda raporların aynı olması, P0'ın 1. karede 652, P1'in 3. karede 488 bakiyeyle durması ve 3. karenin P0'a ait olması gerekir.
+
+Her denemenin raporları ve günlükleri `Saved/CityGamesLogs/` altında ayrı bir klasöre yazılır. Fark çıkarsa aynı klasördeki `host.txt` ve `client.txt` dosyalarını aşağıdaki karşılaştırma komutuyla incele. Bu kontrol fiziksel ağ bağlantısını sınamaz.
+
+## İki bilgisayarda üç turluk otomatik kontrol
 
 1. İki makinede de paketi tamamen çıkar. PowerShell'de depo köküne geç. Komutlardaki oyun yolunu ve örnek IP adresini kendi ortamına göre değiştir.
 2. İstemci komutunu önceden hazırla. Her iki komutun sonuna `-Preview` ekleyerek oyunu açmadan parametreleri denetleyebilirsin.
