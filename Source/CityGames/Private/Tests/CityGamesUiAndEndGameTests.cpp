@@ -2,8 +2,14 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "GameFramework/WorldSettings.h"
+#include "Game/CityGameMode.h"
 #include "Game/CityGameState.h"
+#include "Game/CityPlayerController.h"
+#include "Game/CityPlayerState.h"
 #include "UI/CityHud.h"
 
 #include <limits>
@@ -319,6 +325,113 @@ bool FCityGamesEndGameAndDisconnectTest::RunTest(const FString&)
     TestEqual(TEXT("LocalPlayerId cleared after reset"), CleanupHud->LocalPlayerId, -1);
     TestEqual(TEXT("ActivePlayerId cleared after reset"), CleanupHud->ActivePlayerId, -1);
 
+    World->DestroyWorld(false);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue56HudControlsTest,
+    "CityGames.Issue56.HudControlsAndCornerCards",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue56HudControlsTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue56TestWorld"));
+    if (!TestNotNull(TEXT("Issue56 world created"), World))
+    {
+        return false;
+    }
+
+    UGameInstance* GI = NewObject<UGameInstance>(GEngine ? static_cast<UObject*>(GEngine) : static_cast<UObject*>(GetTransientPackage()));
+    World->SetGameInstance(GI);
+    if (AWorldSettings* WS = World->GetWorldSettings())
+    {
+        WS->DefaultGameMode = ACityGameMode::StaticClass();
+    }
+    World->SetGameMode(FURL());
+    ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>();
+    ACityGameState* GS = World->SpawnActor<ACityGameState>();
+    ACityPlayerController* HostPC = World->SpawnActor<ACityPlayerController>();
+    ACityPlayerState* HostPS = World->SpawnActor<ACityPlayerState>();
+    ACityPlayerController* ClientPC = World->SpawnActor<ACityPlayerController>();
+    ACityPlayerState* ClientPS = World->SpawnActor<ACityPlayerState>();
+    ACityHud* Hud = World->SpawnActor<ACityHud>();
+
+    if (!TestNotNull(TEXT("GM valid"), GM) || !TestNotNull(TEXT("GS valid"), GS) ||
+        !TestNotNull(TEXT("HostPC valid"), HostPC) || !TestNotNull(TEXT("HostPS valid"), HostPS) ||
+        !TestNotNull(TEXT("ClientPC valid"), ClientPC) || !TestNotNull(TEXT("ClientPS valid"), ClientPS) ||
+        !TestNotNull(TEXT("Hud valid"), Hud))
+    {
+        World->SetGameInstance(nullptr);
+        World->DestroyWorld(false);
+        return false;
+    }
+
+    World->SetGameState(GS);
+    GM->SetOverrideGameState(GS);
+    HostPS->CityPlayerId = 0; HostPS->bIsHost = true; HostPC->PlayerState = HostPS; HostPC->MyHUD = Hud; Hud->PlayerOwner = HostPC;
+    ClientPS->CityPlayerId = 1; ClientPS->bIsHost = false; ClientPC->PlayerState = ClientPS;
+
+    // 1. Corner player card layout non-overlapping and outside BoardOuter for 2 & 5 players across wide & narrow resolutions.
+    const FIntPoint Resolutions[3] = { FIntPoint(1280, 720), FIntPoint(1920, 1080), FIntPoint(720, 960) };
+    for (const FIntPoint& Res : Resolutions)
+    {
+        TestTrue(*FString::Printf(TEXT("Corner layout 2p valid at %dx%d"), Res.X, Res.Y), Hud->VerifyCornerPlayerCardsLayout(Res.X, Res.Y, 2));
+        TestTrue(*FString::Printf(TEXT("Corner layout 5p valid at %dx%d"), Res.X, Res.Y), Hud->VerifyCornerPlayerCardsLayout(Res.X, Res.Y, 5));
+    }
+
+    // 2. Active-player roll gating & duplicate-click debounce (Host).
+    const TArray<FString> TurkishNames = { TEXT("Furkan Ş."), TEXT("Cüneyt"), TEXT("Celil") };
+    TestTrue(TEXT("Start 3p match with Turkish name"), GM->StartMatchWithPlayers(TurkishNames, 500, 40));
+    TestEqual(TEXT("Server DisplayName preserved"), GS->PlayerSummaries[0].DisplayName, FString(TEXT("Furkan Ş.")));
+    TestTrue(TEXT("Host can roll on turn 1"), HostPC->CanLocalPlayerRoll(GS));
+    TestFalse(TEXT("Client cannot roll on Host turn"), ClientPC->CanLocalPlayerRoll(GS));
+
+    TestTrue(TEXT("First click on Zar At succeeds"), Hud->HandleHudButtonClick(TEXT("CityHud_RollDice")));
+    TestFalse(TEXT("Duplicate click on Zar At blocked by in-flight guard"), Hud->HandleHudButtonClick(TEXT("CityHud_RollDice")));
+
+    // Reset to a deterministic 3p match so P0 lands on tile 3 (price 60) with PendingOffer open.
+    TestTrue(TEXT("Restart deterministic 3p match"), GM->StartMatchWithPlayers(TurkishNames, 500, 40));
+    HostPC->SyncActionGuards(GS);
+    TestTrue(TEXT("Deterministic roll (1,2) -> tile 3"), GM->HandleRollDiceRequest(0, 1, 2));
+    HostPC->SyncActionGuards(GS);
+    TestTrue(TEXT("Pending offer open on tile 3"), GS->PendingOffer.bVisible);
+    TestTrue(TEXT("Host can buy affordable tile"), HostPC->CanLocalPlayerBuy(GS));
+    TestTrue(TEXT("Host can pass"), HostPC->CanLocalPlayerPass(GS));
+    TestFalse(TEXT("Client cannot buy on Host offer"), ClientPC->CanLocalPlayerBuy(GS));
+    TestFalse(TEXT("Client cannot pass on Host offer"), ClientPC->CanLocalPlayerPass(GS));
+
+    TestTrue(TEXT("First click on Satın Al succeeds"), Hud->HandleHudButtonClick(TEXT("CityHud_BuyProperty")));
+    TestFalse(TEXT("Duplicate click on Satın Al blocked"), Hud->HandleHudButtonClick(TEXT("CityHud_BuyProperty")));
+    // Spawned headless PC has no ULocalPlayer/NetConnection so UE absorbs Server RPC wrapper; invoke server handler directly to verify exact single charge.
+    HostPC->ServerRequestPurchaseDecision_Implementation(true);
+    HostPC->ServerRequestPurchaseDecision_Implementation(true); // Second server call must also be a no-op
+    TestEqual(TEXT("P0 charged exactly once (500 -> 440)"), GS->PlayerSummaries[0].Balance, 440);
+    TestEqual(TEXT("Tile 3 owned by P0"), GS->TileOwners[3], 0);
+
+    // 3. Insufficient balance: Buy disabled, only Pass enabled.
+    ACityGameState* LowCashGS = World->SpawnActor<ACityGameState>();
+    LowCashGS->MatchPhase = ECityMatchPhase::InGame;
+    LowCashGS->ActivePlayerId = 1;
+    LowCashGS->PendingOffer.bVisible = true;
+    LowCashGS->PendingOffer.TileIndex = 39;
+    LowCashGS->PendingOffer.PurchasePrice = 400;
+    LowCashGS->TileOwners.Init(-1, 40);
+    FCityPlayerSummary LowP1;
+    LowP1.PlayerId = 1;
+    LowP1.DisplayName = TEXT("Cüneyt");
+    LowP1.Balance = 120;
+    LowCashGS->PlayerSummaries = { LowP1 };
+    TestFalse(TEXT("Client Buy disabled when balance < price"), ClientPC->CanLocalPlayerBuy(LowCashGS));
+    TestTrue(TEXT("Client Pass enabled when balance < price"), ClientPC->CanLocalPlayerPass(LowCashGS));
+
+    // Also verify Client in-flight debounce on Pass via direct button routing.
+    World->SetGameState(LowCashGS);
+    Hud->PlayerOwner = ClientPC;
+    TestTrue(TEXT("Client first Pass click succeeds"), Hud->HandleHudButtonClick(TEXT("CityHud_PassProperty")));
+    TestFalse(TEXT("Client duplicate Pass click blocked"), Hud->HandleHudButtonClick(TEXT("CityHud_PassProperty")));
+
+    World->SetGameInstance(nullptr);
     World->DestroyWorld(false);
     return true;
 }

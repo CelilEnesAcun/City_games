@@ -77,6 +77,8 @@ void ACityPlayerController::BeginPlay()
     {
         bAutoManageActiveCameraTarget = false;
         bShowMouseCursor = true;
+        bEnableClickEvents = true;
+        bEnableMouseOverEvents = true;
 
         if (GEngine)
         {
@@ -147,61 +149,126 @@ const ACityGameState* ACityPlayerController::GetClassicGameState() const
     return State && !State->bMonopolyModeActive ? State : nullptr;
 }
 
-void ACityPlayerController::HostLanFromKeyboard()
+void ACityPlayerController::SyncActionGuards(const ACityGameState* State)
+{
+    if (!State || State->bMonopolyModeActive || State->MatchPhase != ECityMatchPhase::InGame)
+    {
+        bRollRequestInFlight = false;
+        RollInFlightTurnNumber = -1;
+        RollInFlightPlayerId = -1;
+        bPurchaseDecisionInFlight = false;
+        PurchaseInFlightTurnNumber = -1;
+        PurchaseInFlightTileIndex = -1;
+        return;
+    }
+
+    if (bRollRequestInFlight &&
+        (State->CompletedTurns != RollInFlightTurnNumber ||
+         State->ActivePlayerId != RollInFlightPlayerId ||
+         State->PendingOffer.bVisible))
+    {
+        bRollRequestInFlight = false;
+        RollInFlightTurnNumber = -1;
+        RollInFlightPlayerId = -1;
+    }
+
+    if (bPurchaseDecisionInFlight &&
+        (State->CompletedTurns != PurchaseInFlightTurnNumber ||
+         !State->PendingOffer.bVisible ||
+         State->PendingOffer.TileIndex != PurchaseInFlightTileIndex))
+    {
+        bPurchaseDecisionInFlight = false;
+        PurchaseInFlightTurnNumber = -1;
+        PurchaseInFlightTileIndex = -1;
+    }
+}
+
+bool ACityPlayerController::TriggerHostLanAction()
 {
     const ACityGameState* State = GetClassicGameState();
     if (State && GetNetMode() == NM_Standalone &&
         (State->MatchPhase == ECityMatchPhase::MainMenu || State->MatchPhase == ECityMatchPhase::Lobby))
     {
         CityHostLan();
+        return true;
     }
+    return false;
 }
 
-void ACityPlayerController::StartLanMatchFromKeyboard()
+bool ACityPlayerController::TriggerStartLanMatchAction()
 {
     const ACityGameState* State = GetClassicGameState();
     if (State && State->MatchPhase == ECityMatchPhase::Lobby &&
         GetNetMode() == NM_ListenServer && CanLocalStartLanMatch())
     {
         CityStartMatch(500, 40);
+        return true;
     }
+    return false;
 }
 
-void ACityPlayerController::RollFromKeyboard()
-{
-    if (CanLocalPlayerRoll(GetClassicGameState()))
-    {
-        CityRoll();
-    }
-}
-
-void ACityPlayerController::BuyFromKeyboard()
-{
-    if (CanLocalPlayerBuy(GetClassicGameState()))
-    {
-        CityBuy();
-    }
-}
-
-void ACityPlayerController::PassFromKeyboard()
+bool ACityPlayerController::TriggerRollAction()
 {
     const ACityGameState* State = GetClassicGameState();
-    const int32 PlayerId = GetEffectiveCityPlayerId();
-    if (State && State->MatchPhase == ECityMatchPhase::InGame && State->PendingOffer.bVisible &&
-        PlayerId >= 0 && State->ActivePlayerId == PlayerId)
+    SyncActionGuards(State);
+    if (!CanLocalPlayerRoll(State))
     {
-        CityPass();
+        return false;
     }
+    bRollRequestInFlight = true;
+    RollInFlightTurnNumber = State->CompletedTurns;
+    RollInFlightPlayerId = State->ActivePlayerId;
+    CityRoll();
+    return true;
 }
 
-void ACityPlayerController::ReturnToLobbyFromKeyboard()
+bool ACityPlayerController::TriggerBuyAction()
+{
+    const ACityGameState* State = GetClassicGameState();
+    SyncActionGuards(State);
+    if (!CanLocalPlayerBuy(State))
+    {
+        return false;
+    }
+    bPurchaseDecisionInFlight = true;
+    PurchaseInFlightTurnNumber = State->CompletedTurns;
+    PurchaseInFlightTileIndex = State->PendingOffer.TileIndex;
+    CityBuy();
+    return true;
+}
+
+bool ACityPlayerController::TriggerPassAction()
+{
+    const ACityGameState* State = GetClassicGameState();
+    SyncActionGuards(State);
+    if (!CanLocalPlayerPass(State))
+    {
+        return false;
+    }
+    bPurchaseDecisionInFlight = true;
+    PurchaseInFlightTurnNumber = State->CompletedTurns;
+    PurchaseInFlightTileIndex = State->PendingOffer.TileIndex;
+    CityPass();
+    return true;
+}
+
+bool ACityPlayerController::TriggerReturnToLobbyAction()
 {
     const ACityGameState* State = GetClassicGameState();
     if (State && State->MatchPhase == ECityMatchPhase::Finished)
     {
         ClientTravel(TEXT("/Game/Maps/CityBoardMap"), TRAVEL_Absolute);
+        return true;
     }
+    return false;
 }
+
+void ACityPlayerController::HostLanFromKeyboard() { TriggerHostLanAction(); }
+void ACityPlayerController::StartLanMatchFromKeyboard() { TriggerStartLanMatchAction(); }
+void ACityPlayerController::RollFromKeyboard() { TriggerRollAction(); }
+void ACityPlayerController::BuyFromKeyboard() { TriggerBuyAction(); }
+void ACityPlayerController::PassFromKeyboard() { TriggerPassAction(); }
+void ACityPlayerController::ReturnToLobbyFromKeyboard() { TriggerReturnToLobbyAction(); }
 
 void ACityPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
@@ -320,6 +387,7 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
     }
 
     ACityGameState* TickGS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    SyncActionGuards(TickGS);
     if (TickGS &&
         (TickGS->MatchPhase == ECityMatchPhase::Lobby || TickGS->MatchPhase == ECityMatchPhase::InGame) &&
         TickGS->PlayerSummaries.Num() > 0)
@@ -437,6 +505,53 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 GS->MatchPhase = ECityMatchPhase::Finished;
                 GS->EndReason = ECityEndReason::MaxRoundsReached;
                 GS->WinnerPlayerId = Hud->WinnerPlayerId;
+            }
+            else if (CaptureMode.Equals(TEXT("issue56_hud_5p_wide"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue56_hud_5p_narrow"), ESearchCase::IgnoreCase))
+            {
+                Board->RebuildCityLandmarks();
+                if (GM)
+                {
+                    const TArray<FString> DisplayNames = { TEXT("Furkan"), TEXT("Cüneyt"), TEXT("Celil"), TEXT("Ayşe"), TEXT("Mehmet") };
+                    GM->StartMatchWithPlayers(DisplayNames, 500, 40);
+                    GM->HandleRollDiceRequest(0, 1, 2);
+                    GM->HandlePurchaseDecision(0, true);
+                    GM->HandleRollDiceRequest(1, 1, 2);
+                }
+                if (ACityPlayerState* CityPS = GetPlayerState<ACityPlayerState>())
+                {
+                    CityPS->CityPlayerId = 2;
+                    CityPS->bIsHost = false;
+                }
+                LocalCityPlayerId = 2;
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+                if (Hud)
+                {
+                    Hud->bShowHUD = true;
+                }
+            }
+            else if (CaptureMode.Equals(TEXT("issue56_offer_affordable"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue56_offer_insufficient"), ESearchCase::IgnoreCase))
+            {
+                Board->RebuildCityLandmarks();
+                const bool bAffordable = CaptureMode.Equals(TEXT("issue56_offer_affordable"), ESearchCase::IgnoreCase);
+                if (GM)
+                {
+                    const TArray<FString> TwoNames = { TEXT("Furkan"), TEXT("Celil") };
+                    GM->StartMatchWithPlayers(TwoNames, bAffordable ? 500 : 40, 40);
+                    GM->HandleRollDiceRequest(0, 1, 2); // Tile 3 (price 60)
+                }
+                if (ACityPlayerState* CityPS = GetPlayerState<ACityPlayerState>())
+                {
+                    CityPS->CityPlayerId = 0;
+                    CityPS->bIsHost = true;
+                }
+                LocalCityPlayerId = 0;
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+                if (Hud)
+                {
+                    Hud->bShowHUD = true;
+                }
             }
             else if (CaptureMode.Equals(TEXT("worldtour_monopoly_hud"), ESearchCase::IgnoreCase))
             {
@@ -778,11 +893,15 @@ bool ACityPlayerController::CanLocalPlayerRoll(const ACityGameState* State) cons
     }
 
     const int32 EffectivePlayerId = ResolveEffectivePlayerId();
+    const bool bInFlight = bRollRequestInFlight &&
+        State->CompletedTurns == RollInFlightTurnNumber &&
+        State->ActivePlayerId == RollInFlightPlayerId;
+
     const CityGames::FTurnHudState Hud = CityGames::BuildTurnHudState(
         EffectivePlayerId,
         State->ActivePlayerId,
         State->CompletedTurns + 1,
-        State->PendingOffer.bVisible,
+        State->PendingOffer.bVisible || bInFlight,
         State->LastDie1,
         State->LastDie2);
 
@@ -792,6 +911,13 @@ bool ACityPlayerController::CanLocalPlayerRoll(const ACityGameState* State) cons
 bool ACityPlayerController::CanLocalPlayerBuy(const ACityGameState* State) const
 {
     if (State == nullptr || State->MatchPhase != ECityMatchPhase::InGame || !State->PendingOffer.bVisible)
+    {
+        return false;
+    }
+
+    if (bPurchaseDecisionInFlight &&
+        State->CompletedTurns == PurchaseInFlightTurnNumber &&
+        State->PendingOffer.TileIndex == PurchaseInFlightTileIndex)
     {
         return false;
     }
@@ -828,6 +954,24 @@ bool ACityPlayerController::CanLocalPlayerBuy(const ACityGameState* State) const
         false);
 
     return Prompt.bBuyButtonEnabled;
+}
+
+bool ACityPlayerController::CanLocalPlayerPass(const ACityGameState* State) const
+{
+    if (State == nullptr || State->bMonopolyModeActive || State->MatchPhase != ECityMatchPhase::InGame || !State->PendingOffer.bVisible)
+    {
+        return false;
+    }
+
+    if (bPurchaseDecisionInFlight &&
+        State->CompletedTurns == PurchaseInFlightTurnNumber &&
+        State->PendingOffer.TileIndex == PurchaseInFlightTileIndex)
+    {
+        return false;
+    }
+
+    const int32 EffectivePlayerId = ResolveEffectivePlayerId();
+    return EffectivePlayerId >= 0 && State->ActivePlayerId == EffectivePlayerId;
 }
 
 void ACityPlayerController::ServerRequestRollDice_Implementation()

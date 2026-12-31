@@ -69,6 +69,29 @@ public:
     UFUNCTION(BlueprintPure, Category = "CityGames|UI")
     bool CanLocalPlayerBuy(const ACityGameState* State) const;
 
+    UFUNCTION(BlueprintPure, Category = "CityGames|UI")
+    bool CanLocalPlayerPass(const ACityGameState* State) const;
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerHostLanAction();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerStartLanMatchAction();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerRollAction();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerBuyAction();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerPassAction();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerReturnToLobbyAction();
+
+    void SyncActionGuards(const ACityGameState* State);
+
     UFUNCTION(Server, Reliable)
     void ServerRequestRollDice();
 
@@ -206,6 +229,13 @@ private:
     FDelegateHandle TravelFailureHandle;
     bool bShowcasePawnsLocked = false;
     uint32 LastSyncedSummaryHash = 0;
+
+    bool bRollRequestInFlight = false;
+    int32 RollInFlightTurnNumber = -1;
+    int32 RollInFlightPlayerId = -1;
+    bool bPurchaseDecisionInFlight = false;
+    int32 PurchaseInFlightTurnNumber = -1;
+    int32 PurchaseInFlightTileIndex = -1;
 
     bool bCaptureActive = false;
     bool bCaptureScenePrepared = false;
