@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -15,9 +16,11 @@
 #define min(a, b) (((a) < (b)) ? (a) : (b))
 #define max(a, b) (((a) > (b)) ? (a) : (b))
 
+#include "../Shared/CityCardUiModel.h"
 #include "../Shared/CityDiceMovement.h"
 #include "../Shared/CityEconomy.h"
 #include "../Shared/CityGameRules.h"
+#include "../Shared/CityLanDiscoveryProtocol.h"
 #include "../Shared/CityMonopolyEngine.h"
 #include "../Shared/CityMonopolySession.h"
 #include "../Shared/CityNetworkDiff.h"
@@ -93,6 +96,16 @@ int main()
         std::cerr << "CityMonopolySession macro compatibility check failed\n";
         return EXIT_FAILURE;
     }
-    std::cout << "PASS: all 9 shared headers compile and pass with Windows min/max macros defined.\n";
+    CityGames::FCameraViewState Cam;
+    Cam.ToggleMode();
+    Cam.ResetToIsometric();
+    const auto DiscPkt = CityGames::EncodeLanDiscoveryMessage({42u, 7777});
+    CityGames::FLanDiscoveryMessage DiscMsg{};
+    if (!CityGames::DecodeLanDiscoveryMessage(DiscPkt.data(), DiscPkt.size(), DiscMsg) || DiscMsg.GamePort != 7777)
+    {
+        std::cerr << "CityLanDiscoveryProtocol macro compatibility check failed\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "PASS: all 11 shared headers compile and pass with Windows min/max macros defined.\n";
     return EXIT_SUCCESS;
 }
