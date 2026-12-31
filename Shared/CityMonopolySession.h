@@ -73,9 +73,11 @@ namespace CityGames
     {
         bool bActive = false;
         int DebtorPlayerId = -1;
-        int CreditorPlayerId = -1; // -1 = Banka
+        int CreditorPlayerId = -1; // -1 = Banka veya çoklu alıcı (RecipientPlayerIds)
         int AmountOwed = 0;
         std::string ReasonTr;
+        std::vector<int> RecipientPlayerIds;
+        int PerRecipientAmount = 0;
     };
 
     struct FMonopolyActiveAuction
@@ -338,12 +340,16 @@ namespace CityGames
             }
 
             CoreState = std::move(*Initial);
-            // Lobi oyuncu adlarını ve kimliklerini başlangıç durumuna eşle.
+            // Lobi oyuncu adlarını ve kimliklerini TurnOrderSeed karıştırmasını koruyarak eşle.
             const std::size_t Count = (std::min)(CoreState.Players.size(), LobbyPlayers.size());
             for (std::size_t i = 0; i < Count; ++i)
             {
-                CoreState.Players[i].PlayerId = LobbyPlayers[i].PlayerId;
-                CoreState.Players[i].Name = LobbyPlayers[i].DisplayName;
+                const int OriginalIdx = CoreState.Players[i].PlayerId;
+                const std::size_t LobbySlot = (OriginalIdx >= 0 && static_cast<std::size_t>(OriginalIdx) < LobbyPlayers.size())
+                    ? static_cast<std::size_t>(OriginalIdx)
+                    : i;
+                CoreState.Players[i].PlayerId = LobbyPlayers[LobbySlot].PlayerId;
+                CoreState.Players[i].Name = LobbyPlayers[LobbySlot].DisplayName;
                 if (IsTeams2v2(CoreState))
                 {
                     CoreState.Players[i].TeamId = static_cast<int>(i % 2);
@@ -971,7 +977,7 @@ namespace CityGames
                 return;
             }
             FMonopolyPlayer* Player = FindMonopolyPlayerMutable(CoreState, PlayerId);
-            if (Player == nullptr)
+            if (Player == nullptr || Player->bDisconnected)
             {
                 return;
             }
@@ -985,11 +991,16 @@ namespace CityGames
             if (bWasHost || PlayerId == HostPlayerId)
             {
                 const auto& Board = GetBoardTilesForTheme(CoreState.Theme);
-                // Skor/eşitlik bozma sonucunun hesaplanması için bFinished öncesinde çağır.
+                // Skor/eşitlik bozma sonucunun hesaplanması için bFinished öncesinde çağır; RoundNumber'ı koru.
+                const int SavedRoundNumber = CoreState.RoundNumber;
                 CoreState.RoundNumber = CoreState.MaxRounds + 1;
                 EvaluateMonopolyGameEnd(CoreState, Board);
+                CoreState.RoundNumber = SavedRoundNumber;
+                if (CoreState.EndReason != EGameEndReason::LastPlayerStanding)
+                {
+                    CoreState.EndReason = EGameEndReason::MaxRoundsReached;
+                }
                 CoreState.bFinished = true;
-                CoreState.EndReason = EGameEndReason::MaxRoundsReached;
                 Phase = EMonopolySessionPhase::Finished;
                 SubPhase = EMonopolyTurnSubPhase::None;
                 ActiveAuction = FMonopolyActiveAuction{};
@@ -1000,10 +1011,35 @@ namespace CityGames
                 return;
             }
 
-            if (SubPhase == EMonopolyTurnSubPhase::AwaitingDebtLiquidation &&
-                PendingDebt.CreditorPlayerId == PlayerId)
+            if (SubPhase == EMonopolyTurnSubPhase::AwaitingDebtLiquidation)
             {
-                PendingDebt.CreditorPlayerId = -1;
+                if (PendingDebt.CreditorPlayerId == PlayerId)
+                {
+                    PendingDebt.CreditorPlayerId = -1;
+                }
+                if (!PendingDebt.RecipientPlayerIds.empty())
+                {
+                    const auto It = std::remove(
+                        PendingDebt.RecipientPlayerIds.begin(),
+                        PendingDebt.RecipientPlayerIds.end(),
+                        PlayerId);
+                    if (It != PendingDebt.RecipientPlayerIds.end())
+                    {
+                        PendingDebt.RecipientPlayerIds.erase(It, PendingDebt.RecipientPlayerIds.end());
+                        PendingDebt.AmountOwed = ClampInt64ToInt(
+                            static_cast<std::int64_t>(PendingDebt.PerRecipientAmount) *
+                            static_cast<std::int64_t>(PendingDebt.RecipientPlayerIds.size()));
+                        if (PendingDebt.AmountOwed <= 0)
+                        {
+                            PendingDebt = FMonopolyPendingDebt{};
+                            SubPhase = EMonopolyTurnSubPhase::PostMoveManagement;
+                        }
+                        else
+                        {
+                            TryAutoSettleDebt();
+                        }
+                    }
+                }
             }
 
             if (SubPhase == EMonopolyTurnSubPhase::AwaitingAuctionBids && ActiveAuction.bActive)
@@ -1179,7 +1215,9 @@ namespace CityGames
                         La.bCanPassPendingTile = true;
                     }
                     else if (SubPhase == EMonopolyTurnSubPhase::AwaitingAuctionBids &&
-                             IsAuctionEligible(ViewingPlayerId) && !HasAuctionPassed(ViewingPlayerId))
+                             IsAuctionEligible(ViewingPlayerId) &&
+                             !HasAuctionPassed(ViewingPlayerId) &&
+                             ViewingPlayerId != ActiveAuction.HighestBidderId)
                     {
                         La.bCanBidAuction = Viewer->Balance > ActiveAuction.HighestBid;
                         La.bCanPassAuction = true;
@@ -1376,28 +1414,38 @@ namespace CityGames
                 if (Card.Effect == ECardEffectType::PayEachPlayer)
                 {
                     ++NextIdx;
-                    int ActiveOthers = 0;
+                    std::vector<int> Recipients;
                     for (const auto& Other : CoreState.Players)
                     {
                         if (Other.PlayerId != PlayerId && !Other.bBankrupt && !Other.bDisconnected)
                         {
-                            ++ActiveOthers;
+                            Recipients.push_back(Other.PlayerId);
                         }
                     }
                     const int TotalCost = ClampInt64ToInt(
-                        static_cast<std::int64_t>(Card.PrimaryValue) * static_cast<std::int64_t>(ActiveOthers));
+                        static_cast<std::int64_t>(Card.PrimaryValue) * static_cast<std::int64_t>(Recipients.size()));
                     EmitEvent(EMonopolyVisualEventKind::CardDrawn, PlayerId, -1, Player->TileIndex, -TotalCost, EBuildingTier::Land, std::string(Card.Title), Deck, Card.CardId);
                     if (Player->Balance < TotalCost)
                     {
-                        OpenDebt(PlayerId, -1, TotalCost, std::string(Card.Title));
+                        PendingDebt = FMonopolyPendingDebt{
+                            true,
+                            PlayerId,
+                            -1,
+                            TotalCost,
+                            std::string(Card.Title),
+                            std::move(Recipients),
+                            Card.PrimaryValue
+                        };
+                        SubPhase = EMonopolyTurnSubPhase::AwaitingDebtLiquidation;
+                        LastBannerTr = "Yetersiz nakit! " + std::to_string(TotalCost) + " borç için varlık satın veya iflas ilan edin.";
                         return;
                     }
                     Player->Balance -= TotalCost;
-                    for (auto& Other : CoreState.Players)
+                    for (int RecId : Recipients)
                     {
-                        if (Other.PlayerId != PlayerId && !Other.bBankrupt && !Other.bDisconnected)
+                        if (FMonopolyPlayer* Other = FindMonopolyPlayerMutable(CoreState, RecId))
                         {
-                            Other.Balance = SafeAddInt(Other.Balance, Card.PrimaryValue);
+                            Other->Balance = SafeAddInt(Other->Balance, Card.PrimaryValue);
                         }
                     }
                     SubPhase = EMonopolyTurnSubPhase::PostMoveManagement;
@@ -1421,6 +1469,8 @@ namespace CityGames
                         TotalCollected = SafeAddInt(TotalCollected, Cred);
                         if (OtherBankrupt)
                         {
+                            Other.bInJail = false;
+                            Other.JailTurnsLeft = 0;
                             EmitEvent(EMonopolyVisualEventKind::PlayerBankrupted, Other.PlayerId, PlayerId, Other.TileIndex, Ded, EBuildingTier::Land, Other.Name + " kart ödemesinde iflas etti!");
                         }
                     }
@@ -1430,7 +1480,9 @@ namespace CityGames
                     {
                         Phase = EMonopolySessionPhase::Finished;
                         SubPhase = EMonopolyTurnSubPhase::None;
-                        EmitEvent(EMonopolyVisualEventKind::MatchFinished, CoreState.WinnerPlayerId, CoreState.WinningTeamId, -1, 0, EBuildingTier::Land, "Maç sona erdi.");
+                        bEarnedExtraRoll = false;
+                        LastBannerTr = "Maç sona erdi.";
+                        EmitEvent(EMonopolyVisualEventKind::MatchFinished, CoreState.WinnerPlayerId, CoreState.WinningTeamId, -1, 0, EBuildingTier::Land, LastBannerTr);
                         return;
                     }
                     SubPhase = EMonopolyTurnSubPhase::PostMoveManagement;
@@ -1511,7 +1563,7 @@ namespace CityGames
 
         void OpenDebt(int DebtorId, int CreditorId, int AmountOwed, std::string ReasonTr)
         {
-            PendingDebt = FMonopolyPendingDebt{true, DebtorId, CreditorId, AmountOwed, std::move(ReasonTr)};
+            PendingDebt = FMonopolyPendingDebt{true, DebtorId, CreditorId, AmountOwed, std::move(ReasonTr), {}, 0};
             SubPhase = EMonopolyTurnSubPhase::AwaitingDebtLiquidation;
             LastBannerTr = "Yetersiz nakit! " + std::to_string(AmountOwed) + " borç için varlık satın veya iflas ilan edin.";
         }
@@ -1533,8 +1585,24 @@ namespace CityGames
         {
             const int Amount = PendingDebt.AmountOwed;
             const int CreditorId = PendingDebt.CreditorPlayerId;
+            const std::vector<int> Recipients = PendingDebt.RecipientPlayerIds;
+            const int PerRecipient = PendingDebt.PerRecipientAmount;
             Debtor.Balance -= Amount;
-            if (CreditorId >= 0)
+            if (!Recipients.empty() && PerRecipient > 0)
+            {
+                for (int RecId : Recipients)
+                {
+                    if (FMonopolyPlayer* Rec = FindMonopolyPlayerMutable(CoreState, RecId))
+                    {
+                        if (!Rec->bBankrupt && !Rec->bDisconnected)
+                        {
+                            Rec->Balance = SafeAddInt(Rec->Balance, PerRecipient);
+                        }
+                    }
+                }
+                EmitEvent(EMonopolyVisualEventKind::RentPaid, Debtor.PlayerId, -1, Debtor.TileIndex, Amount, EBuildingTier::Land, "Kart borcu oyunculara ödendi.");
+            }
+            else if (CreditorId >= 0)
             {
                 if (FMonopolyPlayer* Creditor = FindMonopolyPlayerMutable(CoreState, CreditorId))
                 {

@@ -85,6 +85,8 @@ namespace
             assert(Session.SubmitAuctionBid(P1, 45, Err));
             assert(!Session.SubmitAuctionBid(P1, 55, Err)); // En yüksek teklif sahibi kendine karşı artıramaz
             assert(!Session.PassAuction(P1, Err));          // En yüksek teklif sahibi çekilip ucuza kapatamaz
+            const auto P1AucSnap = Session.BuildHudSnapshot(P1);
+            assert(!P1AucSnap.LocalActions.bCanBidAuction && !P1AucSnap.LocalActions.bCanPassAuction);
             assert(Session.SubmitAuctionBid(P2, 70, Err));
             assert(Session.PassAuction(P0, Err));
             assert(Session.PassAuction(P1, Err));
@@ -203,10 +205,41 @@ namespace
         assert(!Session.TransferCashToTeammate(P0, P1, 50, Err)); // Rakibe transfer yasak
         assert(Session.EndTurn(P0, Err));
 
-        // Host çıkınca maç güvenle biter ve kazanan geçerli olur (WinnerPlayerId != -1)
+        // Host çıkınca maç güvenle biter, RoundNumber bozulmaz ve kazanan geçerli olur
+        const int RoundBeforeHostDc = Session.GetCoreState().RoundNumber;
         Session.HandlePlayerDisconnect(P0, true);
         assert(Session.GetPhase() == EMonopolySessionPhase::Finished);
         assert(Session.GetCoreState().WinnerPlayerId >= 0);
+        assert(Session.GetCoreState().RoundNumber == RoundBeforeHostDc);
+        // Tekrar çağrı idempotent
+        Session.HandlePlayerDisconnect(P0, true);
+        assert(Session.GetPhase() == EMonopolySessionPhase::Finished);
+    }
+
+    void TestTurnOrderSeedPreservedInStartMatch()
+    {
+        bool bSawDifferentFirst = false;
+        for (std::uint32_t Seed = 1; Seed <= 20; ++Seed)
+        {
+            FMonopolySession Session;
+            std::string Err;
+            int P0 = -1, P1 = -1, P2 = -1, P3 = -1;
+            assert(Session.RegisterPlayer("A", true, P0, Err));
+            assert(Session.RegisterPlayer("B", false, P1, Err));
+            assert(Session.RegisterPlayer("C", false, P2, Err));
+            assert(Session.RegisterPlayer("D", false, P3, Err));
+            FMonopolySessionLobbyConfig Cfg;
+            Cfg.Setup = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 4, EMonopolyEconomyPreset::Classic);
+            Cfg.Setup.TurnOrderSeed = Seed;
+            assert(Session.ConfigureLobby(Cfg, Err));
+            assert(Session.StartMatch(P0, Err));
+            if (Session.GetActivePlayerId() != P0)
+            {
+                bSawDifferentFirst = true;
+                break;
+            }
+        }
+        assert(bSawDifferentFirst);
     }
 
     void TestAuctionAbortAndDebtLiquidationGuards()
@@ -444,6 +477,7 @@ int main()
     TestBuildDowngradeAndVisualEvents();
     TestDebtLiquidationAndRescue();
     Test2v2AndDisconnectSafety();
+    TestTurnOrderSeedPreservedInStartMatch();
     TestAuctionAbortAndDebtLiquidationGuards();
     TestDoublesExtraRollAndThreeDoublesJail();
     RunInteractiveFuzzer();
