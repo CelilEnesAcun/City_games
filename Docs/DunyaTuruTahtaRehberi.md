@@ -1,10 +1,10 @@
-# Dünya Turu ve Avrupa · Tahta Rehberi ve Windows Demo Adımları
+# Dünya Turu ve Avrupa · Tahta Rehberi, Monopoly Kuralları ve Windows Demo Adımları
 
-[Ekip planı](Plan.md) · [Cüneyt](Cuneyt.md) · [Furkan](Furkan.md) · [Celil](Celil.md)
+[Ekip planı](Plan.md) · [Cüneyt](Cuneyt.md) · [Furkan](Furkan.md) · [Celil](Celil.md) · [UE 5.6.1 Entegrasyon Rehberi](UnrealMonopolyEntegrasyonRehberi.md)
 
-Bu rehber **Issue #30** kapsamında hazırlanan **40 karelik Dünya Turu** (varsayılan) ve **Avrupa** temalarını, güncel Windows Unreal build'inde **şu an doğrudan çalışabilen** 4–5 kişilik demo komutlarını ve Ubuntu doğrulama komutlarını özetler.
+Bu rehber **Issue #30** kapsamında hazırlanan **40 karelik Dünya Turu** (varsayılan) ve **Avrupa** temalarını, güncel Windows Unreal build'inde **şu an doğrudan çalışabilen** demo komutlarını ve **`Shared/CityMonopolyEngine.h` + `Shared/CityMonopolySession.h`** katmanını özetler.
 
-> **Not:** `Türkiye` teması verisi `Shared/CityTileData.h` içinde korunmaktadır ancak ilk oynanabilir sürümden sonraki bir güncellemeyle açılacaktır (`PlayableReleaseThemes = { WorldTour, Europe }`). Genişletilmiş Monopoly kuralları (tema seçici UI, 5 kademeli bina, açık artırma, ipotek, takas, 2v2 takım modu ve interaktif oturum köprüsü) **PR #33** içinde ilerlemektedir.
+> **Not:** `Türkiye` teması verisi `Shared/CityTileData.h` içinde korunmaktadır ancak ilk oynanabilir sürümden sonraki bir güncellemeyle açılacaktır (`PlayableReleaseThemes = { WorldTour, Europe }`).
 
 ---
 
@@ -108,22 +108,26 @@ Bu rehber **Issue #30** kapsamında hazırlanan **40 karelik Dünya Turu** (vars
 2. **4 veya 5 oyunculu demo maçı başlatın:**
    - `CityStartDemoMatch 4 1500 40`
    - `CityStartDemoMatch 5 1500 40`
-3. **Tur akışı:**
-   - `CityRoll` — zar at ve taşı hareket ettir
-   - `CityBuy` — sahipsiz şehri satın al
-   - `CityPass` — satın almadan geç
-4. **LAN denemesi (isteğe bağlı):**
-   - Host: `CityHostLan 7777`
-   - İstemci: `CityJoinLan <HOST_IP> 7777`
-5. **Log ve UTF-8 Türkçe karakter kontrolü:**
-   - `CityExportLog dunya_turu_demo.txt`
-   - HUD banner'ında, satın alma penceresinde ve dışa aktarılan raporda `İstanbul`, `Başlangıç`, `Şans Kartı`, `Topluluk Kasası`, `Hapishane / Ziyaretçi` adlarının bozulmadan (UTF-8) göründüğünü doğrulayın.
+3. **Tur akışı:** `CityRoll`, `CityBuy`, `CityPass`
+4. **LAN denemesi:** Host `CityHostLan 7777`, İstemci `CityJoinLan <HOST_IP> 7777`
+5. **Log ve UTF-8 kontrolü:** `CityExportLog dunya_turu_demo.txt`
 
 ---
 
-## 4. Ubuntu Doğrulama Komutları (`g++`)
+## 4. Genişletilmiş Monopoly Motoru (`CityMonopolyEngine.h` & `CityMonopolySession.h`)
+
+- **5 kademeli yapılaşma:** `Arsa (1x / tam grup 2x) → Ev (3x) → Apartman (4x, tam grup) → Site (8x) → Gökdelen (14x)`; ilk turda `Site`/`Gökdelen` kilitli.
+- **Klasik kurallar:** İpotek (`%50` / `%55`), yapı satışı/bankaya satış (`%50`), takas, açık artırma (aç/kapa opsiyonlu, `PurchasePrice / 2` asgari teklif tabanı), 12+12 Şans/Topluluk destesi, Hapishane.
+- **2v2 Takım Modu:** 4 oyuncu (`A → B → A → B`), takım arkadaşına kira yok, ortak tekel/yapılaşma ve kurtarma nakit transferi.
+- **UE 5.6.1 entegrasyon detayları:** [UnrealMonopolyEntegrasyonRehberi.md](UnrealMonopolyEntegrasyonRehberi.md) (**Issue #41**).
+
+---
+
+## 5. Ubuntu Doğrulama Komutları (`g++`)
 
 ```bash
 g++ -std=c++17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -O2 Tests/CityTileDataTests.cpp -o /tmp/CityTileDataTests && /tmp/CityTileDataTests
+g++ -std=c++17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -O2 Tests/CityMonopolyEngineTests.cpp -o /tmp/CityMonopolyEngineTests && /tmp/CityMonopolyEngineTests
+g++ -std=c++17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -O2 Tests/CityMonopolySessionTests.cpp -o /tmp/CityMonopolySessionTests && /tmp/CityMonopolySessionTests
 g++ -std=c++17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -O2 Tests/CityWorldTourDemoTests.cpp -o /tmp/CityWorldTourDemoTests && /tmp/CityWorldTourDemoTests
 ```
