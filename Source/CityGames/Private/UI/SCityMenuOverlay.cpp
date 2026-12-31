@@ -103,7 +103,7 @@ void SCityMenuOverlay::Construct(const FArguments& InArgs)
                             .Padding(0.0f, 0.0f, 0.0f, 18.0f)
                             [
                                 SNew(STextBlock)
-                                .Text(FText::FromString(TEXT("Dünya Turu · Klasik LAN Sürümü")))
+                                .Text(FText::FromString(TEXT("Dünya Turu & Avrupa · LAN Çok Oyunculu")))
                                 .Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
                                 .ColorAndOpacity(Srgb(184, 206, 234))
                             ]
@@ -387,6 +387,80 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildLobbyScreen()
             .Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
             .ColorAndOpacity(Srgb(184, 214, 242))
         ]
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 8.0f)
+        [
+            SNew(SBorder)
+            .Visibility(this, &SCityMenuOverlay::GetMonopolyLobbySettingsVisibility)
+            .BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
+            .BorderBackgroundColor(Srgb(18, 28, 46, 232))
+            .Padding(FMargin(10.0f, 8.0f))
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
+                [
+                    SNew(STextBlock)
+                    .Text(FText::FromString(TEXT("MAÇ AYARLARI")))
+                    .Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
+                    .ColorAndOpacity(Srgb(248, 206, 86))
+                ]
+                + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 6.0f)
+                [
+                    SNew(STextBlock)
+                    .Text(this, &SCityMenuOverlay::GetLobbySettingsSummaryText)
+                    .AutoWrapText(true)
+                    .Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
+                    .ColorAndOpacity(Srgb(200, 218, 240))
+                ]
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(SVerticalBox)
+                    .Visibility_Lambda([this]() { return CanHostEditLobbySettings() ? EVisibility::Visible : EVisibility::Collapsed; })
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
+                    [
+                        SNew(SHorizontalBox)
+                        + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 3.0f, 0.0f)
+                        [
+                            MakeFlatButton(
+                                FText::FromString(TEXT("Tema Değiştir")),
+                                Srgb(44, 72, 112), FLinearColor::White, 9, FMargin(6.0f, 5.0f),
+                                FOnClicked::CreateSP(this, &SCityMenuOverlay::OnToggleThemeClicked), false)
+                        ]
+                        + SHorizontalBox::Slot().FillWidth(1.0f).Padding(3.0f, 0.0f, 0.0f, 0.0f)
+                        [
+                            MakeFlatButton(
+                                FText::FromString(TEXT("Mod: Bireysel / 2v2")),
+                                Srgb(44, 72, 112), FLinearColor::White, 9, FMargin(6.0f, 5.0f),
+                                FOnClicked::CreateSP(this, &SCityMenuOverlay::OnTogglePlayModeClicked), false)
+                        ]
+                    ]
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
+                    [
+                        SNew(SHorizontalBox)
+                        + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 2.0f, 0.0f)
+                        [
+                            MakeFlatButton(
+                                FText::FromString(TEXT("Başlangıç Parası")),
+                                Srgb(42, 62, 92), FLinearColor::White, 9, FMargin(5.0f, 5.0f),
+                                FOnClicked::CreateSP(this, &SCityMenuOverlay::OnCycleInitialBalanceClicked), false)
+                        ]
+                        + SHorizontalBox::Slot().FillWidth(1.0f).Padding(2.0f, 0.0f)
+                        [
+                            MakeFlatButton(
+                                FText::FromString(TEXT("Start Ödülü")),
+                                Srgb(42, 62, 92), FLinearColor::White, 9, FMargin(5.0f, 5.0f),
+                                FOnClicked::CreateSP(this, &SCityMenuOverlay::OnCyclePassStartBonusClicked), false)
+                        ]
+                        + SHorizontalBox::Slot().FillWidth(1.0f).Padding(2.0f, 0.0f, 0.0f, 0.0f)
+                        [
+                            MakeFlatButton(
+                                FText::FromString(TEXT("Açık Artırma")),
+                                Srgb(42, 62, 92), FLinearColor::White, 9, FMargin(5.0f, 5.0f),
+                                FOnClicked::CreateSP(this, &SCityMenuOverlay::OnToggleAuctionsClicked), false)
+                        ]
+                    ]
+                ]
+            ]
+        ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 10.0f)
         [
             SNew(SBorder)
@@ -557,7 +631,7 @@ EVisibility SCityMenuOverlay::GetOverlayVisibility() const
     }
     const UWorld* World = PC->GetWorld();
     const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
-    if (GS && (GS->bMonopolyModeActive || GS->MatchPhase == ECityMatchPhase::InGame || GS->MatchPhase == ECityMatchPhase::Finished))
+    if (GS && (GS->MatchPhase == ECityMatchPhase::InGame || GS->MatchPhase == ECityMatchPhase::Finished))
     {
         return EVisibility::Collapsed;
     }
@@ -635,6 +709,10 @@ FText SCityMenuOverlay::GetLobbyStatusText() const
         {
             if (const ACityGameState* GS = World->GetGameState<ACityGameState>())
             {
+                if (GS->bMonopolyModeActive && GS->MonopolyLobbyConfig.PlayMode == ECityMatchPlayMode::Teams2v2)
+                {
+                    return FText::FromString(FString::Printf(TEXT("Oyuncular: %d / 4 (2v2)"), GS->PlayerSummaries.Num()));
+                }
                 return FText::FromString(FString::Printf(TEXT("Oyuncular: %d / 5"), GS->PlayerSummaries.Num()));
             }
         }
@@ -652,6 +730,146 @@ EVisibility SCityMenuOverlay::GetStartButtonVisibility() const
 {
     const ACityPlayerController* PC = OwningPC.Get();
     return (PC && PC->GetNetMode() == NM_ListenServer) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SCityMenuOverlay::GetMonopolyLobbySettingsVisibility() const
+{
+    const ACityPlayerController* PC = OwningPC.Get();
+    const UWorld* World = PC ? PC->GetWorld() : nullptr;
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    return (GS && GS->bMonopolyModeActive && GS->MatchPhase == ECityMatchPhase::Lobby) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+bool SCityMenuOverlay::CanHostEditLobbySettings() const
+{
+    const ACityPlayerController* PC = OwningPC.Get();
+    return PC && PC->GetNetMode() == NM_ListenServer;
+}
+
+FText SCityMenuOverlay::GetLobbySettingsSummaryText() const
+{
+    const ACityPlayerController* PC = OwningPC.Get();
+    const UWorld* World = PC ? PC->GetWorld() : nullptr;
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (!GS || !GS->bMonopolyModeActive)
+    {
+        return FText::GetEmpty();
+    }
+    const FCityMonopolyLobbyConfig& Cfg = GS->MonopolyLobbyConfig;
+    const FString ThemeStr = (Cfg.Theme == ECityBoardTheme::Europe) ? TEXT("Avrupa") : TEXT("Dünya Turu");
+    const FString ModeStr = (Cfg.PlayMode == ECityMatchPlayMode::Teams2v2) ? TEXT("Takımlı 2v2 (4 oyuncu)") : TEXT("Bireysel (2–5 oyuncu)");
+    const FString AucStr = Cfg.bEnablePropertyAuctions ? TEXT("Açık") : TEXT("Kapalı");
+    return FText::FromString(FString::Printf(
+        TEXT("Tema: %s · Mod: %s\nBaşlangıç: %d TL · Start: +%d TL · Açık Artırma: %s"),
+        *ThemeStr, *ModeStr, Cfg.InitialBalance, Cfg.PassStartBonus, *AucStr));
+}
+
+FText SCityMenuOverlay::GetThemeToggleLabel() const
+{
+    const ACityPlayerController* PC = OwningPC.Get();
+    const UWorld* World = PC ? PC->GetWorld() : nullptr;
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    return FText::FromString((GS && GS->MonopolyLobbyConfig.Theme == ECityBoardTheme::Europe) ? TEXT("Avrupa") : TEXT("Dünya Turu"));
+}
+
+FText SCityMenuOverlay::GetPlayModeToggleLabel() const
+{
+    const ACityPlayerController* PC = OwningPC.Get();
+    const UWorld* World = PC ? PC->GetWorld() : nullptr;
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    return FText::FromString((GS && GS->MonopolyLobbyConfig.PlayMode == ECityMatchPlayMode::Teams2v2) ? TEXT("2v2") : TEXT("Bireysel"));
+}
+
+FText SCityMenuOverlay::GetInitialBalanceLabel() const
+{
+    const ACityPlayerController* PC = OwningPC.Get();
+    const UWorld* World = PC ? PC->GetWorld() : nullptr;
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    return FText::FromString(FString::Printf(TEXT("%d TL"), GS ? GS->MonopolyLobbyConfig.InitialBalance : 1500));
+}
+
+FText SCityMenuOverlay::GetPassStartBonusLabel() const
+{
+    const ACityPlayerController* PC = OwningPC.Get();
+    const UWorld* World = PC ? PC->GetWorld() : nullptr;
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    return FText::FromString(FString::Printf(TEXT("+%d TL"), GS ? GS->MonopolyLobbyConfig.PassStartBonus : 200));
+}
+
+FText SCityMenuOverlay::GetAuctionToggleLabel() const
+{
+    const ACityPlayerController* PC = OwningPC.Get();
+    const UWorld* World = PC ? PC->GetWorld() : nullptr;
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    return FText::FromString((GS && !GS->MonopolyLobbyConfig.bEnablePropertyAuctions) ? TEXT("Kapalı") : TEXT("Açık"));
+}
+
+void SCityMenuOverlay::ApplyHostLobbyConfigChange(TFunctionRef<void(FCityMonopolyLobbyConfig&)> Mutator)
+{
+    ACityPlayerController* PC = OwningPC.Get();
+    const UWorld* World = PC ? PC->GetWorld() : nullptr;
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (!PC || !GS || !GS->bMonopolyModeActive || !CanHostEditLobbySettings())
+    {
+        return;
+    }
+    FCityMonopolyLobbyConfig Next = GS->MonopolyLobbyConfig;
+    Next.bAllowUpcomingThemes = false;
+    Mutator(Next);
+    PC->ServerConfigureMonopolyLobby(Next);
+}
+
+FReply SCityMenuOverlay::OnToggleThemeClicked()
+{
+    ApplyHostLobbyConfigChange([](FCityMonopolyLobbyConfig& Cfg) {
+        Cfg.Theme = (Cfg.Theme == ECityBoardTheme::WorldTour) ? ECityBoardTheme::Europe : ECityBoardTheme::WorldTour;
+    });
+    return FReply::Handled();
+}
+
+FReply SCityMenuOverlay::OnTogglePlayModeClicked()
+{
+    ApplyHostLobbyConfigChange([](FCityMonopolyLobbyConfig& Cfg) {
+        Cfg.PlayMode = (Cfg.PlayMode == ECityMatchPlayMode::FreeForAll) ? ECityMatchPlayMode::Teams2v2 : ECityMatchPlayMode::FreeForAll;
+    });
+    return FReply::Handled();
+}
+
+FReply SCityMenuOverlay::OnCycleInitialBalanceClicked()
+{
+    ApplyHostLobbyConfigChange([](FCityMonopolyLobbyConfig& Cfg) {
+        if (Cfg.InitialBalance <= 1000) Cfg.InitialBalance = 1500;
+        else if (Cfg.InitialBalance <= 1500) Cfg.InitialBalance = 2000;
+        else Cfg.InitialBalance = 1000;
+    });
+    return FReply::Handled();
+}
+
+FReply SCityMenuOverlay::OnCyclePassStartBonusClicked()
+{
+    ApplyHostLobbyConfigChange([](FCityMonopolyLobbyConfig& Cfg) {
+        if (Cfg.PassStartBonus <= 150) Cfg.PassStartBonus = 200;
+        else if (Cfg.PassStartBonus <= 200) Cfg.PassStartBonus = 300;
+        else Cfg.PassStartBonus = 150;
+    });
+    return FReply::Handled();
+}
+
+FReply SCityMenuOverlay::OnToggleAuctionsClicked()
+{
+    ApplyHostLobbyConfigChange([](FCityMonopolyLobbyConfig& Cfg) {
+        Cfg.bEnablePropertyAuctions = !Cfg.bEnablePropertyAuctions;
+    });
+    return FReply::Handled();
+}
+
+FReply SCityMenuOverlay::OnSwitchTeamClicked(int32 TargetTeamId)
+{
+    if (ACityPlayerController* PC = OwningPC.Get())
+    {
+        PC->ServerSetMonopolyLobbyTeam(TargetTeamId);
+    }
+    return FReply::Handled();
 }
 
 FReply SCityMenuOverlay::OnAuthSubmit()
@@ -904,6 +1122,9 @@ void SCityMenuOverlay::RebuildLobbyRosterBox()
     }
     const auto Owners = CityGames::AssignPawnProfiles(Ids);
 
+    const bool bTeams2v2Lobby = GS->bMonopolyModeActive && GS->MonopolyLobbyConfig.PlayMode == ECityMatchPlayMode::Teams2v2;
+    const int32 LocalId = PC ? PC->GetEffectiveCityPlayerId() : -1;
+
     for (int32 i = 0; i < GS->PlayerSummaries.Num(); ++i)
     {
         const FCityPlayerSummary& P = GS->PlayerSummaries[i];
@@ -919,15 +1140,25 @@ void SCityMenuOverlay::RebuildLobbyRosterBox()
         const FLinearColor DotCol = ProfileOpt.has_value()
             ? FLinearColor(ProfileOpt->Color.R, ProfileOpt->Color.G, ProfileOpt->Color.B, 1.0f)
             : FLinearColor::White;
+        int32 TeamId = -1;
+        if (bTeams2v2Lobby)
+        {
+            for (const FCityMonopolyPlayerState& Mp : GS->MonopolySnapshot.Players)
+            {
+                if (Mp.PlayerId == P.PlayerId) { TeamId = Mp.TeamId; break; }
+            }
+        }
+        const FString TeamSuffix = (bTeams2v2Lobby && (TeamId == 0 || TeamId == 1))
+            ? FString::Printf(TEXT("  [Takım %d]"), TeamId + 1)
+            : TEXT("");
         const FString Label = FString::Printf(
-            TEXT("[#%d] %s%s"),
+            TEXT("[#%d] %s%s%s"),
             i + 1,
             *P.DisplayName,
-            P.bIsHost ? TEXT("  [Kurucu]") : TEXT(""));
+            P.bIsHost ? TEXT("  [Kurucu]") : TEXT(""),
+            *TeamSuffix);
 
-        LobbyRosterBox->AddSlot().AutoHeight().Padding(0.0f, 3.0f)
-        [
-            SNew(SHorizontalBox)
+        TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
             + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 8.0f, 0.0f)
             [
                 SNew(SBox).WidthOverride(14.0f).HeightOverride(14.0f)
@@ -943,8 +1174,21 @@ void SCityMenuOverlay::RebuildLobbyRosterBox()
                 .Text(FText::FromString(Label))
                 .Font(FCoreStyle::GetDefaultFontStyle(P.bIsHost ? "Bold" : "Regular", 11))
                 .ColorAndOpacity(P.bIsHost ? Srgb(248, 206, 86) : FLinearColor::White)
-            ]
-        ];
+            ];
+
+        if (bTeams2v2Lobby && P.PlayerId == LocalId)
+        {
+            const int32 NextTeam = (TeamId == 0) ? 1 : 0;
+            Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(6.0f, 0.0f, 0.0f, 0.0f)
+            [
+                MakeFlatButton(
+                    FText::FromString(FString::Printf(TEXT("Takım %d'e Geç"), NextTeam + 1)),
+                    Srgb(48, 88, 138), FLinearColor::White, 8, FMargin(6.0f, 3.0f),
+                    FOnClicked::CreateSP(this, &SCityMenuOverlay::OnSwitchTeamClicked, NextTeam), false)
+            ];
+        }
+
+        LobbyRosterBox->AddSlot().AutoHeight().Padding(0.0f, 3.0f) [ Row ];
     }
 }
 
@@ -958,6 +1202,17 @@ void SCityMenuOverlay::RefreshState()
     if (GS)
     {
         Hash = GetTypeHash(GS->PlayerSummaries.Num());
+        Hash = HashCombine(Hash, GetTypeHash(GS->bMonopolyModeActive ? 1 : 0));
+        Hash = HashCombine(Hash, GetTypeHash(static_cast<uint8>(GS->MonopolyLobbyConfig.Theme)));
+        Hash = HashCombine(Hash, GetTypeHash(static_cast<uint8>(GS->MonopolyLobbyConfig.PlayMode)));
+        Hash = HashCombine(Hash, GetTypeHash(GS->MonopolyLobbyConfig.InitialBalance));
+        Hash = HashCombine(Hash, GetTypeHash(GS->MonopolyLobbyConfig.PassStartBonus));
+        Hash = HashCombine(Hash, GetTypeHash(GS->MonopolyLobbyConfig.bEnablePropertyAuctions ? 1 : 0));
+        Hash = HashCombine(Hash, GetTypeHash(PC ? PC->GetEffectiveCityPlayerId() : -1));
+        for (const FCityMonopolyPlayerState& Mp : GS->MonopolySnapshot.Players)
+        {
+            Hash = HashCombine(Hash, GetTypeHash(Mp.TeamId));
+        }
         for (const FCityPlayerSummary& P : GS->PlayerSummaries)
         {
             Hash = HashCombine(Hash, GetTypeHash(P.PlayerId));

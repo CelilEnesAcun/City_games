@@ -193,6 +193,7 @@ void ACityPlayerController::SetupInputComponent()
     InputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ACityPlayerController::RollFromKeyboard);
     InputComponent->BindKey(EKeys::B, IE_Pressed, this, &ACityPlayerController::BuyFromKeyboard);
     InputComponent->BindKey(EKeys::P, IE_Pressed, this, &ACityPlayerController::PassFromKeyboard);
+    InputComponent->BindKey(EKeys::E, IE_Pressed, this, &ACityPlayerController::EndTurnFromKeyboard);
     InputComponent->BindKey(EKeys::BackSpace, IE_Pressed, this, &ACityPlayerController::ReturnToLobbyFromKeyboard);
     InputComponent->BindKey(EKeys::C, IE_Pressed, this, &ACityPlayerController::ToggleCameraModeFromKeyboard);
     InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ACityPlayerController::ResetCameraFromKeyboard);
@@ -209,7 +210,7 @@ const ACityGameState* ACityPlayerController::GetClassicGameState() const
 
 void ACityPlayerController::SyncActionGuards(const ACityGameState* State)
 {
-    if (!State || State->bMonopolyModeActive || State->MatchPhase != ECityMatchPhase::InGame)
+    if (!State || State->MatchPhase != ECityMatchPhase::InGame)
     {
         bRollRequestInFlight = false;
         RollInFlightTurnNumber = -1;
@@ -217,6 +218,29 @@ void ACityPlayerController::SyncActionGuards(const ACityGameState* State)
         bPurchaseDecisionInFlight = false;
         PurchaseInFlightTurnNumber = -1;
         PurchaseInFlightTileIndex = -1;
+        return;
+    }
+
+    if (State->bMonopolyModeActive)
+    {
+        if (bRollRequestInFlight &&
+            (State->CompletedTurns != RollInFlightTurnNumber ||
+             State->ActivePlayerId != RollInFlightPlayerId ||
+             State->MonopolySnapshot.SubPhase != ECityMonopolySubPhase::WaitingForRoll))
+        {
+            bRollRequestInFlight = false;
+            RollInFlightTurnNumber = -1;
+            RollInFlightPlayerId = -1;
+        }
+        if (bPurchaseDecisionInFlight &&
+            (State->CompletedTurns != PurchaseInFlightTurnNumber ||
+             State->MonopolySnapshot.SubPhase != ECityMonopolySubPhase::AwaitingBuyDecision ||
+             State->MonopolySnapshot.PendingBuyTileIndex != PurchaseInFlightTileIndex))
+        {
+            bPurchaseDecisionInFlight = false;
+            PurchaseInFlightTurnNumber = -1;
+            PurchaseInFlightTileIndex = -1;
+        }
         return;
     }
 
@@ -243,7 +267,8 @@ void ACityPlayerController::SyncActionGuards(const ACityGameState* State)
 
 bool ACityPlayerController::TriggerHostLanAction()
 {
-    const ACityGameState* State = GetClassicGameState();
+    const UWorld* World = GetWorld();
+    const ACityGameState* State = World ? World->GetGameState<ACityGameState>() : nullptr;
     if (!State || GetNetMode() != NM_Standalone ||
         (State->MatchPhase != ECityMatchPhase::MainMenu && State->MatchPhase != ECityMatchPhase::Lobby))
     {
@@ -268,11 +293,19 @@ bool ACityPlayerController::TriggerHostLanAction()
 
 bool ACityPlayerController::TriggerStartLanMatchAction()
 {
-    const ACityGameState* State = GetClassicGameState();
+    const UWorld* World = GetWorld();
+    const ACityGameState* State = World ? World->GetGameState<ACityGameState>() : nullptr;
     if (State && State->MatchPhase == ECityMatchPhase::Lobby &&
         GetNetMode() == NM_ListenServer && CanLocalStartLanMatch())
     {
-        CityStartMatch(500, 40);
+        if (State->bMonopolyModeActive)
+        {
+            ServerStartMonopolyMatch();
+        }
+        else
+        {
+            CityStartMatch(500, 40);
+        }
         return true;
     }
     return false;
@@ -280,7 +313,8 @@ bool ACityPlayerController::TriggerStartLanMatchAction()
 
 bool ACityPlayerController::TriggerRollAction()
 {
-    const ACityGameState* State = GetClassicGameState();
+    const UWorld* World = GetWorld();
+    const ACityGameState* State = World ? World->GetGameState<ACityGameState>() : nullptr;
     SyncActionGuards(State);
     if (!CanLocalPlayerRoll(State))
     {
@@ -289,13 +323,21 @@ bool ACityPlayerController::TriggerRollAction()
     bRollRequestInFlight = true;
     RollInFlightTurnNumber = State->CompletedTurns;
     RollInFlightPlayerId = State->ActivePlayerId;
-    CityRoll();
+    if (State->bMonopolyModeActive)
+    {
+        ServerMonopolyRollDice();
+    }
+    else
+    {
+        CityRoll();
+    }
     return true;
 }
 
 bool ACityPlayerController::TriggerBuyAction()
 {
-    const ACityGameState* State = GetClassicGameState();
+    const UWorld* World = GetWorld();
+    const ACityGameState* State = World ? World->GetGameState<ACityGameState>() : nullptr;
     SyncActionGuards(State);
     if (!CanLocalPlayerBuy(State))
     {
@@ -303,14 +345,22 @@ bool ACityPlayerController::TriggerBuyAction()
     }
     bPurchaseDecisionInFlight = true;
     PurchaseInFlightTurnNumber = State->CompletedTurns;
-    PurchaseInFlightTileIndex = State->PendingOffer.TileIndex;
-    CityBuy();
+    PurchaseInFlightTileIndex = State->bMonopolyModeActive ? State->MonopolySnapshot.PendingBuyTileIndex : State->PendingOffer.TileIndex;
+    if (State->bMonopolyModeActive)
+    {
+        ServerMonopolyPurchaseDecision(true);
+    }
+    else
+    {
+        CityBuy();
+    }
     return true;
 }
 
 bool ACityPlayerController::TriggerPassAction()
 {
-    const ACityGameState* State = GetClassicGameState();
+    const UWorld* World = GetWorld();
+    const ACityGameState* State = World ? World->GetGameState<ACityGameState>() : nullptr;
     SyncActionGuards(State);
     if (!CanLocalPlayerPass(State))
     {
@@ -318,8 +368,32 @@ bool ACityPlayerController::TriggerPassAction()
     }
     bPurchaseDecisionInFlight = true;
     PurchaseInFlightTurnNumber = State->CompletedTurns;
-    PurchaseInFlightTileIndex = State->PendingOffer.TileIndex;
-    CityPass();
+    PurchaseInFlightTileIndex = State->bMonopolyModeActive ? State->MonopolySnapshot.PendingBuyTileIndex : State->PendingOffer.TileIndex;
+    if (State->bMonopolyModeActive)
+    {
+        ServerMonopolyPurchaseDecision(false);
+    }
+    else
+    {
+        CityPass();
+    }
+    return true;
+}
+
+bool ACityPlayerController::TriggerEndTurnAction()
+{
+    const UWorld* World = GetWorld();
+    const ACityGameState* State = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (!State || !State->bMonopolyModeActive || State->MatchPhase != ECityMatchPhase::InGame)
+    {
+        return false;
+    }
+    const FCityMonopolyHudSnapshot Snap = State->BuildLocalMonopolyHudSnapshot(ResolveEffectivePlayerId());
+    if (!Snap.LocalActions.bCanEndTurn)
+    {
+        return false;
+    }
+    ServerMonopolyEndTurn();
     return true;
 }
 
@@ -340,6 +414,7 @@ void ACityPlayerController::StartLanMatchFromKeyboard() { TriggerStartLanMatchAc
 void ACityPlayerController::RollFromKeyboard() { TriggerRollAction(); }
 void ACityPlayerController::BuyFromKeyboard() { TriggerBuyAction(); }
 void ACityPlayerController::PassFromKeyboard() { TriggerPassAction(); }
+void ACityPlayerController::EndTurnFromKeyboard() { TriggerEndTurnAction(); }
 void ACityPlayerController::ReturnToLobbyFromKeyboard() { TriggerReturnToLobbyAction(); }
 
 bool ACityPlayerController::CanUseBoardCameraInput() const
@@ -1393,6 +1468,13 @@ bool ACityPlayerController::SyncLobbyRosterFromGameState(const ACityGameState* S
 
 bool ACityPlayerController::CanLocalStartLanMatch() const
 {
+    if (const UWorld* World = GetWorld())
+    {
+        if (const ACityGameState* GS = World->GetGameState<ACityGameState>(); GS && GS->bMonopolyModeActive)
+        {
+            return GS->BuildLocalMonopolyHudSnapshot(ResolveEffectivePlayerId()).LocalActions.bCanStartMatch;
+        }
+    }
     return LanClientState && LanClientState->UiState.bCanStartMatch;
 }
 
@@ -1408,6 +1490,15 @@ bool ACityPlayerController::CanLocalPlayerRoll(const ACityGameState* State) cons
         State->CompletedTurns == RollInFlightTurnNumber &&
         State->ActivePlayerId == RollInFlightPlayerId;
 
+    if (State->bMonopolyModeActive)
+    {
+        if (bInFlight)
+        {
+            return false;
+        }
+        return State->BuildLocalMonopolyHudSnapshot(EffectivePlayerId).LocalActions.bCanRoll;
+    }
+
     const CityGames::FTurnHudState Hud = CityGames::BuildTurnHudState(
         EffectivePlayerId,
         State->ActivePlayerId,
@@ -1421,7 +1512,23 @@ bool ACityPlayerController::CanLocalPlayerRoll(const ACityGameState* State) cons
 
 bool ACityPlayerController::CanLocalPlayerBuy(const ACityGameState* State) const
 {
-    if (State == nullptr || State->MatchPhase != ECityMatchPhase::InGame || !State->PendingOffer.bVisible)
+    if (State == nullptr || State->MatchPhase != ECityMatchPhase::InGame)
+    {
+        return false;
+    }
+
+    if (State->bMonopolyModeActive)
+    {
+        if (bPurchaseDecisionInFlight &&
+            State->CompletedTurns == PurchaseInFlightTurnNumber &&
+            State->MonopolySnapshot.PendingBuyTileIndex == PurchaseInFlightTileIndex)
+        {
+            return false;
+        }
+        return State->BuildLocalMonopolyHudSnapshot(ResolveEffectivePlayerId()).LocalActions.bCanBuyPendingTile;
+    }
+
+    if (!State->PendingOffer.bVisible)
     {
         return false;
     }
@@ -1469,7 +1576,23 @@ bool ACityPlayerController::CanLocalPlayerBuy(const ACityGameState* State) const
 
 bool ACityPlayerController::CanLocalPlayerPass(const ACityGameState* State) const
 {
-    if (State == nullptr || State->bMonopolyModeActive || State->MatchPhase != ECityMatchPhase::InGame || !State->PendingOffer.bVisible)
+    if (State == nullptr || State->MatchPhase != ECityMatchPhase::InGame)
+    {
+        return false;
+    }
+
+    if (State->bMonopolyModeActive)
+    {
+        if (bPurchaseDecisionInFlight &&
+            State->CompletedTurns == PurchaseInFlightTurnNumber &&
+            State->MonopolySnapshot.PendingBuyTileIndex == PurchaseInFlightTileIndex)
+        {
+            return false;
+        }
+        return State->BuildLocalMonopolyHudSnapshot(ResolveEffectivePlayerId()).LocalActions.bCanPassPendingTile;
+    }
+
+    if (!State->PendingOffer.bVisible)
     {
         return false;
     }
@@ -1639,8 +1762,12 @@ void ACityPlayerController::CityPass()
     ServerRequestPurchaseDecision(false);
 }
 
-FString ACityPlayerController::BuildHostListenTravelUrl(int32 Port)
+FString ACityPlayerController::BuildHostListenTravelUrl(int32 Port, bool bMonopoly)
 {
+    if (bMonopoly)
+    {
+        return FString::Printf(TEXT("/Game/Maps/CityBoardMap?listen?port=%d?monopoly=1"), Port);
+    }
     return FString::Printf(TEXT("/Game/Maps/CityBoardMap?listen?port=%d"), Port);
 }
 
@@ -1804,11 +1931,15 @@ void ACityPlayerController::CityHostLan(int32 Port)
                 return;
             }
             ServerSetPlayerDisplayName(HostName);
+            if (!bLanAutoActive)
+            {
+                ServerEnableMonopolyLobby();
+            }
             return;
         }
     }
 
-    ClientTravel(BuildHostListenTravelUrl(Port), TRAVEL_Absolute);
+    ClientTravel(BuildHostListenTravelUrl(Port, !bLanAutoActive), TRAVEL_Absolute);
 }
 
 void ACityPlayerController::CityJoinLan(const FString& Address, int32 Port)
@@ -1859,6 +1990,45 @@ int32 ACityPlayerController::ResolveEffectivePlayerId() const
         return CityPS->CityPlayerId;
     }
     return -1;
+}
+
+void ACityPlayerController::ServerEnableMonopolyLobby_Implementation()
+{
+    if (bLanAutoActive)
+    {
+        return;
+    }
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            const int32 CallerId = ResolveEffectivePlayerId();
+            if (!GM->IsPlayerAuthorizedHost(CallerId) && GetNetMode() != NM_Standalone)
+            {
+                return;
+            }
+            FString Err;
+            if (!GM->EnableMonopolyLobbyMode(Err))
+            {
+                UE_LOG(LogTemp, Warning, TEXT("ServerEnableMonopolyLobby failed: %s"), *Err);
+            }
+        }
+    }
+}
+
+void ACityPlayerController::ServerSetMonopolyLobbyTeam_Implementation(int32 TeamId)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            if (!GM->SetMonopolyLobbyPlayerTeam(ResolveEffectivePlayerId(), TeamId, Err))
+            {
+                UE_LOG(LogTemp, Warning, TEXT("ServerSetMonopolyLobbyTeam failed: %s"), *Err);
+            }
+        }
+    }
 }
 
 void ACityPlayerController::ServerConfigureMonopolyLobby_Implementation(const FCityMonopolyLobbyConfig& Config)

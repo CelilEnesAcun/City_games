@@ -107,6 +107,29 @@ int main()
         Expect(S3.bFinished && S3.ToTile == 2 && S3.bPassedStart, "Hop lands cleanly on tile 2");
     }
 
-    std::cout << "PASS: Issue #67 CityCardUiModel, toast queue, camera contract, dice and hop-by-hop animations verified.\n";
+    // 6. Issue #83: 1-based player numbers and "Sıra Sende!" turn roll prompt model
+    {
+        Expect(ToDisplayPlayerNumber(-1) == 0, "Invalid ID maps to 0");
+        Expect(ToDisplayPlayerNumber(0) == 1 && ToDisplayPlayerNumber(4) == 5, "0..4 maps to 1..5");
+
+        const auto LocalPrompt = BuildTurnRollPromptModel(true, 0, 0, "Cüneyt", true, false, 3, 40, 2, 4);
+        Expect(LocalPrompt.bVisible && LocalPrompt.bCanRoll, "Local player turn shows roll prompt");
+        Expect(LocalPrompt.ActivePlayerNumber == 1 && LocalPrompt.LocalPlayerNumber == 1, "1-based numbers");
+        Expect(LocalPrompt.Title == "Sıra Sende!", "Title is Sıra Sende!");
+        Expect(LocalPrompt.RollButtonLabel == "Zar At [Boşluk]", "Roll button label matches");
+
+        const auto JailPrompt = BuildTurnRollPromptModel(true, 1, 1, "Celil", true, true, 5, 40, 0, 0);
+        Expect(JailPrompt.bVisible && JailPrompt.bInJail, "Jail prompt visible");
+        Expect(JailPrompt.Subtitle.find("Hapistesin") != std::string::npos, "Jail subtitle mentions jail");
+
+        const auto RemotePrompt = BuildTurnRollPromptModel(true, 1, 0, "Celil", true, false, 5, 40, 3, 3);
+        Expect(!RemotePrompt.bVisible && !RemotePrompt.bCanRoll, "Opponent turn hides roll prompt");
+        Expect(RemotePrompt.ActivePlayerNumber == 2 && RemotePrompt.Title == "Sıra: Celil", "Opponent title uses name");
+
+        const auto LobbyPrompt = BuildTurnRollPromptModel(false, 0, 0, "Cüneyt", true);
+        Expect(!LobbyPrompt.bVisible && !LobbyPrompt.bCanRoll, "Lobby hides roll prompt");
+    }
+
+    std::cout << "PASS: Issue #67 + #83 CityCardUiModel, turn prompt, toast queue, camera, dice and hop animations verified.\n";
     return 0;
 }

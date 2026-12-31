@@ -103,6 +103,7 @@ namespace CityGames
         int PlayerId = -1;
         std::string DisplayName;
         bool bIsHost = false;
+        int PreferredTeamId = UnassignedTeamId;
     };
 
     struct FMonopolyTileHudView
@@ -227,15 +228,9 @@ namespace CityGames
                 return false;
             }
             FMonopolyPreGameSetup Check = Config.Setup;
-            if (LobbyPlayers.size() >= static_cast<std::size_t>(MinPlayers) &&
-                LobbyPlayers.size() <= static_cast<std::size_t>(MaxPlayers))
-            {
-                Check.PlayerCount = static_cast<int>(LobbyPlayers.size());
-            }
-            else if (Check.PlayerCount < MinPlayers || Check.PlayerCount > MaxPlayers)
-            {
-                Check.PlayerCount = 4;
-            }
+            // Lobi ayarları oyuncu sayısı tamamlanmadan (1..5 oyuncu) da düzenlenebilmelidir;
+            // kesin oyuncu sayısı doğrulaması StartMatch() ve bCanStartMatch içinde yapılır.
+            Check.PlayerCount = (Config.Setup.PlayMode == EMatchPlayMode::Teams2v2) ? 4 : 2;
             const auto Valid = ValidatePreGameSetup(Check);
             if (!Valid.bValid)
             {
@@ -243,7 +238,89 @@ namespace CityGames
                 return false;
             }
             LobbyConfig = Config;
+            if (LobbyConfig.Setup.PlayMode != EMatchPlayMode::Teams2v2)
+            {
+                for (auto& Lp : LobbyPlayers)
+                {
+                    Lp.PreferredTeamId = UnassignedTeamId;
+                }
+            }
+            else
+            {
+                int Team0Count = 0;
+                int Team1Count = 0;
+                for (const auto& Lp : LobbyPlayers)
+                {
+                    if (Lp.PreferredTeamId == 0) ++Team0Count;
+                    else if (Lp.PreferredTeamId == 1) ++Team1Count;
+                }
+                for (auto& Lp : LobbyPlayers)
+                {
+                    if (Lp.PreferredTeamId != 0 && Lp.PreferredTeamId != 1)
+                    {
+                        if (Team0Count <= Team1Count && Team0Count < 2)
+                        {
+                            Lp.PreferredTeamId = 0;
+                            ++Team0Count;
+                        }
+                        else if (Team1Count < 2)
+                        {
+                            Lp.PreferredTeamId = 1;
+                            ++Team1Count;
+                        }
+                        else
+                        {
+                            Lp.PreferredTeamId = UnassignedTeamId;
+                        }
+                    }
+                }
+            }
             LastBannerTr = "Lobi ayarları güncellendi: " + std::string(GetBoardThemeName(Config.Setup.Theme));
+            return true;
+        }
+
+        [[nodiscard]] bool SetLobbyPlayerTeam(int PlayerId, int TeamId, std::string& OutError)
+        {
+            OutError.clear();
+            if (Phase != EMonopolySessionPhase::Lobby)
+            {
+                OutError = "Takım seçimi yalnızca lobi aşamasında yapılabilir.";
+                return false;
+            }
+            if (LobbyConfig.Setup.PlayMode != EMatchPlayMode::Teams2v2)
+            {
+                OutError = "Takım seçimi yalnızca 2v2 modunda aktiftir.";
+                return false;
+            }
+            if (TeamId != 0 && TeamId != 1)
+            {
+                OutError = "Geçersiz takım numarası (Takım 1 veya Takım 2 seçin).";
+                return false;
+            }
+            auto It = std::find_if(
+                LobbyPlayers.begin(),
+                LobbyPlayers.end(),
+                [PlayerId](const FMonopolyLobbyPlayer& P) { return P.PlayerId == PlayerId; });
+            if (It == LobbyPlayers.end())
+            {
+                OutError = "Oyuncu lobide bulunamadı.";
+                return false;
+            }
+            int SameTeamOthers = 0;
+            for (const auto& P : LobbyPlayers)
+            {
+                if (P.PlayerId != PlayerId && P.PreferredTeamId == TeamId)
+                {
+                    ++SameTeamOthers;
+                }
+            }
+            if (SameTeamOthers >= 2)
+            {
+                OutError = "Bu takımda zaten 2 oyuncu var.";
+                return false;
+            }
+            It->PreferredTeamId = TeamId;
+            LastBannerTr = It->DisplayName + " → Takım " + std::to_string(TeamId + 1);
             return true;
         }
 
@@ -281,7 +358,20 @@ namespace CityGames
             {
                 DisplayName = "Oyuncu " + std::to_string(AssignedId + 1);
             }
-            LobbyPlayers.push_back(FMonopolyLobbyPlayer{AssignedId, std::move(DisplayName), bIsHost});
+            int DefaultTeam = UnassignedTeamId;
+            if (LobbyConfig.Setup.PlayMode == EMatchPlayMode::Teams2v2)
+            {
+                int Team0Count = 0;
+                int Team1Count = 0;
+                for (const auto& P : LobbyPlayers)
+                {
+                    if (P.PreferredTeamId == 0) ++Team0Count;
+                    else if (P.PreferredTeamId == 1) ++Team1Count;
+                }
+                if (Team0Count <= Team1Count && Team0Count < 2) DefaultTeam = 0;
+                else if (Team1Count < 2) DefaultTeam = 1;
+            }
+            LobbyPlayers.push_back(FMonopolyLobbyPlayer{AssignedId, std::move(DisplayName), bIsHost, DefaultTeam});
             OutPlayerId = AssignedId;
             LastBannerTr = LobbyPlayers.back().DisplayName + " lobiye katıldı.";
             return true;
@@ -346,6 +436,18 @@ namespace CityGames
             CoreState = std::move(*Initial);
             // Lobi oyuncu adlarını ve kimliklerini TurnOrderSeed karıştırmasını koruyarak eşle.
             const std::size_t Count = (std::min)(CoreState.Players.size(), LobbyPlayers.size());
+            bool bHasBalancedPreferredTeams = IsTeams2v2(CoreState) && (LobbyPlayers.size() == 4);
+            if (bHasBalancedPreferredTeams)
+            {
+                int Team0Count = 0;
+                int Team1Count = 0;
+                for (const auto& Lp : LobbyPlayers)
+                {
+                    if (Lp.PreferredTeamId == 0) ++Team0Count;
+                    else if (Lp.PreferredTeamId == 1) ++Team1Count;
+                }
+                bHasBalancedPreferredTeams = (Team0Count == 2 && Team1Count == 2);
+            }
             for (std::size_t i = 0; i < Count; ++i)
             {
                 const int OriginalIdx = CoreState.Players[i].PlayerId;
@@ -356,7 +458,9 @@ namespace CityGames
                 CoreState.Players[i].Name = LobbyPlayers[LobbySlot].DisplayName;
                 if (IsTeams2v2(CoreState))
                 {
-                    CoreState.Players[i].TeamId = static_cast<int>(i % 2);
+                    CoreState.Players[i].TeamId = bHasBalancedPreferredTeams
+                        ? LobbyPlayers[LobbySlot].PreferredTeamId
+                        : static_cast<int>(i % 2);
                 }
             }
             HostPlayerId = RequestingPlayerId;
@@ -1366,6 +1470,7 @@ namespace CityGames
                     FMonopolyPlayerHudView Pv{};
                     Pv.PlayerId = Lp.PlayerId;
                     Pv.DisplayName = Lp.DisplayName;
+                    Pv.TeamId = (LobbyConfig.Setup.PlayMode == EMatchPlayMode::Teams2v2) ? Lp.PreferredTeamId : UnassignedTeamId;
                     Pv.Balance = LobbyConfig.Setup.InitialBalance;
                     Pv.NetWorth64 = LobbyConfig.Setup.InitialBalance;
                     Pv.bIsHost = Lp.bIsHost;
@@ -2006,7 +2111,7 @@ namespace CityGames
                 if (Res.Status == EAuctionStatus::Success)
                 {
                     const FMonopolyPlayer* Winner = FindMonopolyPlayerConst(CoreState, WinnerId);
-                    const std::string WinnerName = (Winner != nullptr) ? Winner->Name : ("Oyuncu " + std::to_string(WinnerId));
+                    const std::string WinnerName = (Winner != nullptr) ? Winner->Name : ("Oyuncu " + std::to_string(WinnerId + 1));
                     LastBannerTr = "Açık artırmayı " + WinnerName + " kazandı (" + std::to_string(WinBid) + ").";
                     EmitEvent(EMonopolyVisualEventKind::AuctionResolved, WinnerId, -1, TileIdx, WinBid, EBuildingTier::Land, LastBannerTr);
                 }

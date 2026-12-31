@@ -96,6 +96,9 @@ public:
     bool TriggerPassAction();
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerEndTurnAction();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
     bool TriggerReturnToLobbyAction();
 
     void SyncActionGuards(const ACityGameState* State);
@@ -132,6 +135,12 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "CityGames|LAN")
     FString GetLocalLanIpv4Address() const;
+
+    UFUNCTION(Server, Reliable)
+    void ServerEnableMonopolyLobby();
+
+    UFUNCTION(Server, Reliable)
+    void ServerSetMonopolyLobbyTeam(int32 TeamId);
 
     UFUNCTION(Server, Reliable)
     void ServerConfigureMonopolyLobby(const FCityMonopolyLobbyConfig& Config);
@@ -241,7 +250,7 @@ public:
     UFUNCTION(Exec)
     void CityJoinLan(const FString& Address, int32 Port = 7777);
 
-    static FString BuildHostListenTravelUrl(int32 Port);
+    static FString BuildHostListenTravelUrl(int32 Port, bool bMonopoly = false);
     static FString SanitizeExportLogFileName(const FString& FileName);
 
 private:
@@ -251,6 +260,7 @@ private:
     void RollFromKeyboard();
     void BuyFromKeyboard();
     void PassFromKeyboard();
+    void EndTurnFromKeyboard();
     void ReturnToLobbyFromKeyboard();
     void ToggleCameraModeFromKeyboard();
     void ResetCameraFromKeyboard();

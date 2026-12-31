@@ -30,6 +30,9 @@ struct FCityPlayerSummary
     int32 PlayerId = -1;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames")
+    int32 PlayerNumber = 0; // 1..5 user-facing number
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames")
     FString DisplayName;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames")
@@ -300,6 +303,12 @@ struct FCityMonopolyTileState
     int32 OwnerPlayerId = -1;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
+    int32 OwnerPlayerNumber = 0; // 0 = unowned, 1..5 = owner
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
+    int32 OwnerProfileIndex = -1; // 0..4 stable color/pawn slot
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
     ECityBuildingTier Tier = ECityBuildingTier::Land;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
@@ -322,6 +331,9 @@ struct FCityMonopolyPlayerState
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
     int32 PlayerId = -1;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
+    int32 PlayerNumber = 0; // 1..5 user-facing number
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
     FString DisplayName;

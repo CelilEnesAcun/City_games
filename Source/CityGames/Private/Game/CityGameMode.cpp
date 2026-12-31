@@ -11,6 +11,7 @@
 #include "CityEconomy.h"
 #include "CityGameRules.h"
 #include "CityMonopolySession.h"
+#include "CityPawnVisual.h"
 #include "CityTileData.h"
 #include "CityUiResults.h"
 
@@ -269,6 +270,15 @@ void ACityGameMode::PostLogin(APlayerController* NewPlayer)
     const FString DefaultName = CityPS->GetPlayerName();
     int32 AssignedId = -1;
     FString Error;
+
+    if (!IsMonopolyModeActive() && OptionsString.Contains(TEXT("monopoly=1"), ESearchCase::IgnoreCase))
+    {
+        FString MonoErr;
+        if (!EnableMonopolyLobbyMode(MonoErr))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("ACityGameMode::PostLogin EnableMonopolyLobbyMode failed: %s"), *MonoErr);
+        }
+    }
 
     if (IsMonopolyModeActive())
     {
@@ -1153,6 +1163,7 @@ void ACityGameMode::SyncToGameState()
             const FCityRegisteredPlayer* Reg = AuthState->FindRegistered(Player.PlayerId);
             FCityPlayerSummary Summary;
             Summary.PlayerId = Player.PlayerId;
+            Summary.PlayerNumber = Player.PlayerId >= 0 ? (Player.PlayerId + 1) : 0;
             Summary.DisplayName = Reg != nullptr ? Reg->DisplayName : FString::Printf(TEXT("Oyuncu %d"), Player.PlayerId + 1);
             Summary.TileIndex = Player.TileIndex;
             Summary.Balance = Player.Balance;
@@ -1188,6 +1199,7 @@ void ACityGameMode::SyncToGameState()
         {
             FCityPlayerSummary Summary;
             Summary.PlayerId = Reg.PlayerId;
+            Summary.PlayerNumber = Reg.PlayerId >= 0 ? (Reg.PlayerId + 1) : 0;
             Summary.DisplayName = Reg.DisplayName;
             Summary.bIsHost = Reg.bIsHost;
             GS->PlayerSummaries.Add(Summary);
@@ -1392,6 +1404,7 @@ namespace
         {
             FCityMonopolyPlayerState OutP;
             OutP.PlayerId = P.PlayerId;
+            OutP.PlayerNumber = P.PlayerId >= 0 ? (P.PlayerId + 1) : 0;
             OutP.DisplayName = StdUtf8ToFString(P.DisplayName);
             OutP.TeamId = P.TeamId;
             OutP.TileIndex = P.TileIndex;
@@ -1419,6 +1432,8 @@ namespace
             OutT.BaseRent = T.BaseRent;
             OutT.CurrentRent = T.CurrentRent;
             OutT.OwnerPlayerId = T.OwnerPlayerId;
+            OutT.OwnerPlayerNumber = (T.OwnerPlayerId >= 0) ? (T.OwnerPlayerId + 1) : 0;
+            OutT.OwnerProfileIndex = -1;
             OutT.Tier = FromSharedBuildingTier(T.Tier);
             OutT.bMortgaged = T.bMortgaged;
             OutT.bCanBuild = T.bCanBuild;
@@ -1463,6 +1478,88 @@ namespace
 bool ACityGameMode::IsMonopolyModeActive() const
 {
     return MonopolyState && MonopolyState->bActive;
+}
+
+bool ACityGameMode::EnableMonopolyLobbyMode(FString& OutError)
+{
+    OutError.Reset();
+    if (!MonopolyState)
+    {
+        OutError = TEXT("Monopoly oturum durumu hazir degil.");
+        return false;
+    }
+    if (MonopolyState->bActive)
+    {
+        return true;
+    }
+
+    MonopolyState->Session = CityGames::FMonopolySession();
+    MonopolyState->PendingTradeOffer = FCityMonopolyPendingTradeOffer();
+    MonopolyState->DisplayNameOverrides.Empty();
+
+    FCityMonopolyLobbyConfig DefaultCfg;
+    DefaultCfg.Theme = ECityBoardTheme::WorldTour;
+    DefaultCfg.PlayMode = ECityMatchPlayMode::FreeForAll;
+    DefaultCfg.InitialBalance = 1500;
+    DefaultCfg.PassStartBonus = 200;
+    DefaultCfg.MaxRounds = 40;
+    DefaultCfg.bEnablePropertyAuctions = true;
+    DefaultCfg.bAllowUpcomingThemes = false;
+    if (!ConfigureMonopolyLobby(DefaultCfg, OutError))
+    {
+        return false;
+    }
+
+    if (AuthState && AuthState->RegisteredPlayers.Num() > 0)
+    {
+        TMap<int32, int32> RemappedIds;
+        for (const FCityRegisteredPlayer& Entry : AuthState->RegisteredPlayers)
+        {
+            int32 NewId = -1;
+            if (!RegisterMonopolyPlayer(Entry.DisplayName, Entry.bIsHost, NewId, OutError))
+            {
+                return false;
+            }
+            RemappedIds.Add(Entry.PlayerId, NewId);
+        }
+        if (UWorld* World = GetWorld())
+        {
+            for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+            {
+                ACityPlayerController* CityPC = Cast<ACityPlayerController>(It->Get());
+                ACityPlayerState* CityPS = CityPC ? CityPC->GetPlayerState<ACityPlayerState>() : nullptr;
+                if (CityPC && CityPS)
+                {
+                    if (const int32* Mapped = RemappedIds.Find(CityPS->CityPlayerId))
+                    {
+                        CityPS->CityPlayerId = *Mapped;
+                        CityPC->LocalCityPlayerId = *Mapped;
+                    }
+                }
+            }
+        }
+    }
+
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::SetMonopolyLobbyPlayerTeam(int32 PlayerId, int32 TeamId, FString& OutError)
+{
+    OutError.Reset();
+    if (!MonopolyState || !MonopolyState->bActive)
+    {
+        OutError = TEXT("Monopoly modu aktif degil.");
+        return false;
+    }
+    std::string Err;
+    if (!MonopolyState->Session.SetLobbyPlayerTeam(PlayerId, TeamId, Err))
+    {
+        OutError = StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
 }
 
 bool ACityGameMode::ConfigureMonopolyLobby(const FCityMonopolyLobbyConfig& Config, FString& OutError)
@@ -1850,7 +1947,16 @@ bool ACityGameMode::HandleMonopolyProposeTrade(int32 ProposerId, const FCityMono
     if (ACityGameState* GS = GetCityGameState())
     {
         GS->PendingMonopolyTrade = MonopolyState->PendingTradeOffer;
-        GS->LastStatusBanner = FString::Printf(TEXT("P%d -> P%d takas teklifi gonderdi (onay bekleniyor)."), ProposerId, Offer.ToPlayerId);
+        FString FromLabel = FString::Printf(TEXT("Oyuncu %d"), ProposerId + 1);
+        FString ToLabel = FString::Printf(TEXT("Oyuncu %d"), Offer.ToPlayerId + 1);
+        for (const auto& P : Snap.Players)
+        {
+            const FString* Override = MonopolyState->DisplayNameOverrides.Find(P.PlayerId);
+            const FString EffectiveName = Override ? *Override : StdUtf8ToFString(P.DisplayName);
+            if (P.PlayerId == ProposerId && !EffectiveName.IsEmpty()) FromLabel = EffectiveName;
+            if (P.PlayerId == Offer.ToPlayerId && !EffectiveName.IsEmpty()) ToLabel = EffectiveName;
+        }
+        GS->LastStatusBanner = FString::Printf(TEXT("%s → %s takas teklifi gönderdi (onay bekleniyor)."), *FromLabel, *ToLabel);
     }
     return true;
 }
@@ -1881,7 +1987,24 @@ bool ACityGameMode::HandleMonopolyRespondTrade(int32 ResponderId, bool bAccept, 
     {
         if (ACityGameState* GS = GetCityGameState())
         {
-            GS->LastStatusBanner = FString::Printf(TEXT("P%d takas teklifini reddetti."), ResponderId);
+            FString ResponderLabel = FString::Printf(TEXT("Oyuncu %d"), ResponderId + 1);
+            if (const FString* Override = MonopolyState->DisplayNameOverrides.Find(ResponderId))
+            {
+                ResponderLabel = *Override;
+            }
+            else
+            {
+                const CityGames::FMonopolyHudSnapshot CurSnap = MonopolyState->Session.BuildHudSnapshot(ResponderId);
+                for (const auto& P : CurSnap.Players)
+                {
+                    if (P.PlayerId == ResponderId && !P.DisplayName.empty())
+                    {
+                        ResponderLabel = StdUtf8ToFString(P.DisplayName);
+                        break;
+                    }
+                }
+            }
+            GS->LastStatusBanner = FString::Printf(TEXT("%s takas teklifini reddetti."), *ResponderLabel);
         }
         return true;
     }
@@ -2013,12 +2136,44 @@ void ACityGameMode::SyncMonopolyToGameState()
         Snap = ConvertMonopolySnapshot(MonopolyState->Session.BuildHudSnapshot(Snap.PendingDebt.DebtorPlayerId), true);
     }
 
-    // Issue #74 Medium #8: apply lobby display name overrides.
+    // Issue #74 Medium #8: apply lobby display name overrides and populate 1..5 numbers + stable color profiles.
+    std::vector<int> RosterIds;
+    RosterIds.reserve(static_cast<std::size_t>(Snap.Players.Num()));
     for (FCityMonopolyPlayerState& P : Snap.Players)
     {
         if (const FString* Override = MonopolyState->DisplayNameOverrides.Find(P.PlayerId))
         {
             P.DisplayName = *Override;
+        }
+        P.PlayerNumber = (P.PlayerId >= 0) ? (P.PlayerId + 1) : 0;
+        if (P.PlayerId >= 0)
+        {
+            RosterIds.push_back(P.PlayerId);
+        }
+    }
+
+    TMap<int32, int32> ProfileByPlayerId;
+    if (const auto ProfileOwners = CityGames::AssignPawnProfiles(RosterIds); ProfileOwners.has_value())
+    {
+        for (int32 Slot = 0; Slot < CityGames::MaxPawnPlayers; ++Slot)
+        {
+            const int32 OwnerId = (*ProfileOwners)[static_cast<std::size_t>(Slot)];
+            if (OwnerId >= 0)
+            {
+                ProfileByPlayerId.Add(OwnerId, Slot);
+            }
+        }
+    }
+    for (FCityMonopolyTileState& T : Snap.Tiles)
+    {
+        T.OwnerPlayerNumber = (T.OwnerPlayerId >= 0) ? (T.OwnerPlayerId + 1) : 0;
+        if (const int32* FoundProfile = ProfileByPlayerId.Find(T.OwnerPlayerId))
+        {
+            T.OwnerProfileIndex = *FoundProfile;
+        }
+        else
+        {
+            T.OwnerProfileIndex = -1;
         }
     }
 
@@ -2055,6 +2210,7 @@ void ACityGameMode::SyncMonopolyToGameState()
     {
         FCityPlayerSummary Summary;
         Summary.PlayerId = P.PlayerId;
+        Summary.PlayerNumber = (P.PlayerId >= 0) ? (P.PlayerId + 1) : 0;
         Summary.DisplayName = P.DisplayName;
         Summary.TileIndex = P.TileIndex;
         Summary.Balance = P.Balance;

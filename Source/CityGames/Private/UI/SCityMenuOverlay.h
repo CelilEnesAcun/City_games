@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CityGamesTypes.h"
 #include "Widgets/SCompoundWidget.h"
 
 class ACityPlayerController;
@@ -54,6 +55,15 @@ private:
     FText GetLobbyStatusText() const;
     bool IsHostStartEnabled() const;
     EVisibility GetStartButtonVisibility() const;
+    EVisibility GetMonopolyLobbySettingsVisibility() const;
+    bool CanHostEditLobbySettings() const;
+    FText GetLobbySettingsSummaryText() const;
+    FText GetThemeToggleLabel() const;
+    FText GetPlayModeToggleLabel() const;
+    FText GetInitialBalanceLabel() const;
+    FText GetPassStartBonusLabel() const;
+    FText GetAuctionToggleLabel() const;
+    void ApplyHostLobbyConfigChange(TFunctionRef<void(FCityMonopolyLobbyConfig&)> Mutator);
 
     FReply OnAuthSubmit();
     FReply OnSaveDisplayNameClicked();
@@ -66,6 +76,12 @@ private:
     FReply ConnectToLanRoom(FString Address, int32 Port);
     FText GetLanSearchStatusText() const;
     FReply OnBackToMainMenuClicked();
+    FReply OnToggleThemeClicked();
+    FReply OnTogglePlayModeClicked();
+    FReply OnCycleInitialBalanceClicked();
+    FReply OnCyclePassStartBonusClicked();
+    FReply OnToggleAuctionsClicked();
+    FReply OnSwitchTeamClicked(int32 TargetTeamId);
     FReply OnStartMatchClicked();
     FReply OnLeaveLobbyToMenuClicked();
 
