@@ -474,6 +474,12 @@ void ACityHud::DrawHUD()
     const double Pad = bLargeViewport ? 16.0 : 12.0;
     const double LineStep = bLargeViewport ? 26.0 : 20.0;
 
+    const UWorld* World = GetWorld();
+    const ACityGameState* State = World ? World->GetGameState<ACityGameState>() : nullptr;
+    const ACityPlayerController* Controller = Cast<ACityPlayerController>(GetOwningPlayerController());
+    const bool bClassicLobby = State && !State->bMonopolyModeActive &&
+        (State->MatchPhase == ECityMatchPhase::MainMenu || State->MatchPhase == ECityMatchPhase::Lobby);
+
     // Top-left: Active turn panel
     DrawPanelRect(Canvas, Zones.ActiveTurnPanel, PanelBg, PanelBorder);
     const double TurnMaxW = Zones.ActiveTurnPanel.Width - Pad * 2.0;
@@ -484,7 +490,7 @@ void ACityHud::DrawHUD()
             ActiveMonopolySnapshot.Theme == ECityBoardTheme::Europe ? TEXT("Avrupa") : (ActiveMonopolySnapshot.Theme == ECityBoardTheme::Turkey ? TEXT("Türkiye") : TEXT("Dünya Turu")),
             ActiveMonopolySnapshot.RoundNumber,
             ActiveMonopolySnapshot.MaxRounds)
-        : TEXT("AKTIF TUR");
+        : (bClassicLobby ? TEXT("LAN LOBİSİ") : TEXT("AKTİF TUR"));
     DrawPanelText(Canvas, Font, ThemeHeader, TextAccent, Zones.ActiveTurnPanel.X + Pad, Zones.ActiveTurnPanel.Y + Pad, TurnMaxW, TurnMaxY);
     DrawPanelText(
         Canvas,
@@ -496,13 +502,34 @@ void ACityHud::DrawHUD()
                 LocalPlayerId,
                 ActiveMonopolySnapshot.PlayMode == ECityMatchPlayMode::Teams2v2 ? TEXT("2v2") : TEXT("Bireysel"),
                 ActiveMonopolySnapshot.bAuctionsEnabled ? TEXT("Açık") : TEXT("Kapalı"))
-            : FString::Printf(TEXT("Aktif Oyuncu: %d | Yerel: %d"), ActivePlayerId, LocalPlayerId),
+            : (bClassicLobby
+                ? FString::Printf(TEXT("Oyuncular: %d / 5"), State->PlayerSummaries.Num())
+                : FString::Printf(TEXT("Aktif Oyuncu: %d | Yerel: %d"), ActivePlayerId, LocalPlayerId)),
         TextPrimary,
         Zones.ActiveTurnPanel.X + Pad,
         Zones.ActiveTurnPanel.Y + Pad + LineStep,
         TurnMaxW,
         TurnMaxY);
-    if (!BannerMessage.IsEmpty())
+    if (bClassicLobby && Controller)
+    {
+        const TCHAR* LobbyAction = TEXT("Kurucu maçı başlatacak");
+        if (GetNetMode() == NM_Standalone)
+        {
+            LobbyAction = TEXT("F5: LAN odası aç");
+        }
+        else if (GetNetMode() == NM_ListenServer)
+        {
+            LobbyAction = Controller->CanLocalStartLanMatch() ? TEXT("Enter: Maçı başlat") : TEXT("Oyuncu bekleniyor");
+        }
+        DrawPanelText(Canvas, Font, LobbyAction, TextAccent,
+            Zones.ActiveTurnPanel.X + Pad, Zones.ActiveTurnPanel.Y + Pad + LineStep * 2.0, TurnMaxW, TurnMaxY);
+        if (Controller->IsInConnectionError())
+        {
+            DrawPanelText(Canvas, Font, Controller->GetLastLanError(), TextPrimary,
+                Zones.ActiveTurnPanel.X + Pad, Zones.ActiveTurnPanel.Y + Pad + LineStep * 3.0, TurnMaxW, TurnMaxY);
+        }
+    }
+    else if (!BannerMessage.IsEmpty())
     {
         DrawPanelText(
             Canvas,
@@ -535,7 +562,9 @@ void ACityHud::DrawHUD()
     DrawPanelText(
         Canvas,
         Font,
-        bRollButtonEnabled ? TEXT("[ZAR AT] Aktif") : TEXT("[ZAR AT] Kapali"),
+        ActiveMonopolySnapshot.bActive
+            ? (bRollButtonEnabled ? TEXT("[ZAR AT] Aktif") : TEXT("[ZAR AT] Kapalı"))
+            : (bClassicLobby ? TEXT("Maç bekleniyor") : (bRollButtonEnabled ? TEXT("Boşluk: Zar at") : TEXT("Sıra bekleniyor"))),
         bRollButtonEnabled ? FLinearColor(0.35f, 0.92f, 0.45f, 1.0f) : FLinearColor(0.65f, 0.65f, 0.68f, 1.0f),
         Zones.DiceActionPanel.X + Pad,
         Zones.DiceActionPanel.Y + Pad + LineStep,
@@ -671,7 +700,7 @@ void ACityHud::DrawHUD()
                 DrawPanelText(
                     Canvas,
                     Font,
-                    TEXT("[Ana Menuye Don]"),
+                    ActiveMonopolySnapshot.bActive ? TEXT("[Ana Menüye Dön]") : TEXT("Backspace: Lobiye dön"),
                     TextAccent,
                     Zones.ModalDialogZone.X + Pad,
                     ModalMaxY - LineStep,
@@ -702,7 +731,13 @@ void ACityHud::DrawHUD()
                 ModalY,
                 ModalMaxW,
                 ModalMaxY);
-            if (ActiveMonopolySnapshot.bActive && !ActiveMonopolySnapshot.LocalActions.bCanBuyPendingTile)
+            if (!ActiveMonopolySnapshot.bActive && Controller)
+            {
+                const TCHAR* PurchaseAction = Controller->CanLocalPlayerBuy(State) ? TEXT("B: Satın al | P: Pas") : TEXT("P: Pas");
+                DrawPanelText(Canvas, Font, PurchaseAction, TextAccent,
+                    Zones.ModalDialogZone.X + Pad, ModalY + LineStep, ModalMaxW, ModalMaxY);
+            }
+            else if (ActiveMonopolySnapshot.bActive && !ActiveMonopolySnapshot.LocalActions.bCanBuyPendingTile)
             {
                 ModalY += LineStep;
                 DrawPanelText(

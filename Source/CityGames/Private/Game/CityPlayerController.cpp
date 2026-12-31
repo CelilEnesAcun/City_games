@@ -10,6 +10,7 @@
 #include "CityTurnHud.h"
 
 #include "Camera/CameraActor.h"
+#include "Components/InputComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -18,6 +19,7 @@
 #include "Engine/World.h"
 #include "GameFramework/GameSession.h"
 #include "HAL/PlatformMisc.h"
+#include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/OutputDeviceRedirector.h"
@@ -118,6 +120,86 @@ void ACityPlayerController::BeginPlay()
             UE_LOG(LogTemp, Log, TEXT("CityLanAuto enabled: role=%s out=%s"), *LanAutoRole, *LanAutoLogOutPath);
         }
 #endif
+    }
+}
+
+void ACityPlayerController::SetupInputComponent()
+{
+    Super::SetupInputComponent();
+
+    if (!InputComponent)
+    {
+        return;
+    }
+
+    InputComponent->BindKey(EKeys::F5, IE_Pressed, this, &ACityPlayerController::HostLanFromKeyboard);
+    InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ACityPlayerController::StartLanMatchFromKeyboard);
+    InputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ACityPlayerController::RollFromKeyboard);
+    InputComponent->BindKey(EKeys::B, IE_Pressed, this, &ACityPlayerController::BuyFromKeyboard);
+    InputComponent->BindKey(EKeys::P, IE_Pressed, this, &ACityPlayerController::PassFromKeyboard);
+    InputComponent->BindKey(EKeys::BackSpace, IE_Pressed, this, &ACityPlayerController::ReturnToLobbyFromKeyboard);
+}
+
+const ACityGameState* ACityPlayerController::GetClassicGameState() const
+{
+    const UWorld* World = GetWorld();
+    const ACityGameState* State = World ? World->GetGameState<ACityGameState>() : nullptr;
+    return State && !State->bMonopolyModeActive ? State : nullptr;
+}
+
+void ACityPlayerController::HostLanFromKeyboard()
+{
+    const ACityGameState* State = GetClassicGameState();
+    if (State && GetNetMode() == NM_Standalone &&
+        (State->MatchPhase == ECityMatchPhase::MainMenu || State->MatchPhase == ECityMatchPhase::Lobby))
+    {
+        CityHostLan();
+    }
+}
+
+void ACityPlayerController::StartLanMatchFromKeyboard()
+{
+    const ACityGameState* State = GetClassicGameState();
+    if (State && State->MatchPhase == ECityMatchPhase::Lobby &&
+        GetNetMode() == NM_ListenServer && CanLocalStartLanMatch())
+    {
+        CityStartMatch(500, 40);
+    }
+}
+
+void ACityPlayerController::RollFromKeyboard()
+{
+    if (CanLocalPlayerRoll(GetClassicGameState()))
+    {
+        CityRoll();
+    }
+}
+
+void ACityPlayerController::BuyFromKeyboard()
+{
+    if (CanLocalPlayerBuy(GetClassicGameState()))
+    {
+        CityBuy();
+    }
+}
+
+void ACityPlayerController::PassFromKeyboard()
+{
+    const ACityGameState* State = GetClassicGameState();
+    const int32 PlayerId = GetEffectiveCityPlayerId();
+    if (State && State->MatchPhase == ECityMatchPhase::InGame && State->PendingOffer.bVisible &&
+        PlayerId >= 0 && State->ActivePlayerId == PlayerId)
+    {
+        CityPass();
+    }
+}
+
+void ACityPlayerController::ReturnToLobbyFromKeyboard()
+{
+    const ACityGameState* State = GetClassicGameState();
+    if (State && State->MatchPhase == ECityMatchPhase::Finished)
+    {
+        ClientTravel(TEXT("/Game/Maps/CityBoardMap"), TRAVEL_Absolute);
     }
 }
 
