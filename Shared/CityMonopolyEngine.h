@@ -1872,9 +1872,14 @@ namespace CityGames
                 {
                     for (std::size_t Other = 0; Other < Tiles.size(); ++Other)
                     {
+                        const bool bSameOwnerOrTeam =
+                            (State.Owners[Other] == OwnerId) ||
+                            (IsTeams2v2(State) &&
+                             State.Owners[Other] != UnownedTile &&
+                             AreTeammates(State, State.Owners[Other], OwnerId));
                         if (Tiles[Other].Kind == ETileKind::Property &&
                             Tiles[Other].GroupId == Tile.GroupId &&
-                            State.Owners[Other] == OwnerId &&
+                            bSameOwnerOrTeam &&
                             State.BuildingTiers[Other] != EBuildingTier::Land)
                         {
                             return ETradeStatus::GroupHasBuildings;

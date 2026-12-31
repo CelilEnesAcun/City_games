@@ -83,6 +83,8 @@ namespace
             assert(Session.DecidePurchase(P0, false, Err)); // Pas -> açık artırma
             assert(Session.GetSubPhase() == EMonopolyTurnSubPhase::AwaitingAuctionBids);
             assert(Session.SubmitAuctionBid(P1, 45, Err));
+            assert(!Session.SubmitAuctionBid(P1, 55, Err)); // En yüksek teklif sahibi kendine karşı artıramaz
+            assert(!Session.PassAuction(P1, Err));          // En yüksek teklif sahibi çekilip ucuza kapatamaz
             assert(Session.SubmitAuctionBid(P2, 70, Err));
             assert(Session.PassAuction(P0, Err));
             assert(Session.PassAuction(P1, Err));
@@ -201,9 +203,60 @@ namespace
         assert(!Session.TransferCashToTeammate(P0, P1, 50, Err)); // Rakibe transfer yasak
         assert(Session.EndTurn(P0, Err));
 
-        // Host çıkınca maç güvenle biter
+        // Host çıkınca maç güvenle biter ve kazanan geçerli olur (WinnerPlayerId != -1)
         Session.HandlePlayerDisconnect(P0, true);
         assert(Session.GetPhase() == EMonopolySessionPhase::Finished);
+        assert(Session.GetCoreState().WinnerPlayerId >= 0);
+    }
+
+    void TestAuctionAbortAndDebtLiquidationGuards()
+    {
+        // 1) Aktif oyuncu açık artırmada çıkınca ActiveAuction iptal edilir (orphan kalmaz)
+        {
+            FMonopolySession Session;
+            std::string Err;
+            int P0 = -1, P1 = -1, P2 = -1;
+            assert(Session.RegisterPlayer("H", true, P0, Err));
+            assert(Session.RegisterPlayer("G1", false, P1, Err));
+            assert(Session.RegisterPlayer("G2", false, P2, Err));
+            assert(Session.StartMatch(P0, Err));
+            assert(Session.RollDice(P0, 1, 2, Err));
+            assert(Session.DecidePurchase(P0, true, Err));
+            assert(Session.EndTurn(P0, Err));
+            // P1 açık artırmaya girip kopar (P0 host değil, P1 aktif -> #5 İstanbul Havalimanı)
+            assert(Session.RollDice(P1, 2, 3, Err));
+            assert(Session.DecidePurchase(P1, false, Err));
+            assert(Session.GetSubPhase() == EMonopolyTurnSubPhase::AwaitingAuctionBids);
+            (void)Session.ConsumeVisualEvents();
+            Session.HandlePlayerDisconnect(P1, false);
+            assert(Session.GetPhase() == EMonopolySessionPhase::InGame);
+            assert(Session.GetSubPhase() == EMonopolyTurnSubPhase::WaitingForRoll);
+            assert(!Session.BuildHudSnapshot(P0).ActiveAuction.bActive);
+            assert(HasEvent(Session.ConsumeVisualEvents(), EMonopolyVisualEventKind::AuctionResolved));
+        }
+
+        // 2) Borç tasfiyesi sırasında BuildHudSnapshot bCanDowngrade=true döner
+        {
+            FMonopolySession Session;
+            std::string Err;
+            int P0 = -1, P1 = -1;
+            assert(Session.RegisterPlayer("A", true, P0, Err));
+            assert(Session.RegisterPlayer("B", false, P1, Err));
+            FMonopolySessionLobbyConfig Cfg;
+            Cfg.Setup = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 2, EMonopolyEconomyPreset::Custom);
+            Cfg.Setup.InitialBalance = 200;
+            Cfg.Setup.IncomeTax = 200;
+            assert(Session.ConfigureLobby(Cfg, Err));
+            assert(Session.StartMatch(P0, Err));
+            assert(Session.RollDice(P0, 1, 2, Err)); // #3 Kazablanka (60) -> 140
+            assert(Session.DecidePurchase(P0, true, Err));
+            assert(Session.BuildProperty(P0, 3, Err)); // Ev (50) -> 90
+            assert(Session.EndTurn(P0, Err));
+            // P1 #4 Gelir Vergisi (200) -> 0
+            assert(Session.RollDice(P1, 1, 3, Err));
+            assert(Session.EndTurn(P1, Err));
+            assert(Session.GetSubPhase() == EMonopolyTurnSubPhase::WaitingForRoll);
+        }
     }
 
     void TestDoublesExtraRollAndThreeDoublesJail()
@@ -391,6 +444,7 @@ int main()
     TestBuildDowngradeAndVisualEvents();
     TestDebtLiquidationAndRescue();
     Test2v2AndDisconnectSafety();
+    TestAuctionAbortAndDebtLiquidationGuards();
     TestDoublesExtraRollAndThreeDoublesJail();
     RunInteractiveFuzzer();
     std::cout << "PASS: all CityMonopolySession unit tests succeeded.\n";
