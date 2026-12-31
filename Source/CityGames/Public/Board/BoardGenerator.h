@@ -181,6 +181,30 @@ public:
     UFUNCTION(BlueprintPure, Category = "Board")
     int32 GetCityLandmarkCount() const { return CityLandmarkComponents.Num(); }
 
+    UFUNCTION(BlueprintPure, Category = "Board|Monopoly")
+    int32 GetVisiblePrebuiltLandmarkCount() const;
+
+    UFUNCTION(BlueprintPure, Category = "Board|Monopoly")
+    int32 GetOwnedTileMarkerCount() const { return TileOwnershipFlags.Num(); }
+
+    UFUNCTION(BlueprintPure, Category = "Board|Monopoly")
+    int32 GetTileOwnerVisualPlayerId(int32 TileIndex) const;
+
+    UFUNCTION(BlueprintPure, Category = "Board|Monopoly")
+    int32 GetSpecialTilePropCount() const { return SpecialTilePropComponents.Num(); }
+
+    UFUNCTION(BlueprintPure, Category = "Board|Monopoly")
+    int32 GetCityColorStripCount() const { return TileColorStripComponents.Num(); }
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
+    void UpdateTileOwnershipVisual(int32 TileIndex, int32 OwnerPlayerId, int32 OwnerProfileIndex, bool bAnimate = true);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
+    void SyncMonopolyTilesFromSnapshot(const TArray<FCityMonopolyTileState>& Tiles);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
+    void ClearTileOwnershipMarkers();
+
     double GetTileSize() const { return TileSize; }
     double GetTileHeight() const { return TileHeight; }
 
@@ -208,6 +232,30 @@ public:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Studio")
     TObjectPtr<UStaticMeshComponent> StudioBackdropWallW;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Center")
+    TObjectPtr<UStaticMeshComponent> CenterInlayMesh;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Center")
+    TObjectPtr<UStaticMeshComponent> CenterTrimMesh;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Center")
+    TObjectPtr<UStaticMeshComponent> CenterChanceDeckMesh;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Center")
+    TObjectPtr<UStaticMeshComponent> CenterCommunityDeckMesh;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Center")
+    TObjectPtr<UTextRenderComponent> CenterLogoLabel;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Center")
+    TObjectPtr<UTextRenderComponent> CenterSubtitleLabel;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Center")
+    TObjectPtr<UTextRenderComponent> CenterChanceLabel;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Center")
+    TObjectPtr<UTextRenderComponent> CenterCommunityLabel;
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Dice")
     TObjectPtr<USceneComponent> DiceRoot1;
@@ -273,6 +321,30 @@ public:
     TMap<int32, TObjectPtr<UStaticMeshComponent>> TileMortgageMarkers;
 
     UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UStaticMeshComponent>> TileColorStripComponents;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UStaticMeshComponent>> SpecialTilePropComponents;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UStaticMeshComponent>> SpecialTileAccentComponents;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UTextRenderComponent>> SpecialTileLabelComponents;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UStaticMeshComponent>> TileOwnershipFlags;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UStaticMeshComponent>> TileOwnershipBorders;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UMaterialInstanceDynamic>> TileOwnershipMaterials;
+
+    UPROPERTY(Transient)
+    TMap<int32, int32> TileOwnerPlayerIds;
+
+    UPROPERTY(Transient)
     TMap<int32, ECityBuildingTier> TileBuildingTiers;
 
     UPROPERTY(Transient)
@@ -303,10 +375,13 @@ public:
     double CameraPitchDeg = 76.0;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout")
-    double VerticalFovDeg = 50.0;
+    double VerticalFovDeg = 28.0;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout", meta = (ClampMin = "0.0", ClampMax = "0.85"))
-    double SafeMarginRatio = 0.14;
+    double SafeMarginRatio = 0.04;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Monopoly")
+    bool bShowPrebuiltLandmarks = false;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout")
     double AspectRatio = 16.0 / 9.0;
@@ -407,12 +482,47 @@ private:
     TMap<int32, FCityBuildingAnimState> BuildingAnims;
 
     UPROPERTY(Transient)
+    TMap<int32, FCityBuildingAnimState> FlagAnims;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UMaterialInstanceDynamic>> TileColorStripMaterials;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UMaterialInstanceDynamic>> SpecialTileAccentMaterials;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> CenterInlayMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> CenterTrimMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> CenterChanceDeckMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> CenterCommunityDeckMaterial;
+
+    UPROPERTY()
+    TMap<int32, TObjectPtr<UStaticMesh>> CachedBoardPropMeshes;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CachedOwnerFlagMesh;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CachedCardDeckMesh;
+
+    UPROPERTY(Transient)
     TArray<TObjectPtr<UStaticMeshComponent>> DiePipComponents;
 
     void ClearTileBuildingsAndMarkers();
+    void ClearSpecialTilePropsAndStrips();
+    void RebuildBoardSurfaceDetails();
+    void SetupCenterAreaDecor();
+    void ApplyExternalLightingPolicy();
     void UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTier NewTier, bool bAnimate = true);
     void UpdateTileMortgageVisual(int32 TileIndex, bool bMortgaged);
     UStaticMesh* ResolveCityLandmarkForThemeTile(int32 TileIndex) const;
+    UMaterialInterface* ResolveOptionalBoardMaterial(const TCHAR* AssetPath) const;
     void SetupStudioEnvironment();
     void BuildDicePips(UStaticMeshComponent* DieMesh, const TCHAR* Prefix);
     void UpdateDiceRestingTransform();
