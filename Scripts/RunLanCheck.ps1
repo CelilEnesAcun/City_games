@@ -53,9 +53,7 @@ if (Test-Path -LiteralPath $report) { throw "Report already exists: $report" }
 $process = Start-Process -FilePath $exe -ArgumentList $gameArgs -WorkingDirectory (Split-Path -Parent $exe) -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw "CityGames exited with code $($process.ExitCode)." }
 if (!(Test-Path -LiteralPath $report -PathType Leaf)) { throw "No CU10 report written: $report" }
-$lines = Get-Content -LiteralPath $report -Encoding UTF8
-$turns = @($lines | Where-Object { $_ -match '^Tur \d+ \|' })
-if ($turns.Count -ne 3 -or $lines[1] -notmatch 'Tur: 3/40 \|') {
-    throw "Incomplete LAN scenario. Inspect $report"
-}
+. (Join-Path $PSScriptRoot 'CityLanReport.ps1')
+$content = Get-Content -LiteralPath $report -Raw -Encoding UTF8
+Assert-CityLanReport $content $report
 Write-Output "CU10 report saved. Compare both machines' reports: $report"

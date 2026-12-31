@@ -53,11 +53,6 @@ $clientReport = Get-Content -LiteralPath (Join-Path $out 'client.txt') -Raw -Enc
 if ($hostReport -cne $clientReport) {
     throw "Reports differ. Run Scripts/compare_lan.py on host.txt and client.txt in $out"
 }
-if ($hostReport -notmatch '(?m)^Durum: InGame \| Tur: 3/40 \|' -or
-    [regex]::Matches($hostReport, '(?m)^Tur \d+ \|').Count -ne 3 -or
-    $hostReport -notmatch '(?m)^P0 \[.*\] \| Kare=1 \| Bakiye=652 \|' -or
-    $hostReport -notmatch '(?m)^P1 \[.*\] \| Kare=3 \| Bakiye=488 \|' -or
-    $hostReport -notmatch '(?m)^Kare 3 -> Oyuncu 0\r?$') {
-    throw "Unexpected CU10 result. Check $out"
-}
+. (Join-Path $PSScriptRoot 'CityLanReport.ps1')
+Assert-CityLanReport $hostReport $out
 Write-Output 'Local CU10 passed. Three turns matched, P0 owns tile 3, balances are 652 and 488.'
