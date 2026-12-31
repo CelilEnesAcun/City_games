@@ -138,6 +138,9 @@ struct FCityActiveCardModel
     bool bCanMortgage = false;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    bool bCanUnmortgage = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
     TArray<FCityPropertyTierRow> TierRows;
 };
 
@@ -211,13 +214,22 @@ public:
     void OpenUpgradeModal(int32 TileIndex, const FString& TileName, ECityBuildingTier CurrentTier, int32 NextCost, int32 CurrentRent, int32 NextRent, int32 SellValue, bool bCanUpgrade);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
-    void OpenSellMortgageModal(int32 TileIndex, const FString& TileName, ECityBuildingTier CurrentTier, int32 SellValue, int32 MortgageValue, bool bMortgaged, bool bCanSell, bool bCanMortgage);
+    void OpenSellMortgageModal(int32 TileIndex, const FString& TileName, ECityBuildingTier CurrentTier, int32 SellValue, int32 MortgageValue, bool bMortgaged, bool bCanSell, bool bCanMortgage, bool bCanUnmortgage = false);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
     void OpenChanceCardModal(const FString& Title, const FString& Body, bool bIsCommunityChest = false);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
     void CloseCardModal();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    void ResetTransientHudObservers();
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|UI")
+    bool IsAnyCardModalOpen() const { return bPurchaseModalOpen || bRentModalOpen || ActiveCardModel.Kind != ECityCardModalKind::None; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|UI")
+    bool IsCursorOverHudHitBox() const { return HoveredHitBoxName != NAME_None; }
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
     void PushToastNotification(const FString& Text, ECityToastKind Kind = ECityToastKind::Info, double DurationSec = 3.2);
@@ -341,6 +353,8 @@ private:
     int32 LastObservedDie1 = 0;
     int32 LastObservedDie2 = 0;
     int64 LastObservedVisualEventSeq = 0;
+    ECityMatchPhase LastObservedMatchPhase = ECityMatchPhase::MainMenu;
+    double LastMonopolyRpcWorldTime = -10.0;
     FString LastObservedBanner;
     FName HoveredHitBoxName = NAME_None;
 };

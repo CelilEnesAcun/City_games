@@ -341,6 +341,7 @@ namespace
     const FName HitBoxRollDice(TEXT("CityHud_RollDice"));
     const FName HitBoxBuyProperty(TEXT("CityHud_BuyProperty"));
     const FName HitBoxPassProperty(TEXT("CityHud_PassProperty"));
+    const FName HitBoxPassPropertyCloseX(TEXT("CityHud_PassPropertyCloseX"));
     const FName HitBoxHostLan(TEXT("CityHud_HostLan"));
     const FName HitBoxStartMatch(TEXT("CityHud_StartMatch"));
     const FName HitBoxReturnToLobby(TEXT("CityHud_ReturnToLobby"));
@@ -834,7 +835,8 @@ void ACityHud::OpenSellMortgageModal(
     int32 MortgageValue,
     bool bMortgaged,
     bool bCanSell,
-    bool bCanMortgage)
+    bool bCanMortgage,
+    bool bCanUnmortgage)
 {
     CloseRentModal();
     bPurchaseModalOpen = false;
@@ -851,6 +853,7 @@ void ACityHud::OpenSellMortgageModal(
     ActiveCardModel.bMortgaged = bMortgaged;
     ActiveCardModel.bCanSell = bCanSell;
     ActiveCardModel.bCanMortgage = bCanMortgage;
+    ActiveCardModel.bCanUnmortgage = bCanUnmortgage;
 }
 
 void ACityHud::OpenChanceCardModal(const FString& Title, const FString& Body, bool bIsCommunityChest)
@@ -880,6 +883,18 @@ void ACityHud::CloseCardModal()
     ActiveCardModel = FCityActiveCardModel();
 }
 
+void ACityHud::ResetTransientHudObservers()
+{
+    CloseCardModal();
+    SharedToastQueue.Clear();
+    ActiveToasts.Empty();
+    LastObservedDieTurn = -1;
+    LastObservedDie1 = 0;
+    LastObservedDie2 = 0;
+    LastObservedVisualEventSeq = 0;
+    LastObservedBanner.Empty();
+}
+
 void ACityHud::SyncActiveToastsFromShared()
 {
     const auto& Items = SharedToastQueue.GetActive();
@@ -903,14 +918,19 @@ void ACityHud::PushToastNotification(const FString& Text, ECityToastKind Kind, d
     {
         return;
     }
-    const float SafeDur = static_cast<float>(FMath::Clamp(DurationSec, 0.5, 12.0));
+    const double CleanDur = FMath::IsFinite(DurationSec) ? DurationSec : 2.8;
+    const float SafeDur = static_cast<float>(FMath::Clamp(CleanDur, 0.5, 12.0));
     SharedToastQueue.Push(ToSharedNotifIcon(Kind), std::string(TCHAR_TO_UTF8(*Text)), 0, SafeDur);
     SyncActiveToastsFromShared();
 }
 
 void ACityHud::TickToasts(double DeltaTime)
 {
-    SharedToastQueue.Tick(static_cast<float>(FMath::Max(0.0, DeltaTime)));
+    if (!FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
+    {
+        return;
+    }
+    SharedToastQueue.Tick(static_cast<float>(DeltaTime));
     SyncActiveToastsFromShared();
 }
 
@@ -1090,16 +1110,45 @@ bool ACityHud::HandleHudButtonClick(FName BoxName)
         return false;
     }
 
+    auto TryAcquireMonopolyRpcSlot = [this]() -> bool
+    {
+        const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : -1.0;
+        if (Now >= 0.0 && LastMonopolyRpcWorldTime >= 0.0 && (Now - LastMonopolyRpcWorldTime) < 0.35)
+        {
+            return false;
+        }
+        LastMonopolyRpcWorldTime = Now;
+        return true;
+    };
+
     if (BoxName == HitBoxRollDice)
     {
         return Controller->TriggerRollAction();
     }
     if (BoxName == HitBoxBuyProperty)
     {
+        if (ActiveMonopolySnapshot.bActive)
+        {
+            if (!ActiveMonopolySnapshot.LocalActions.bCanBuyPendingTile || !TryAcquireMonopolyRpcSlot())
+            {
+                return false;
+            }
+            Controller->ServerMonopolyPurchaseDecision(true);
+            return true;
+        }
         return Controller->TriggerBuyAction();
     }
-    if (BoxName == HitBoxPassProperty)
+    if (BoxName == HitBoxPassProperty || BoxName == HitBoxPassPropertyCloseX)
     {
+        if (ActiveMonopolySnapshot.bActive)
+        {
+            if (!ActiveMonopolySnapshot.LocalActions.bCanPassPendingTile || !TryAcquireMonopolyRpcSlot())
+            {
+                return false;
+            }
+            Controller->ServerMonopolyPurchaseDecision(false);
+            return true;
+        }
         return Controller->TriggerPassAction();
     }
     if (BoxName == HitBoxHostLan)
@@ -1142,26 +1191,42 @@ bool ACityHud::HandleHudButtonClick(FName BoxName)
         CloseCardModal();
         return true;
     }
-    if (BoxName == HitBoxUpgradeConfirm && ActiveCardModel.Kind == ECityCardModalKind::Upgrade && ActiveCardModel.bCanUpgrade)
+    if (BoxName == HitBoxUpgradeConfirm && ActiveCardModel.Kind == ECityCardModalKind::Upgrade && ActiveCardModel.bCanUpgrade && ActiveCardModel.TileIndex >= 0)
     {
+        if (!TryAcquireMonopolyRpcSlot())
+        {
+            return false;
+        }
         Controller->ServerMonopolyBuildProperty(ActiveCardModel.TileIndex);
         CloseCardModal();
         return true;
     }
-    if (BoxName == HitBoxSellConfirm && ActiveCardModel.Kind == ECityCardModalKind::SellMortgage && ActiveCardModel.bCanSell)
+    if (BoxName == HitBoxSellConfirm && ActiveCardModel.Kind == ECityCardModalKind::SellMortgage && ActiveCardModel.bCanSell && ActiveCardModel.TileIndex >= 0)
     {
+        if (!TryAcquireMonopolyRpcSlot())
+        {
+            return false;
+        }
         Controller->ServerMonopolySellPropertyToBank(ActiveCardModel.TileIndex);
         CloseCardModal();
         return true;
     }
-    if (BoxName == HitBoxMortgageConfirm && ActiveCardModel.Kind == ECityCardModalKind::SellMortgage && ActiveCardModel.bCanMortgage)
+    if (BoxName == HitBoxMortgageConfirm && ActiveCardModel.Kind == ECityCardModalKind::SellMortgage && ActiveCardModel.bCanMortgage && ActiveCardModel.TileIndex >= 0)
     {
+        if (!TryAcquireMonopolyRpcSlot())
+        {
+            return false;
+        }
         Controller->ServerMonopolyMortgageProperty(ActiveCardModel.TileIndex);
         CloseCardModal();
         return true;
     }
-    if (BoxName == HitBoxUnmortgageConfirm && ActiveCardModel.Kind == ECityCardModalKind::SellMortgage && ActiveCardModel.bMortgaged)
+    if (BoxName == HitBoxUnmortgageConfirm && ActiveCardModel.Kind == ECityCardModalKind::SellMortgage && ActiveCardModel.bMortgaged && ActiveCardModel.bCanUnmortgage && ActiveCardModel.TileIndex >= 0)
     {
+        if (!TryAcquireMonopolyRpcSlot())
+        {
+            return false;
+        }
         Controller->ServerMonopolyUnmortgageProperty(ActiveCardModel.TileIndex);
         CloseCardModal();
         return true;
@@ -1187,8 +1252,21 @@ void ACityHud::SyncFromGameState()
         }
         LocalPlayerId = ViewerId >= 0 ? ViewerId : GS->ActivePlayerId;
         ApplyMonopolySnapshot(GS->BuildLocalMonopolyHudSnapshot(LocalPlayerId));
+        if (GS->MonopolySnapshot.Phase == ECityMatchPhase::Lobby || GS->MonopolySnapshot.Phase == ECityMatchPhase::Finished)
+        {
+            CloseCardModal();
+        }
         for (const FCityMonopolyVisualEvent& Ev : GS->RecentVisualEvents)
         {
+            if (Ev.Kind == ECityMonopolyVisualEventKind::MatchStarted || (Ev.Seq > 0 && Ev.Seq < LastObservedVisualEventSeq))
+            {
+                ResetTransientHudObservers();
+                if (Ev.Kind == ECityMonopolyVisualEventKind::MatchStarted)
+                {
+                    LastObservedVisualEventSeq = Ev.Seq;
+                    continue;
+                }
+            }
             if (Ev.Seq <= LastObservedVisualEventSeq)
             {
                 continue;
@@ -1219,6 +1297,13 @@ void ACityHud::SyncFromGameState()
         }
         return;
     }
+
+    if (GS->MatchPhase == ECityMatchPhase::InGame &&
+        (LastObservedMatchPhase != ECityMatchPhase::InGame || GS->CompletedTurns < LastObservedDieTurn))
+    {
+        ResetTransientHudObservers();
+    }
+    LastObservedMatchPhase = GS->MatchPhase;
 
     if (GS->MatchPhase == ECityMatchPhase::MainMenu)
     {
@@ -1789,11 +1874,11 @@ void ACityHud::DrawHUD()
     else if (bPurchaseModalOpen)
     {
         const FLinearColor GroupCol = GetTileGroupColor(ActiveOffer.TileIndex);
-        const double CardW = FMath::Clamp(Zones.BoardCenterSafe.Width * 0.90, 360.0, 520.0);
-        const double CardH = FMath::Clamp(Zones.BoardCenterSafe.Height * 0.72, 240.0, 350.0);
+        const double CardW = FMath::Min(static_cast<double>(Canvas->SizeX) - 24.0, FMath::Clamp(Zones.BoardCenterSafe.Width * 0.90, 360.0, 520.0));
+        const double CardH = FMath::Min(static_cast<double>(Canvas->SizeY) - 24.0, FMath::Clamp(Zones.BoardCenterSafe.Height * 0.72, 240.0, 350.0));
         const CityGames::FRect2D CardRect{
-            Zones.BoardCenterSafe.X + (Zones.BoardCenterSafe.Width - CardW) * 0.5,
-            Zones.BoardCenterSafe.Y + (Zones.BoardCenterSafe.Height - CardH) * 0.5,
+            FMath::Clamp(Zones.BoardCenterSafe.X + (Zones.BoardCenterSafe.Width - CardW) * 0.5, 12.0, FMath::Max(12.0, static_cast<double>(Canvas->SizeX) - CardW - 12.0)),
+            FMath::Clamp(Zones.BoardCenterSafe.Y + (Zones.BoardCenterSafe.Height - CardH) * 0.5, 12.0, FMath::Max(12.0, static_cast<double>(Canvas->SizeY) - CardH - 12.0)),
             CardW,
             CardH
         };
@@ -1807,7 +1892,7 @@ void ACityHud::DrawHUD()
 
         const CityGames::FRect2D CloseRect{ CardRect.X + CardRect.Width - 36.0, CardRect.Y + 8.0, 28.0, 28.0 };
         const bool bCanPass = ActiveMonopolySnapshot.bActive ? ActiveMonopolySnapshot.LocalActions.bCanPassPendingTile : (Controller ? Controller->CanLocalPlayerPass(State) : true);
-        DrawButton(this, Canvas, Font, HitBoxPassProperty, CloseRect, TEXT("X"), bCanPass, HoveredHitBoxName == HitBoxPassProperty, SrgbLinear(180, 58, 52), SrgbLinear(245, 198, 192));
+        DrawButton(this, Canvas, Font, HitBoxPassPropertyCloseX, CloseRect, TEXT("X"), bCanPass, HoveredHitBoxName == HitBoxPassPropertyCloseX, SrgbLinear(180, 58, 52), SrgbLinear(245, 198, 192));
 
         const double InnerPad = 14.0;
         const double BodyTop = CardRect.Y + HeaderH + 14.0;
@@ -1862,11 +1947,11 @@ void ACityHud::DrawHUD()
         const FLinearColor HeaderCol = bIsUpgrade
             ? GetTileGroupColor(ActiveCardModel.TileIndex)
             : (bIsSell ? SrgbLinear(192, 82, 54) : (ActiveCardModel.bIsCommunityChest ? SrgbLinear(44, 134, 168) : SrgbLinear(218, 152, 28)));
-        const double CardW = FMath::Clamp(Zones.BoardCenterSafe.Width * 0.88, 340.0, 500.0);
-        const double CardH = FMath::Clamp(Zones.BoardCenterSafe.Height * (bIsUpgrade ? 0.72 : 0.56), 210.0, 340.0);
+        const double CardW = FMath::Min(static_cast<double>(Canvas->SizeX) - 24.0, FMath::Clamp(Zones.BoardCenterSafe.Width * 0.88, 340.0, 500.0));
+        const double CardH = FMath::Min(static_cast<double>(Canvas->SizeY) - 24.0, FMath::Clamp(Zones.BoardCenterSafe.Height * (bIsUpgrade ? 0.72 : 0.56), 210.0, 340.0));
         const CityGames::FRect2D CardRect{
-            Zones.BoardCenterSafe.X + (Zones.BoardCenterSafe.Width - CardW) * 0.5,
-            Zones.BoardCenterSafe.Y + (Zones.BoardCenterSafe.Height - CardH) * 0.5,
+            FMath::Clamp(Zones.BoardCenterSafe.X + (Zones.BoardCenterSafe.Width - CardW) * 0.5, 12.0, FMath::Max(12.0, static_cast<double>(Canvas->SizeX) - CardW - 12.0)),
+            FMath::Clamp(Zones.BoardCenterSafe.Y + (Zones.BoardCenterSafe.Height - CardH) * 0.5, 12.0, FMath::Max(12.0, static_cast<double>(Canvas->SizeY) - CardH - 12.0)),
             CardW,
             CardH
         };
@@ -1931,7 +2016,7 @@ void ACityHud::DrawHUD()
             DrawButton(this, Canvas, Font, HitBoxSellConfirm, { CardRect.X + InnerPad, BtnY, BtnW, BtnH }, TEXT("Sat"), ActiveCardModel.bCanSell, HoveredHitBoxName == HitBoxSellConfirm, SrgbLinear(198, 66, 52), SrgbLinear(146, 42, 34));
             if (ActiveCardModel.bMortgaged)
             {
-                DrawButton(this, Canvas, Font, HitBoxUnmortgageConfirm, { CardRect.X + InnerPad + BtnW + BtnGap, BtnY, BtnW, BtnH }, TEXT("İpotek Kaldır"), true, HoveredHitBoxName == HitBoxUnmortgageConfirm, SrgbLinear(44, 128, 178), SrgbLinear(32, 92, 134));
+                DrawButton(this, Canvas, Font, HitBoxUnmortgageConfirm, { CardRect.X + InnerPad + BtnW + BtnGap, BtnY, BtnW, BtnH }, TEXT("İpotek Kaldır"), ActiveCardModel.bCanUnmortgage, HoveredHitBoxName == HitBoxUnmortgageConfirm, SrgbLinear(44, 128, 178), SrgbLinear(32, 92, 134));
             }
             else
             {
@@ -2065,8 +2150,8 @@ void ACityHud::DrawHUD()
         }
     }
 
-    // Top-right compact camera mode buttons (FixedIsometric <-> FreeOrbit, Reset)
-    if (!bShowEndScreen && !bClassicLobby)
+    // Top-right compact camera mode buttons (hidden while any modal/end-screen/lobby covers the viewport)
+    if (!bShowEndScreen && !bClassicLobby && !bPurchaseModalOpen && !bExtraCardModalOpen && !bRentModalOpen)
     {
         const int32 VW = static_cast<int32>(Canvas->SizeX);
         const int32 VH = static_cast<int32>(Canvas->SizeY);
@@ -2097,8 +2182,8 @@ void ACityHud::DrawHUD()
             SrgbLinear(132, 186, 232, 235));
     }
 
-    // Top-center stacked event toast notifications (using CityGames::MaxToastNotifications + 512x512 PNG icons)
-    if (ActiveToasts.Num() > 0 && Canvas->SizeY >= 360.0f)
+    // Top-center stacked event toast notifications (using CityGames::MaxToastNotifications + 512x512 PNG icons; hidden on end screen)
+    if (!bShowEndScreen && ActiveToasts.Num() > 0 && Canvas->SizeY >= 360.0f)
     {
         const bool bNarrowView = Canvas->SizeX < 900.0f;
         const double MaxPillW = FMath::Min(440.0, static_cast<double>(Canvas->SizeX) * (bNarrowView ? 0.88 : 0.46));
@@ -2209,6 +2294,7 @@ void ACityHud::CloseAllModals()
 
 void ACityHud::ApplyEndGameSnapshot(ECityEndReason Reason, const TArray<FCityPlayerSummary>& Players)
 {
+    CloseCardModal();
     const std::vector<CityGames::FPlayerStandingUi> SharedPlayers = ToSharedStandings(Players, false);
     const CityGames::FEndGameScreenState ScreenState = CityGames::BuildEndGameScreen(ToSharedEndReason(Reason), SharedPlayers);
     ApplySharedScreenToHud(*this, ScreenState, Players);
@@ -2278,14 +2364,9 @@ void ACityHud::TriggerReturnToMainMenu()
     LastServerDie2 = 0;
     LocalPlayerId = -1;
     ActivePlayerId = -1;
-    CloseCardModal();
-    SharedToastQueue.Clear();
-    ActiveToasts.Empty();
-    LastObservedDieTurn = -1;
-    LastObservedDie1 = 0;
-    LastObservedDie2 = 0;
-    LastObservedVisualEventSeq = 0;
-    LastObservedBanner.Empty();
+    ResetTransientHudObservers();
+    LastObservedMatchPhase = ECityMatchPhase::MainMenu;
+    LastMonopolyRpcWorldTime = -10.0;
 }
 
 bool ACityHud::MatchesEndScreenState(const ACityHud* Other) const

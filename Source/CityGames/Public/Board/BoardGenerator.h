@@ -25,6 +25,26 @@ enum class ECityCameraMode : uint8
     FreeOrbit
 };
 
+USTRUCT()
+struct FCityBuildingAnimState
+{
+    GENERATED_BODY()
+
+    UPROPERTY(Transient)
+    TObjectPtr<UStaticMeshComponent> Component = nullptr;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> Material = nullptr;
+
+    FVector BaseLocation = FVector::ZeroVector;
+    FVector TargetScale = FVector::OneVector;
+    FLinearColor BaseColor = FLinearColor::White;
+    double ElapsedSec = 0.0;
+    double DurationSec = 0.42;
+    bool bShrinkingToDestroy = false;
+    bool bHasBaseColor = false;
+};
+
 UCLASS()
 class CITYGAMES_API ABoardGenerator : public AActor
 {
@@ -120,7 +140,7 @@ public:
     void UpdateCameraForViewport(int32 ViewportWidth, int32 ViewportHeight);
 
     UFUNCTION(BlueprintCallable, Category = "Board")
-    void SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries);
+    void SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries, bool bSnapImmediate = false);
 
     UFUNCTION(BlueprintCallable, Category = "Board")
     void SpawnShowcasePawns(bool bFiveOnSameTile);
@@ -312,18 +332,6 @@ public:
 private:
     CityGames::FCameraViewState SharedCameraState;
     CityGames::FDiceRollAnimState SharedDiceState;
-    struct FBuildingAnimState
-    {
-        TObjectPtr<UStaticMeshComponent> Component;
-        TObjectPtr<UMaterialInstanceDynamic> Material;
-        FVector BaseLocation = FVector::ZeroVector;
-        FVector TargetScale = FVector::OneVector;
-        FLinearColor BaseColor = FLinearColor::White;
-        double ElapsedSec = 0.0;
-        double DurationSec = 0.42;
-        bool bShrinkingToDestroy = false;
-        bool bHasBaseColor = false;
-    };
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> CachedCubeMesh;
@@ -395,7 +403,8 @@ private:
     double StartFlashRemainingSec = 0.0;
     double StartFlashDurationSec = 0.75;
 
-    TMap<int32, FBuildingAnimState> BuildingAnims;
+    UPROPERTY(Transient)
+    TMap<int32, FCityBuildingAnimState> BuildingAnims;
     TArray<TObjectPtr<UStaticMeshComponent>> DiePipComponents;
 
     void ClearTileBuildingsAndMarkers();

@@ -674,6 +674,49 @@ bool FCityGamesIssue70CardsToastsAndNarrowEndScreenTest::RunTest(const FString&)
     TestTrue(TEXT("Camera toggle and reset do not overlap"), ToggleRect.Max.X <= ResetRect.Min.X);
     TestTrue(TEXT("Camera reset inside 1280x720"), ResetRect.Max.X <= 1280.0 && ResetRect.Min.Y >= 0.0);
 
+    // 6. PR #73 Bug Hunter regression checks: NaN toast guard, ApplyEndGameSnapshot closes card modal,
+    // bCanUnmortgage + TileIndex < 0 guards, Monopoly Purchase routing, and CanUseBoardCameraInput guard.
+    Hud->PushToastNotification(TEXT("NaNTest"), ECityToastKind::Info, std::numeric_limits<double>::quiet_NaN());
+    TestEqual(TEXT("NaN duration toast accepted safely"), Hud->GetToastCount(), 1);
+    Hud->TickToasts(std::numeric_limits<double>::quiet_NaN());
+    TestEqual(TEXT("NaN tick does not expire toast"), Hud->GetToastCount(), 1);
+
+    Hud->OpenChanceCardModal(TEXT("EndTest"), TEXT("Should close on end screen"), false);
+    TestTrue(TEXT("Card modal open before end game"), Hud->IsAnyCardModalOpen());
+    Hud->ApplyEndGameSnapshot(ECityEndReason::MaxRoundsReached, MakeFivePlayerSummaries());
+    TestTrue(TEXT("End screen closes active card modal"), Hud->GetActiveCardModalKind() == ECityCardModalKind::None);
+
+    Hud->TriggerReturnToMainMenu();
+    ACityPlayerController* PC = World->SpawnActor<ACityPlayerController>();
+    ACityGameState* GS = World->SpawnActor<ACityGameState>();
+    if (TestNotNull(TEXT("PC spawned"), PC) && TestNotNull(TEXT("GS spawned"), GS))
+    {
+        World->SetGameState(GS);
+        PC->MyHUD = Hud;
+        Hud->PlayerOwner = PC;
+
+        GS->MatchPhase = ECityMatchPhase::Lobby;
+        TestFalse(TEXT("Camera input blocked in Lobby"), PC->CanUseBoardCameraInput());
+        GS->MatchPhase = ECityMatchPhase::InGame;
+        TestTrue(TEXT("Camera input allowed in clean InGame"), PC->CanUseBoardCameraInput());
+        Hud->OpenChanceCardModal(TEXT("ModalOpen"), TEXT("Blocks camera input"), false);
+        TestFalse(TEXT("Camera input blocked while card modal open"), PC->CanUseBoardCameraInput());
+        Hud->CloseCardModal();
+        GS->MatchPhase = ECityMatchPhase::Finished;
+        TestFalse(TEXT("Camera input blocked in Finished"), PC->CanUseBoardCameraInput());
+        GS->MatchPhase = ECityMatchPhase::InGame;
+
+        // Monopoly Purchase CloseX / Pass / Buy routing and bCanUnmortgage / TileIndex < 0 guards
+        Hud->OpenSellMortgageModal(-1, TEXT("Invalid"), ECityBuildingTier::Land, 100, 50, true, false, false, true);
+        TestFalse(TEXT("Unmortgage blocked when TileIndex < 0"), Hud->HandleHudButtonClick(TEXT("CityHud_UnmortgageConfirm")));
+        Hud->OpenSellMortgageModal(5, TEXT("Valid"), ECityBuildingTier::Land, 100, 50, true, false, false, false);
+        TestFalse(TEXT("Unmortgage blocked when bCanUnmortgage == false"), Hud->HandleHudButtonClick(TEXT("CityHud_UnmortgageConfirm")));
+
+        Hud->ActiveMonopolySnapshot.bActive = true;
+        Hud->ActiveMonopolySnapshot.LocalActions.bCanPassPendingTile = true;
+        TestTrue(TEXT("Monopoly Purchase CloseX routes cleanly"), Hud->HandleHudButtonClick(TEXT("CityHud_PassPropertyCloseX")));
+    }
+
     World->DestroyWorld(false);
     return true;
 }

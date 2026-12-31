@@ -42,6 +42,9 @@ public:
     bool StartHopMoveToTile(ABoardGenerator* Board, int32 TargetTileIndex, int32 SlotInTile = 0, int32 TotalOnTile = 1);
 
     UFUNCTION(BlueprintCallable, Category = "Pawn")
+    bool UpdateActiveHopFinalSlot(const ABoardGenerator* Board, int32 TileIndex, int32 SlotInTile, int32 TotalOnTile);
+
+    UFUNCTION(BlueprintCallable, Category = "Pawn")
     bool AdvanceHopAnimation(double DeltaTime);
 
     UFUNCTION(BlueprintPure, Category = "Pawn")

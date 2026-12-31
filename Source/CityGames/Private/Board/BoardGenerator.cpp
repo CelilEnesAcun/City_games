@@ -327,6 +327,10 @@ void ABoardGenerator::Tick(float DeltaTime)
 
 void ABoardGenerator::AdvanceVisualAnimationsForTest(double DeltaTime)
 {
+    if (!FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
+    {
+        return;
+    }
     TickDiceAnimation(DeltaTime);
     TickBuildingAnimations(DeltaTime);
     TickStartPassFlash(DeltaTime);
@@ -560,7 +564,7 @@ void ABoardGenerator::RebuildBoard()
         }
         else if (LastSyncedSummaries.Num() > 0)
         {
-            SyncVisualPawnsFromSummaries(LastSyncedSummaries);
+            SyncVisualPawnsFromSummaries(LastSyncedSummaries, /*bSnapImmediate=*/true);
         }
         else
         {
@@ -809,7 +813,15 @@ void ABoardGenerator::ApplyBoardCameraTransform(int32 ViewportWidth, int32 Viewp
         }
     }
 
-    const double FinalDistance = RequiredDistance * 1.04 * ActiveZoom;
+    double FinalDistance = RequiredDistance * 1.04 * ActiveZoom;
+    const double BoardSpan = static_cast<double>(CityGames::GridWidth) * SafeTileSize;
+    const double WallDist = FMath::Max(44000.0, BoardSpan * 18.0) * 0.46;
+    const double MaxAllowedXY = FMath::Max(500.0, WallDist - 800.0);
+    const double HorizDirMax = FMath::Max(FMath::Abs(Forward.X), FMath::Abs(Forward.Y));
+    if (HorizDirMax > KINDA_SMALL_NUMBER && FinalDistance * HorizDirMax > MaxAllowedXY)
+    {
+        FinalDistance = MaxAllowedXY / HorizDirMax;
+    }
     const FVector CamLocation = Target - Forward * FinalDistance;
     const FRotator CamRotation = Forward.Rotation();
 
@@ -853,7 +865,7 @@ void ABoardGenerator::SetupStudioEnvironment()
         BoardRimTrim->SetRelativeScale3D(FVector(RimSpan / BasicCubeSizeCm, RimSpan / BasicCubeSizeCm, 0.16));
     }
 
-    const double FloorExtent = FMath::Max(16000.0, BoardSpan * 8.0);
+    const double FloorExtent = FMath::Max(44000.0, BoardSpan * 18.0);
     if (StudioFloorMesh)
     {
         StudioFloorMesh->SetStaticMesh(CubeMesh);
@@ -871,7 +883,7 @@ void ABoardGenerator::SetupStudioEnvironment()
     UMaterialInstanceDynamic* WallMat = EnsureDynamicMaterial(
         this, StudioWallMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.52f, 0.66f, 0.78f });
     const double WallDist = FloorExtent * 0.46;
-    const double WallH = FMath::Max(6000.0, BoardSpan * 3.0);
+    const double WallH = FMath::Max(16000.0, BoardSpan * 7.5);
     const double WallZ = WallH * 0.42;
     auto ConfigureWall = [CubeMesh, WallMat, FloorExtent, WallH, WallZ](UStaticMeshComponent* Wall, const FVector& Loc, const FRotator& Rot)
     {
@@ -1072,7 +1084,7 @@ void ABoardGenerator::TriggerDiceRollAnimation(int32 FinalDie1, int32 FinalDie2,
         return;
     }
 
-    const float SafeDur = static_cast<float>(FMath::Clamp(DurationSec, 0.25, 2.0));
+    const float SafeDur = FMath::IsFinite(DurationSec) ? static_cast<float>(FMath::Clamp(DurationSec, 0.25, 2.0)) : 0.65f;
     SharedDiceState.Start(FinalDie1, FinalDie2, SafeDur);
     TargetDie1 = SharedDiceState.FinalDie1;
     TargetDie2 = SharedDiceState.FinalDie2;
@@ -1101,7 +1113,7 @@ double ABoardGenerator::GetDiceAnimProgress() const
 
 void ABoardGenerator::TickDiceAnimation(double DeltaTime)
 {
-    if (!bDiceAnimating && !SharedDiceState.bPlaying)
+    if ((!bDiceAnimating && !SharedDiceState.bPlaying) || !FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
     {
         return;
     }
@@ -1152,14 +1164,15 @@ void ABoardGenerator::TickDiceAnimation(double DeltaTime)
 
 void ABoardGenerator::TriggerStartPassFlash(double DurationSec)
 {
-    StartFlashDurationSec = FMath::Clamp(DurationSec, 0.2, 2.5);
+    const double SafeDur = FMath::IsFinite(DurationSec) ? DurationSec : 0.75;
+    StartFlashDurationSec = FMath::Clamp(SafeDur, 0.2, 2.5);
     StartFlashRemainingSec = StartFlashDurationSec;
     TickStartPassFlash(0.0);
 }
 
 void ABoardGenerator::TickStartPassFlash(double DeltaTime)
 {
-    if (StartFlashRemainingSec <= 0.0)
+    if (StartFlashRemainingSec <= 0.0 || !FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
     {
         return;
     }
@@ -1178,10 +1191,14 @@ void ABoardGenerator::TickStartPassFlash(double DeltaTime)
 
 void ABoardGenerator::TickBuildingAnimations(double DeltaTime)
 {
+    if (!FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
+    {
+        return;
+    }
     TArray<int32> FinishedKeys;
     for (auto& Pair : BuildingAnims)
     {
-        FBuildingAnimState& Anim = Pair.Value;
+        FCityBuildingAnimState& Anim = Pair.Value;
         if (!Anim.Component || !IsValid(Anim.Component))
         {
             FinishedKeys.Add(Pair.Key);
@@ -1521,6 +1538,13 @@ void ABoardGenerator::RebuildCityLandmarks()
 
 void ABoardGenerator::ClearTileBuildingsAndMarkers()
 {
+    for (auto& Pair : BuildingAnims)
+    {
+        if (Pair.Value.bShrinkingToDestroy && Pair.Value.Component && IsValid(Pair.Value.Component))
+        {
+            Pair.Value.Component->DestroyComponent();
+        }
+    }
     BuildingAnims.Empty();
     for (auto& Pair : TileBuildingComponents)
     {
@@ -1610,7 +1634,15 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
             {
                 if (bAnimate)
                 {
-                    FBuildingAnimState Shrink;
+                    if (FCityBuildingAnimState* Prev = BuildingAnims.Find(TileIndex))
+                    {
+                        if (Prev->bShrinkingToDestroy && Prev->Component && IsValid(Prev->Component) && Prev->Component != OldComp)
+                        {
+                            Prev->Component->DestroyComponent();
+                        }
+                        BuildingAnims.Remove(TileIndex);
+                    }
+                    FCityBuildingAnimState Shrink;
                     Shrink.Component = OldComp;
                     Shrink.BaseLocation = OldComp->GetRelativeLocation();
                     Shrink.TargetScale = OldComp->GetRelativeScale3D();
@@ -1763,7 +1795,15 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
 
     if (bAnimate && Comp)
     {
-        FBuildingAnimState PopIn;
+        if (FCityBuildingAnimState* Prev = BuildingAnims.Find(TileIndex))
+        {
+            if (Prev->bShrinkingToDestroy && Prev->Component && IsValid(Prev->Component) && Prev->Component != Comp)
+            {
+                Prev->Component->DestroyComponent();
+            }
+            BuildingAnims.Remove(TileIndex);
+        }
+        FCityBuildingAnimState PopIn;
         PopIn.Component = Comp;
         PopIn.Material = TileBuildingMaterials.FindRef(TileIndex).Get();
         PopIn.BaseLocation = Comp->GetRelativeLocation();
@@ -1900,15 +1940,41 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
             TriggerStartPassFlash();
             break;
         case ECityMonopolyVisualEventKind::PawnMoved:
-            if (TObjectPtr<ACityPawn>* PawnPtr = VisualPawns.Find(Ev.PrimaryPlayerId); PawnPtr && *PawnPtr && IsValid(*PawnPtr))
-            {
-                (*PawnPtr)->StartHopMoveToTile(this, Ev.TileIndex, 0, 1);
-            }
-            break;
         case ECityMonopolyVisualEventKind::PlayerJailed:
             if (TObjectPtr<ACityPawn>* PawnPtr = VisualPawns.Find(Ev.PrimaryPlayerId); PawnPtr && *PawnPtr && IsValid(*PawnPtr))
             {
-                (*PawnPtr)->PlaceOnBoardTile(this, Ev.TileIndex, 0, 1);
+                TArray<int32> Occupants;
+                for (const auto& Pair : VisualPawns)
+                {
+                    if (!Pair.Value || !IsValid(Pair.Value))
+                    {
+                        continue;
+                    }
+                    const int32 EffTile = (Pair.Key == Ev.PrimaryPlayerId) ? Ev.TileIndex : Pair.Value->CurrentTileIndex;
+                    if (EffTile == Ev.TileIndex)
+                    {
+                        Occupants.Add(Pair.Key);
+                    }
+                }
+                Occupants.Sort();
+                const int32 SlotIdx = FMath::Max(0, Occupants.IndexOfByKey(Ev.PrimaryPlayerId));
+                const int32 TotalOnTile = FMath::Max(1, Occupants.Num());
+                if (Ev.Kind == ECityMonopolyVisualEventKind::PawnMoved)
+                {
+                    const int32 Steps = (Ev.TileIndex - (*PawnPtr)->CurrentTileIndex + CityGames::TileCount) % CityGames::TileCount;
+                    if (Steps >= 1 && Steps <= 12)
+                    {
+                        (*PawnPtr)->StartHopMoveToTile(this, Ev.TileIndex, SlotIdx, TotalOnTile);
+                    }
+                    else
+                    {
+                        (*PawnPtr)->PlaceOnBoardTile(this, Ev.TileIndex, SlotIdx, TotalOnTile);
+                    }
+                }
+                else
+                {
+                    (*PawnPtr)->PlaceOnBoardTile(this, Ev.TileIndex, SlotIdx, TotalOnTile);
+                }
             }
             break;
         default:
@@ -1917,7 +1983,7 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
     }
 }
 
-void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries)
+void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries, bool bSnapImmediate)
 {
     UWorld* World = GetWorld();
     if (!World)
@@ -2024,10 +2090,26 @@ void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSumma
 
             const int32 ProfileId = ProfileById.FindChecked(PlayerId);
             const bool bNeedsProfile = bNewlySpawned || Pawn->PlayerId != PlayerId || Pawn->GetVisualProfileId() != ProfileId;
-            const bool bTileChanged = !bNewlySpawned && Pawn->CurrentTileIndex != TileIndex;
-            const bool bMovedOk = bTileChanged
-                ? Pawn->StartHopMoveToTile(this, TileIndex, SlotIdx, TotalOnTile)
-                : Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile);
+            bool bMovedOk = true;
+            if (bNewlySpawned || bSnapImmediate)
+            {
+                bMovedOk = Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile);
+            }
+            else if (Pawn->CurrentTileIndex == TileIndex && Pawn->IsHopping())
+            {
+                bMovedOk = Pawn->UpdateActiveHopFinalSlot(this, TileIndex, SlotIdx, TotalOnTile);
+            }
+            else if (Pawn->CurrentTileIndex != TileIndex)
+            {
+                const int32 Steps = (TileIndex - Pawn->CurrentTileIndex + CityGames::TileCount) % CityGames::TileCount;
+                bMovedOk = (Steps >= 1 && Steps <= 12)
+                    ? Pawn->StartHopMoveToTile(this, TileIndex, SlotIdx, TotalOnTile)
+                    : Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile);
+            }
+            else
+            {
+                bMovedOk = Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile);
+            }
             if ((bNeedsProfile && !Pawn->ConfigureForRosterPlayer(PlayerId, ProfileId)) || !bMovedOk)
             {
                 UE_LOG(LogTemp, Warning, TEXT("ABoardGenerator::SyncVisualPawnsFromSummaries failed to place player %d on tile %d."), PlayerId, TileIndex);

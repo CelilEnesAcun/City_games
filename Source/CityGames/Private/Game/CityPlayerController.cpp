@@ -15,6 +15,7 @@
 
 #include "Camera/CameraActor.h"
 #include "Components/InputComponent.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -340,8 +341,45 @@ void ACityPlayerController::BuyFromKeyboard() { TriggerBuyAction(); }
 void ACityPlayerController::PassFromKeyboard() { TriggerPassAction(); }
 void ACityPlayerController::ReturnToLobbyFromKeyboard() { TriggerReturnToLobbyAction(); }
 
+bool ACityPlayerController::CanUseBoardCameraInput() const
+{
+    if (!IsLocalController())
+    {
+        return false;
+    }
+    const UWorld* World = GetWorld();
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (!GS || GS->MatchPhase != ECityMatchPhase::InGame)
+    {
+        return false;
+    }
+    if (FSlateApplication::IsInitialized())
+    {
+        if (const TSharedPtr<SWidget> Focused = FSlateApplication::Get().GetKeyboardFocusedWidget(); Focused.IsValid())
+        {
+            const FName TypeName = Focused->GetType();
+            if (TypeName == TEXT("SEditableText") || TypeName == TEXT("SEditableTextBox") || TypeName == TEXT("SMultiLineEditableText"))
+            {
+                return false;
+            }
+        }
+    }
+    if (const ACityHud* Hud = Cast<ACityHud>(GetHUD()))
+    {
+        if (Hud->IsEndScreenVisible() || Hud->IsAnyCardModalOpen() || Hud->IsCursorOverHudHitBox())
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 void ACityPlayerController::ToggleCameraModeFromKeyboard()
 {
+    if (!CanUseBoardCameraInput())
+    {
+        return;
+    }
     if (ABoardGenerator* Board = CachedBoard.IsValid() ? CachedBoard.Get() : Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass())))
     {
         const ECityCameraMode Mode = Board->ToggleCameraMode();
@@ -357,6 +395,10 @@ void ACityPlayerController::ToggleCameraModeFromKeyboard()
 
 void ACityPlayerController::ResetCameraFromKeyboard()
 {
+    if (!CanUseBoardCameraInput())
+    {
+        return;
+    }
     if (ABoardGenerator* Board = CachedBoard.IsValid() ? CachedBoard.Get() : Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass())))
     {
         Board->ResetCameraToIsometric();
@@ -369,6 +411,10 @@ void ACityPlayerController::ResetCameraFromKeyboard()
 
 void ACityPlayerController::ZoomCameraInFromWheel()
 {
+    if (!CanUseBoardCameraInput())
+    {
+        return;
+    }
     if (ABoardGenerator* Board = CachedBoard.IsValid() ? CachedBoard.Get() : nullptr)
     {
         Board->AdjustOrbitCamera(0.0, 0.0, -0.08);
@@ -377,6 +423,10 @@ void ACityPlayerController::ZoomCameraInFromWheel()
 
 void ACityPlayerController::ZoomCameraOutFromWheel()
 {
+    if (!CanUseBoardCameraInput())
+    {
+        return;
+    }
     if (ABoardGenerator* Board = CachedBoard.IsValid() ? CachedBoard.Get() : nullptr)
     {
         Board->AdjustOrbitCamera(0.0, 0.0, 0.08);
@@ -515,7 +565,7 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
         }
     }
 
-    if (!bCaptureActive && CachedBoard.IsValid() && CachedBoard->GetCameraMode() == ECityCameraMode::FreeOrbit &&
+    if (!bCaptureActive && CanUseBoardCameraInput() && CachedBoard.IsValid() && CachedBoard->GetCameraMode() == ECityCameraMode::FreeOrbit &&
         IsInputKeyDown(EKeys::RightMouseButton))
     {
         float MouseDX = 0.0f;

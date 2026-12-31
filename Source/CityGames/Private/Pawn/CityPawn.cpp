@@ -267,6 +267,8 @@ bool ACityPawn::PlaceOnBoardTile(
     }
     if (ShadowDisc)
     {
+        const double RestShadowScale = (PawnRadius * 2.15) / BasicShapeSizeCm;
+        ShadowDisc->SetRelativeScale3D(FVector(RestShadowScale, RestShadowScale, 0.015));
         ShadowDisc->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 + 1.5));
         ShadowDisc->SetVisibility(false);
     }
@@ -357,7 +359,8 @@ bool ACityPawn::StartHopMoveToTile(
     HopFinalTileIndex = TargetTileIndex;
     HopHeightCm = FMath::Clamp(Board->GetTileSize() * 0.48, 65.0, 140.0);
     const int32 StepCount = Path.Num();
-    SharedHopState.StartHop(CurrentTileIndex, StepCount, CityGames::TileCount, static_cast<float>(FMath::Max(0.08, MoveStepDurationSec)), static_cast<float>(HopHeightCm));
+    const double SafeStepDur = FMath::IsFinite(MoveStepDurationSec) ? FMath::Max(0.08, MoveStepDurationSec) : 0.18;
+    SharedHopState.StartHop(CurrentTileIndex, StepCount, CityGames::TileCount, static_cast<float>(SafeStepDur), static_cast<float>(HopHeightCm));
     bHopping = SharedHopState.bPlaying;
     HopOwnerBoard = Board;
     CurrentTileIndex = TargetTileIndex;
@@ -370,16 +373,43 @@ bool ACityPawn::StartHopMoveToTile(
     return true;
 }
 
-bool ACityPawn::AdvanceHopAnimation(double DeltaTime)
+bool ACityPawn::UpdateActiveHopFinalSlot(
+    const ABoardGenerator* Board,
+    int32 TileIndex,
+    int32 SlotInTile,
+    int32 TotalOnTile)
 {
-    if (!bHopping || HopTargets.Num() == 0)
+    if (!Board || !bHopping || HopTargets.Num() == 0)
     {
         return false;
     }
 
-    const CityGames::FPawnHopSample Sample = SharedHopState.Tick(static_cast<float>(FMath::Max(0.0, DeltaTime)));
-    const bool bPassedStartNow = Sample.bPassedStart;
-    if (bPassedStartNow)
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = Board->GetTileSize();
+    Config.TileHeight = Board->GetTileHeight();
+    const auto Placement = CityGames::ComputePawnPlacement(
+        VisualProfileId, TileIndex, SlotInTile, TotalOnTile, PawnHeight, PawnRadius, Config);
+    if (!Placement.has_value())
+    {
+        return false;
+    }
+    const FVector LocalPos(Placement->WorldPosition.X, Placement->WorldPosition.Y, Placement->WorldPosition.Z);
+    HopTargets.Last() = Board->GetActorTransform().TransformPosition(LocalPos);
+    HopTargetSlot = SlotInTile;
+    HopTargetTotal = TotalOnTile;
+    return true;
+}
+
+bool ACityPawn::AdvanceHopAnimation(double DeltaTime)
+{
+    if (!bHopping || HopTargets.Num() == 0 || !FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
+    {
+        return false;
+    }
+
+    const CityGames::FPawnHopSample Sample = SharedHopState.Tick(static_cast<float>(DeltaTime));
+    const bool bPassedStartNow = Sample.bPassedStart || bLastMovePassedStart;
+    if (Sample.bPassedStart)
     {
         bLastMovePassedStart = true;
         if (ABoardGenerator* Board = HopOwnerBoard.Get())
@@ -406,6 +436,8 @@ bool ACityPawn::AdvanceHopAnimation(double DeltaTime)
         }
         if (ShadowDisc)
         {
+            const double RestShadowScale = (PawnRadius * 2.15) / BasicShapeSizeCm;
+            ShadowDisc->SetRelativeScale3D(FVector(RestShadowScale, RestShadowScale, 0.015));
             ShadowDisc->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 + 1.5));
             ShadowDisc->SetVisibility(false);
         }

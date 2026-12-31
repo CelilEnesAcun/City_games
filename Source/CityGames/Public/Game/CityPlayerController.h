@@ -77,6 +77,9 @@ public:
     UFUNCTION(BlueprintPure, Category = "CityGames|UI")
     bool CanLocalPlayerPass(const ACityGameState* State) const;
 
+    UFUNCTION(BlueprintPure, Category = "CityGames|Camera")
+    bool CanUseBoardCameraInput() const;
+
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
     bool TriggerHostLanAction();
 

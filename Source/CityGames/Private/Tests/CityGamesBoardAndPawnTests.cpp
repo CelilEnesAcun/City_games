@@ -553,6 +553,15 @@ bool FCityGamesIssue68IsometricCameraAndOrbitTest::RunTest(const FString&)
     TestTrue(TEXT("Wide camera location finite"), FMath::IsFinite(WideLoc.X) && FMath::IsFinite(WideLoc.Y) && WideLoc.Z > 0.0);
     TestTrue(TEXT("Narrow camera pulls back farther than wide"), NarrowLoc.Z > WideLoc.Z);
 
+    // PR #73 Bug Hunter #5: FreeOrbit camera at narrow 720x1280, pitch=20, zoom=1.8 must stay strictly inside studio walls.
+    Board->ToggleCameraMode();
+    Board->AdjustOrbitCamera(0.0, -200.0, 5.0);
+    Board->UpdateCameraForViewport(720, 1280);
+    const FVector OrbitLoc = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation() : FVector::ZeroVector;
+    const double WallDist = FMath::Max(44000.0, static_cast<double>(11) * Board->TileSize * 18.0) * 0.46;
+    TestTrue(TEXT("Narrow max FreeOrbit X stays inside studio walls"), FMath::Abs(OrbitLoc.X) < WallDist);
+    TestTrue(TEXT("Narrow max FreeOrbit Y stays inside studio walls"), FMath::Abs(OrbitLoc.Y) < WallDist);
+
     return true;
 }
 
@@ -649,8 +658,47 @@ bool FCityGamesIssue69DiceHopAndBuildingAnimsTest::RunTest(const FString&)
     Board->NotifyBuildingVisualAction(3, ECityBuildingTier::Land, true);
     TestEqual(TEXT("Tile 3 tier immediately Land on sell"), Board->GetTileBuildingTier(3), ECityBuildingTier::Land);
     TestTrue(TEXT("Shrink-out animation queued"), Board->GetActiveBuildingAnimCount() >= 1);
-    Board->AdvanceVisualAnimationsForTest(0.5);
-    TestEqual(TEXT("Shrink-out animation completed and removed"), Board->GetActiveBuildingAnimCount(), 0);
+    // PR #73 Bug Hunter #4/#5: NaN delta does not lock animation; rapid rebuild destroys old shrinking component cleanly.
+    Board->AdvanceVisualAnimationsForTest(std::numeric_limits<double>::quiet_NaN());
+    TestTrue(TEXT("NaN delta ignored safely"), Board->GetActiveBuildingAnimCount() >= 1);
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::House, true);
+    Board->AdvanceVisualAnimationsForTest(0.6);
+    TestEqual(TEXT("Rebuilt pop-in animation completed cleanly"), Board->GetActiveBuildingAnimCount(), 0);
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::Land, true);
+    Board->ApplyMonopolyVisualEvents({ []() { FCityMonopolyVisualEvent Ev; Ev.Kind = ECityMonopolyVisualEventKind::MatchStarted; Ev.Seq = 9999; return Ev; }() });
+    TestEqual(TEXT("MatchStarted cleans shrinking building anims immediately"), Board->GetActiveBuildingAnimCount(), 0);
+
+    // PR #73 Bug Hunter #6 + Low #3/#4: single-step 39->0 returns true, resets ShadowDisc scale, active hop not cancelled by sync, jail snap doesn't flash.
+    Pawn->PlaceOnBoardTile(Board, 39, 0, 1);
+    Pawn->MoveStepDurationSec = 0.20;
+    TestTrue(TEXT("Start 1-step hop 39->0"), Pawn->StartHopMoveToTile(Board, 0, 0, 1));
+    TestTrue(TEXT("1-step hop 39->0 returns passed-start true"), Pawn->AdvanceHopAnimation(0.5));
+    TestFalse(TEXT("1-step hop finished"), Pawn->IsHopping());
+    if (Pawn->ShadowDisc)
+    {
+        const double ExpectedShadowScale = (Pawn->PawnRadius * 2.15) / 100.0;
+        TestEqual(TEXT("ShadowDisc X scale reset on land"), Pawn->ShadowDisc->GetRelativeScale3D().X, ExpectedShadowScale, 1e-3);
+    }
+
+    Board->AdvanceVisualAnimationsForTest(1.5);
+    FCityPlayerSummary S0; S0.PlayerId = 0; S0.DisplayName = TEXT("P0"); S0.TileIndex = 30;
+    Board->SyncVisualPawnsFromSummaries({ S0 });
+    S0.TileIndex = 34;
+    Board->SyncVisualPawnsFromSummaries({ S0 });
+    if (TObjectPtr<ACityPawn>* P0 = Board->VisualPawns.Find(0); P0 && *P0)
+    {
+        TestTrue(TEXT("Active 4-step hop started"), (*P0)->IsHopping());
+        Board->SyncVisualPawnsFromSummaries({ S0 });
+        TestTrue(TEXT("Active hop NOT cancelled by repeated sync"), (*P0)->IsHopping());
+        Board->AdvanceVisualAnimationsForTest(2.0);
+    }
+    S0.TileIndex = 10; // 34 -> 10 = 16 clockwise steps (> 12) => jail snap, no start flash
+    Board->SyncVisualPawnsFromSummaries({ S0 });
+    if (TObjectPtr<ACityPawn>* P0 = Board->VisualPawns.Find(0); P0 && *P0)
+    {
+        TestFalse(TEXT("Long jail jump (>12 steps) snaps instead of hopping"), (*P0)->IsHopping());
+    }
+    TestFalse(TEXT("Jail snap does not trigger StartPassFlash"), Board->IsStartPassFlashing());
 
     return true;
 }
