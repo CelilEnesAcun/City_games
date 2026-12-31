@@ -23,6 +23,7 @@ public class CityGames : ModuleRules
             "Json",
             "JsonUtilities",
             "NetCore",
+            "Networking",
             "Sockets"
         });
 
