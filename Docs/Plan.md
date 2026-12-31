@@ -2,24 +2,20 @@
 
 [Giriş ve kurulum](../README.md) · [Celil](Celil.md) · [Cüneyt](Cuneyt.md) · [Furkan](Furkan.md)
 
-**Cüneyt ve Furkan geliştirir. Celil inceler, testleri doğrular ve birleştirme kararını verir.** Hata düzeltmesi, test kodu ve uygulama değişiklikleri ilgili geliştiriciye döner.
+**Celil, Cüneyt ve Furkan'dan kalan geliştirme ve doğrulama işlerini üstlendi.** Bu turdaki değişiklikler `fix/lan-session-validation` dalında. Önceki çalışmalar [Cüneyt](Cuneyt.md) ve [Furkan](Furkan.md) sayfalarında kayıtlı.
 
-## Şimdi yapılacaklar
+## Güncel durum
 
-| Sorumlu | İlk iş | Celil'e teslim |
-| --- | --- | --- |
-| [Cüneyt](Cuneyt.md) · Ubuntu | **CU8** · [PR #2'ye](https://github.com/CelilEnesAcun/City_games/pull/2) Ubuntu raporunu yaz ve [ortak düzeltmeler için PR aç](https://github.com/CelilEnesAcun/City_games/compare/main...fix/cu8-shared-rule-fixes). | İki ayrı commit için ayrı test sonuçları |
-| [Furkan](Furkan.md) · Windows | **FU8** · PR #2'de bakiye, kurucu, eşitlik ve kazanan mesajı bulgularını düzelt. | Regresyon testleri, son SHA ve Windows raporu |
-| [Cüneyt](Cuneyt.md) · Ortak kurallar | **CU9** · Eşitlik örneklerini önce Furkan'a ilet. Para sınırları, Windows makroları, tekrarlı işlemler ve durum farklarını doğrula. | Ortak kural testleri ve gerekiyorsa ayrı düzeltme PR'ları |
-| [Furkan](Furkan.md) · Unreal | **FU9** · [Unreal dalında](https://github.com/CelilEnesAcun/City_games/tree/setup/ue-project) UE 5.6.1 derlemesini ve Editor testini başlat. | Ayrı PR, derleme günlüğü, Editor görüntüsü ve test sonucu |
-| [Cüneyt](Cuneyt.md) · Kayıtlar | **CU10** · Furkan'dan gerçek Editor ve LAN kayıtları gelince karşılaştır. | İlk ayrışan tur veya eşleşme raporu |
-| [Celil](Celil.md) · Denetim | **CE0** · PR'ları, ortak test sürümünü ve kabul kanıtlarını kontrol et. | Kabul kararı veya ilgili geliştiriciye geri bildirim |
+- [x] Ortak kurallar ve sunum için [CU8](https://github.com/CelilEnesAcun/City_games/pull/4), [CU9](https://github.com/CelilEnesAcun/City_games/pull/6), [FU8](https://github.com/CelilEnesAcun/City_games/pull/2) ve [sınır düzeltmeleri](https://github.com/CelilEnesAcun/City_games/pull/11) birleşti.
+- [x] [UE 5.6.1 projesi](https://github.com/CelilEnesAcun/City_games/pull/5), [oyun akışı](https://github.com/CelilEnesAcun/City_games/pull/12) ve [harita ile test kayıtları](https://github.com/CelilEnesAcun/City_games/pull/17) ana dalda.
+- [x] Tekrar başlatma koruması, lobi değişiminde benzersiz piyonlar, kayıt karşılaştırma aracı ve kayıtları yeniden oynatan test bu dala eklendi.
+- [ ] Yeni kodu UE 5.6.1 ile derle ve [Celil'in test listesini](Celil.md) tamamla.
+- [ ] [PR #21](https://github.com/CelilEnesAcun/City_games/pull/21) ile paketleme düzeltmesini birlikte dene. Yeni bir Win64 Development paketi üret. DirectX 12'deki siyah görüntü sorunu açık.
+- [ ] [İki fiziksel PC testi](LanTesti.md) ve 4–5 oyunculu gerçek oturum için sonuç kaydet.
 
-**İlk hedef** oyun kurallarının ve sunum hesaplarının aynı sürümde çalışması, ardından Unreal Editor'de satın alma ve kiranın doğrulanması. Mevcut dala eklenen C++ ekran hesapları için Editor görüntüsü ve gerçek LAN testi ayrıca gerekir.
+## Kabul ölçütleri
 
-## Görev paylaşımı ve kabul ölçütleri
-
-| Aşama | Cüneyt · Ortak C++ ve testler | Furkan · Unreal ve Windows | Celil'in doğrulayacağı sonuç |
+| Aşama | Ortak C++ ve testler | Unreal ve Windows | Beklenen sonuç |
 | --- | --- | --- | --- |
 | 0 · Birleştirme | Kuralları ve sunum verilerini Ubuntu'da birlikte sına | İki dal için PR aç, Windows ve Editor sonuçlarını ekle | Windows ve Ubuntu sonuçları aynı commit'e ait, Editor testi başarılı |
 | 1 · Tahta | Kare merkezlerini ve ölçü sınırlarını doğrula | Tahta üreticisini, kamerayı, ışığı ve haritayı kur | Ölçü değişse de 36 normal kare ve 4 köşe görünür |
@@ -30,20 +26,17 @@
 | 6 · Sunum | Başarı, ret ve bağlantı durumu verilerini sağla | Menü, geri dönüş, animasyon ve bildirimleri tamamla | Hatalı bağlantıdan sonra yeniden katılım çalışır |
 | 7 · Oyun sonu | Olay, kopma ve bitiş kurallarını gerçek kayıtla karşılaştır | Ayrılma ve sonuç ekranlarını bağla, LAN denemesini yürüt | 4–5 oyunculu oturumda sonuçlar tutarlı |
 
-## İnceleme ve birleştirme
+## Doğrulama
 
-1. Furkan kendi sunum dalını ve Unreal dalını ayrı tutar. Cüneyt inceleme için aynı commit'i kullanır. Gerekli düzeltmeleri dosyanın sorumlusu kendi dalında yapar.
-2. PR açıklamasına görev kodunu, commit'i, çalıştırılan testleri, beklenen ve gözlenen sonucu yazın. Yapılmayan testi açık bırakın. İstemci verilerinde kişisel bilgileri paylaşmayın.
-3. CU8 ortak düzeltmelerini ayrı inceleyin. Kabul edilen ortak değişiklikleri Furkan PR #2 dalına alır. Cüneyt ve Furkan aynı son commit üzerinde tüm testleri tekrarlar. FU8 kabulünden sonra Furkan güncel `main`i Unreal dalına alıp FU9 kontrollerini tekrarlar.
-4. Celil bir hatayı ilgili geliştiriciye geri gönderir. Düzeltme sonrasında başarısız olan test tekrarlanır. Kabul edilen değişiklikleri Celil `main`e birleştirir.
-5. Sonraki aşamaya ortak kabul testi geçildiğinde başlanır. Aynı harita veya Blueprint'i tek kişi düzenler. Oyun durumunu sunucu belirler.
+[52738f3](https://github.com/CelilEnesAcun/City_games/commit/52738f3) sürümündeki 16 bağımsız C++ testi Windows ve Ubuntu 26.04.1 üzerinde G++ 15.2.0 ile geçti. Ubuntu'da Python 3.14 ile beş LAN rapor testi de geçti. Bu sonuçlar Unreal otomasyon testlerini kapsamıyor.
 
-## Mevcut kayıtlar
+Depo kökünde [C++ testlerini](Cuneyt.md) ve aşağıdaki kontrolleri çalıştır. Python 3 standart kütüphanesi yeterli.
 
-- [x] [Furkan'ın ilk tahta taslağı](TahtaGorunumu.md) ve [PR #1](https://github.com/CelilEnesAcun/City_games/pull/1) birleşti.
-- [x] Cüneyt'in yedi kural testi Windows MSVC ve WSL Ubuntu GCC ile geçti.
-- [ ] FU8 ve CU8 için birleşik Windows ve Ubuntu sonuçları.
-- [ ] UE 5.6.1 derlemesi ve Editor'de `CityGames.Shared.PurchaseAndRent` testi.
-- [ ] İki fiziksel PC'de ağ testi ve 4–5 oyunculu oyun sonu denemesi.
+```bash
+python3 -B -m unittest discover -s Tests -p 'test_*.py'
+python3 Scripts/compare_lan.py Docs/Evidence/cu10-lan-host-log.txt Docs/Evidence/cu10-lan-client-log.txt
+```
+
+[Önceki Unreal raporu](Evidence/FU1-FU7-Kabul-Raporu.md) iki sürecin aynı makinede çalıştığını belgeliyor. Gerçek LAN kabulünde aynı koddan üretilmiş paketleri kullan. Her sonuçta sürümü, beklenen ve gerçekleşen davranışı belirt. Kişisel bilgileri ve yerel derleme çıktılarını paylaşma.
 
 Fiyatlar, ilk bakiye, özel olaylar ve bitiş koşulları şimdilik test değerleridir. Ekip, ilgili aşamaya gelince bu değerleri ve bağlantı kesilince uygulanacak kuralı netleştirir.

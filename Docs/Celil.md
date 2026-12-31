@@ -1,28 +1,16 @@
-# Celil · İnceleme ve kabul
+# Celil · Geliştirme ve kabul
 
-[Ortak plan](Plan.md) · [Cüneyt](Cuneyt.md) · [Furkan](Furkan.md) · [Açık PR'lar](https://github.com/CelilEnesAcun/City_games/pulls)
+[Ortak plan](Plan.md) · [LAN testi](LanTesti.md) · [Açık PR'lar](https://github.com/CelilEnesAcun/City_games/pulls)
 
-**Sorumluluk** kapsamı belirlemek, teslimleri incelemek, testleri doğrulamak ve birleştirme kararı vermek. Uygulama ve hata düzeltmelerini Cüneyt ile Furkan üstlenir.
+## Son düzeltmeler
 
-## CE0 · İlk inceleme
+- [x] **FU5** · LAN başlatma isteğini lobi aşamasıyla sınırla. Tekrar geldiğinde tur raporu, bekleyen teklif ve sonuç korunsun.
+- [x] **FU2** · Ayrılan kişinin yerine gelen oyuncuya boş piyon profili ver. Ağ kimliği korunsun.
+- [x] **CU10** · Kayıtlı 40 kareyi, dokuz piyon konumunu ve 12 turluk maçın sonuçlarını doğrula. Host ve istemci kayıtlarında ilk farkı bulmayı otomatikleştir.
 
-- [ ] Cüneyt'in CU8 düzeltme PR'ını ve testlerini incele. Eşit servet ve para aktarımı örneklerinde beklenen sonuçları kontrol et.
-- [ ] [PR #2'de](https://github.com/CelilEnesAcun/City_games/pull/2) geçersiz bakiye güncellemesi, farklı kurucu, eşit servet ve kazanan olmayan bitiş için düzeltme ve testleri incele.
-- [ ] CU8 ortak değişiklikleri alındıktan sonra Ubuntu ve Windows raporlarının aynı son commit'i ve aynı test listesini kapsadığını doğrula. İlk sürümde yedi kural ve yedi sunum testi var.
-- [ ] Açık bulguları ilgili geliştiriciye geri gönder. Kabulden sonra Furkan'ın güncel `main` ile FU9 testini tekrar ettiğini kontrol et.
-- [ ] FU9 için motor sürümünü, derleme sonucunu, Editor görüntüsünü ve satın alma/kira testini kontrol et. İkinci Windows bilgisayarında aynı sürümle açılışı doğrula veya beklemede bırak.
-- [ ] Aşama 0 kabul sonucunu kaydet. Editor açılmadan tahta aşamasına onay verme.
+## Unreal ve gerçek oturum
 
-## Sonraki incelemeler
-
-[Ortak plandaki kabul ölçütlerini](Plan.md) kullan. Her PR için kapsamı ve test sonucunu birlikte kontrol et. LAN aşamasında iki ayrı PC'nin kayıtlarını iste. Oyun sonu için 4–5 oyunculu denemenin çıktısını incele.
-
-| Bulgu | Düzeltme sorumlusu |
-| --- | --- |
-| Kare, zar, ekonomi, sıra, durum doğrulaması veya kayıt farkı | Cüneyt |
-| Tahta, kamera, arayüz, motor derlemesi, bağlantı veya Unreal ağ kodu | Furkan |
-| İki katmanın farklı sonuç üretmesi | Cüneyt örnek girdiyi ve beklenen sonucu belirler. Furkan Editor çıktısını karşılaştırır. |
-
-## Geri bildirim biçimi
-
-Her bulgu için görev kodunu, commit'i, tekrar adımlarını, beklenen sonucu, gerçekleşen sonucu ve sorumluyu yaz. Düzeltme sonrasında testi tekrar doğrula. Açık bir engel varsa birleştirmeyi beklet.
+- [ ] UE 5.6.1 ile `Scripts\BuildEditor.cmd --open` çalıştır. Harita olarak `CityBoardMap` açılmalı.
+- [ ] Editor'de `Automation RunTests CityGames.FU5.LanSessionCapAndErrorRecovery` ve `Automation RunTests CityGames.FU2.PawnPlacementAndMultiPawn` çalıştır. Ardından tam otomasyon kümesini kontrol et.
+- [ ] [Paket düzeltmesi](https://github.com/CelilEnesAcun/City_games/pull/21) ve yeni kodla aynı paketi üret. İki PC'de [LAN rehberini](LanTesti.md) uygula. DX11 ve DX12 sonuçlarını ayrı kaydet.
+- [ ] Gerçek 4–5 oyunculu oturumda ayrılma, iflas, kazanan ve sıralamayı karşılaştır. Test edilen commit'i ve ilk farkı kaydet. Doğrulama sonrası birleştirme kararını ver.
