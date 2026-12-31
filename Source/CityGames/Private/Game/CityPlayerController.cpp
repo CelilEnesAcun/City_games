@@ -3,6 +3,7 @@
 #include "Board/BoardGenerator.h"
 #include "Game/CityGameMode.h"
 #include "Game/CityGameState.h"
+#include "Game/CityLanDiscovery.h"
 #include "Game/CityPlayerState.h"
 #include "UI/CityHud.h"
 #include "UI/CityProfileSubsystem.h"
@@ -85,6 +86,7 @@ namespace
 struct FCityLanClientState
 {
     CityGames::FLanSessionUiState UiState;
+    FCityLanDiscovery Discovery;
 };
 
 ACityPlayerController::ACityPlayerController()
@@ -336,6 +338,8 @@ void ACityPlayerController::ReturnToLobbyFromKeyboard() { TriggerReturnToLobbyAc
 void ACityPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     RemoveMenuOverlay();
+    GetLanDiscovery().CancelSearch();
+    GetLanDiscovery().TickHost(0);
 
     if (GEngine)
     {
@@ -366,7 +370,12 @@ void ACityPlayerController::HandleNetworkFailure(UWorld* InWorld, UNetDriver* /*
     {
         HandleHostNetworkFailure(Reason);
     }
-    else if (GetNetMode() == NM_Standalone && FailureType == ENetworkFailure::PendingConnectionFailure)
+    else if (GetNetMode() == NM_Standalone &&
+             (FailureType == ENetworkFailure::PendingConnectionFailure ||
+              (bPendingMenuJoin &&
+               (FailureType == ENetworkFailure::ConnectionTimeout ||
+                FailureType == ENetworkFailure::ConnectionLost ||
+                FailureType == ENetworkFailure::FailureReceived))))
     {
         NotifyConnectionFailed(Reason);
     }
@@ -460,6 +469,20 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
 
     ACityGameState* TickGS = World ? World->GetGameState<ACityGameState>() : nullptr;
     SyncActionGuards(TickGS);
+    int32 DiscoveryGamePort = 0;
+    if (GetNetMode() == NM_ListenServer && TickGS && TickGS->MatchPhase == ECityMatchPhase::Lobby &&
+        TickGS->PlayerSummaries.Num() < CityGames::MaxLanPlayers && !bLanAutoActive && !bCaptureActive)
+    {
+        if (UNetDriver* Driver = World->GetNetDriver())
+        {
+            if (const auto Address = Driver->GetLocalAddr())
+            {
+                DiscoveryGamePort = Address->GetPort();
+            }
+        }
+    }
+    GetLanDiscovery().TickHost(DiscoveryGamePort);
+    GetLanDiscovery().TickSearch();
     if (TickGS &&
         (TickGS->MatchPhase == ECityMatchPhase::Lobby || TickGS->MatchPhase == ECityMatchPhase::InGame) &&
         TickGS->PlayerSummaries.Num() > 0)
@@ -1017,8 +1040,24 @@ bool ACityPlayerController::JoinLanSession(const FString& HostAddress, int32 Por
     return true;
 }
 
+FCityLanDiscovery& ACityPlayerController::GetLanDiscovery()
+{
+    return LanClientState->Discovery;
+}
+
 void ACityPlayerController::NotifyConnectionFailed(const FString& Reason)
 {
+    if (bPendingMenuJoin)
+    {
+        bPendingMenuJoin = false;
+        if (UGameInstance* GI = GetGameInstance())
+        {
+            if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+            {
+                Profile->SetCurrentMenuScreen(ECityMenuScreen::JoinLan);
+            }
+        }
+    }
     if (!LanClientState)
     {
         bInConnectionError = true;
@@ -1494,10 +1533,17 @@ void ACityPlayerController::CityHostLan(int32 Port)
 void ACityPlayerController::CityJoinLan(const FString& Address, int32 Port)
 {
     FString Error;
-    if (!JoinLanSession(Address, Port, Error))
+    if (!ConnectToLanRoom(Address, Port, Error))
     {
         UE_LOG(LogTemp, Warning, TEXT("CityJoinLan rejected: %s"), *Error);
-        return;
+    }
+}
+
+bool ACityPlayerController::ConnectToLanRoom(const FString& Address, int32 Port, FString& OutError)
+{
+    if (!JoinLanSession(Address, Port, OutError))
+    {
+        return false;
     }
 
     FString TravelUrl = FString::Printf(TEXT("%s:%d"), *Address, Port);
@@ -1510,7 +1556,19 @@ void ACityPlayerController::CityJoinLan(const FString& Address, int32 Port)
         }
     }
 
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>();
+            Profile && Profile->GetCurrentMenuScreen() == ECityMenuScreen::JoinLan)
+        {
+            Profile->SetLastJoinTarget(Address, Port);
+            Profile->SetCurrentMenuScreen(ECityMenuScreen::Lobby);
+            bPendingMenuJoin = true;
+        }
+    }
+    GetLanDiscovery().CancelSearch();
     ClientTravel(TravelUrl, TRAVEL_Absolute);
+    return true;
 }
 
 int32 ACityPlayerController::ResolveEffectivePlayerId() const

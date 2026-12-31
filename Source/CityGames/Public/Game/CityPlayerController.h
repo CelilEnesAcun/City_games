@@ -7,6 +7,7 @@
 
 class ABoardGenerator;
 class ACityGameState;
+class FCityLanDiscovery;
 class SCityMenuOverlay;
 class UNetDriver;
 struct FCityLanClientState;
@@ -51,6 +52,9 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|LAN")
     void NotifyConnectionFailed(const FString& Reason);
+
+    FCityLanDiscovery& GetLanDiscovery();
+    bool ConnectToLanRoom(const FString& Address, int32 Port, FString& OutError);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|LAN")
     bool SyncLobbyRosterFromGameState(const ACityGameState* State);
@@ -247,6 +251,7 @@ private:
     TUniquePtr<FCityLanClientState> LanClientState;
     TSharedPtr<SCityMenuOverlay> MenuOverlayWidget;
     TWeakObjectPtr<ABoardGenerator> CachedBoard;
+    bool bPendingMenuJoin = false;
     FDelegateHandle NetworkFailureHandle;
     FDelegateHandle TravelFailureHandle;
     bool bShowcasePawnsLocked = false;

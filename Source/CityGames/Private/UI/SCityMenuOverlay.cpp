@@ -1,6 +1,7 @@
 #include "UI/SCityMenuOverlay.h"
 
 #include "Game/CityGameState.h"
+#include "Game/CityLanDiscovery.h"
 #include "Game/CityPlayerController.h"
 #include "UI/CityProfileSubsystem.h"
 
@@ -15,6 +16,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -298,6 +300,29 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildJoinLanScreen()
             .Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
             .ColorAndOpacity(Srgb(248, 206, 86))
         ]
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
+        [
+            SNew(STextBlock)
+            .Text(this, &SCityMenuOverlay::GetLanSearchStatusText)
+            .AutoWrapText(true)
+            .ColorAndOpacity(Srgb(218, 228, 242))
+        ]
+        + SVerticalBox::Slot().AutoHeight()
+        [
+            SNew(SBox).MaxDesiredHeight(120.0f)
+            [
+                SNew(SScrollBox)
+                + SScrollBox::Slot()
+                [
+                    SAssignNew(DiscoveredRoomsBox, SVerticalBox)
+                ]
+            ]
+        ]
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0.0f, 4.0f, 0.0f, 8.0f)
+        [
+            MakeFlatButton(FText::FromString(TEXT("Yeniden Tara")), Srgb(52, 64, 84), FLinearColor::White,
+                10, FMargin(9.0f, 6.0f), FOnClicked::CreateSP(this, &SCityMenuOverlay::OnSearchLanRoomsClicked), false)
+        ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
         [
             SNew(STextBlock).Text(FText::FromString(TEXT("Kurucu IP Adresi"))).ColorAndOpacity(Srgb(218, 228, 242))
@@ -306,6 +331,7 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildJoinLanScreen()
         [
             SAssignNew(JoinIpInput, SEditableTextBox)
             .HintText(FText::FromString(TEXT("ör. 192.168.1.101")))
+            .OnTextChanged_Lambda([this](const FText&) { bAwaitingLanRooms = false; })
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
         [
@@ -315,6 +341,7 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildJoinLanScreen()
         [
             SAssignNew(JoinPortInput, SEditableTextBox)
             .Text(FText::FromString(TEXT("7777")))
+            .OnTextChanged_Lambda([this](const FText&) { bAwaitingLanRooms = false; })
         ]
         + SVerticalBox::Slot().AutoHeight()
         [
@@ -705,6 +732,7 @@ FReply SCityMenuOverlay::OnOpenJoinScreenClicked()
         Profile->SetCurrentMenuScreen(ECityMenuScreen::JoinLan);
         if (JoinIpInput.IsValid()) JoinIpInput->SetText(FText::FromString(Profile->GetLastJoinIp()));
         if (JoinPortInput.IsValid()) JoinPortInput->SetText(FText::FromString(FString::FromInt(Profile->GetLastJoinPort())));
+        return OnSearchLanRoomsClicked();
     }
     return FReply::Handled();
 }
@@ -739,31 +767,90 @@ FReply SCityMenuOverlay::OnConnectLanClicked()
         InlineError = TEXT("Port 1–65535 arasında olmalıdır.");
         return FReply::Handled();
     }
+    return ConnectToLanRoom(Ip, Port);
+}
+
+FReply SCityMenuOverlay::ConnectToLanRoom(FString Address, int32 Port)
+{
     if (ACityPlayerController* PC = OwningPC.Get())
     {
-        FString Err;
-        if (!PC->JoinLanSession(Ip, Port, Err))
-        {
-            InlineError = Err;
-            return FReply::Handled();
-        }
-        if (UCityProfileSubsystem* Profile = GetProfile())
-        {
-            Profile->SetLastJoinTarget(Ip, Port);
-            Profile->SetCurrentMenuScreen(ECityMenuScreen::Lobby);
-        }
-        PC->CityJoinLan(Ip, Port);
+        bAwaitingLanRooms = false;
+        PC->GetLanDiscovery().CancelSearch();
+        LanSearchStatus = FText::GetEmpty();
+        PC->ConnectToLanRoom(Address, Port, InlineError);
     }
     return FReply::Handled();
 }
 
-FReply SCityMenuOverlay::OnBackToMainMenuClicked()
+FReply SCityMenuOverlay::OnSearchLanRoomsClicked()
 {
     InlineError.Reset();
+    if (DiscoveredRoomsBox.IsValid())
+    {
+        DiscoveredRoomsBox->ClearChildren();
+    }
+
+    ACityPlayerController* PC = OwningPC.Get();
+    bAwaitingLanRooms = PC && PC->GetLanDiscovery().StartSearch();
+    LanSearchStatus = FText::FromString(bAwaitingLanRooms
+        ? TEXT("Yerel ağda oda aranıyor…")
+        : TEXT("Oda araması başlatılamadı. IP ve port ile bağlanabilirsin."));
+    return FReply::Handled();
+}
+
+FText SCityMenuOverlay::GetLanSearchStatusText() const
+{
+    return LanSearchStatus;
+}
+
+void SCityMenuOverlay::RefreshLanRoomSearch()
+{
+    if (!bAwaitingLanRooms)
+    {
+        return;
+    }
+
+    ACityPlayerController* PC = OwningPC.Get();
+    if (!PC || PC->GetLanDiscovery().IsSearching())
+    {
+        return;
+    }
+    bAwaitingLanRooms = false;
+
+    const TArray<FCityDiscoveredLanRoom>& Rooms = PC->GetLanDiscovery().GetRooms();
+    if (Rooms.Num() == 1)
+    {
+        ConnectToLanRoom(Rooms[0].Address, Rooms[0].Port);
+        return;
+    }
+
+    LanSearchStatus = FText::FromString(Rooms.IsEmpty()
+        ? TEXT("Oda bulunamadı. Yeniden tara veya IP ve port gir.")
+        : TEXT("Birden fazla oda bulundu. Katılacağın odayı seç."));
+
+    if (DiscoveredRoomsBox.IsValid())
+    {
+        for (const FCityDiscoveredLanRoom& Room : Rooms)
+        {
+            DiscoveredRoomsBox->AddSlot().AutoHeight().Padding(0.0f, 2.0f)
+            [
+                MakeFlatButton(FText::FromString(FString::Printf(TEXT("Katıl: %s:%d"), *Room.Address, Room.Port)),
+                    Srgb(34, 142, 82), FLinearColor::White, 11, FMargin(9.0f, 6.0f),
+                    FOnClicked::CreateSP(this, &SCityMenuOverlay::ConnectToLanRoom, Room.Address, Room.Port))
+            ];
+        }
+    }
+}
+
+FReply SCityMenuOverlay::OnBackToMainMenuClicked()
+{
+    bAwaitingLanRooms = false;
     if (ACityPlayerController* PC = OwningPC.Get())
     {
+        PC->GetLanDiscovery().CancelSearch();
         PC->ClearConnectionError();
     }
+    InlineError.Reset();
     if (UCityProfileSubsystem* Profile = GetProfile())
     {
         Profile->SetCurrentMenuScreen(Profile->IsSignedIn() ? ECityMenuScreen::MainMenu : ECityMenuScreen::Auth);
@@ -863,6 +950,7 @@ void SCityMenuOverlay::RebuildLobbyRosterBox()
 
 void SCityMenuOverlay::RefreshState()
 {
+    RefreshLanRoomSearch();
     const ACityPlayerController* PC = OwningPC.Get();
     const UWorld* World = PC ? PC->GetWorld() : nullptr;
     const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;

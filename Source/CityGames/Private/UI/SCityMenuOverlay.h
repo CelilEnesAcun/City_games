@@ -62,13 +62,19 @@ private:
     FReply OnSignOutClicked();
     FReply OnExitGameClicked();
     FReply OnConnectLanClicked();
+    FReply OnSearchLanRoomsClicked();
+    FReply ConnectToLanRoom(FString Address, int32 Port);
+    FText GetLanSearchStatusText() const;
     FReply OnBackToMainMenuClicked();
     FReply OnStartMatchClicked();
     FReply OnLeaveLobbyToMenuClicked();
 
+    void RefreshLanRoomSearch();
     void RebuildLobbyRosterBox();
 
     TWeakObjectPtr<ACityPlayerController> OwningPC;
+    bool bAwaitingLanRooms = false;
+    FText LanSearchStatus;
     FString InlineError;
     uint32 LastRosterHash = 0;
 
@@ -76,5 +82,6 @@ private:
     TSharedPtr<SEditableTextBox> EditDisplayNameInput;
     TSharedPtr<SEditableTextBox> JoinIpInput;
     TSharedPtr<SEditableTextBox> JoinPortInput;
+    TSharedPtr<SVerticalBox> DiscoveredRoomsBox;
     TSharedPtr<SVerticalBox> LobbyRosterBox;
 };

@@ -36,3 +36,10 @@
 - **4–5 oyuncu, tam maç.** 40 tur veya doğal bitiş sonunda tüm ekranlarda aynı kazanan ve sıralama görünmeli. Maç sonu lobi dönüşünü de deneyin.
 
 Ağ senaryosunun otomatik kontrolü ve rapor alma komutları [LAN testi rehberinde](LanTesti.md).
+
+## Menüden otomatik oda bulma
+
+1. Aynı sürümü kullanan ve aynı yerel ağa bağlı bilgisayarlarda oyunu aç.
+2. Kurucu **Oda Kur** ile lobi açsın. Diğer her oyuncu **Odaya Katıl** ekranına girsin. Tek bir açık oda bulunursa oyun otomatik bağlanır. Birden fazla açık oda varsa listeden birini seç.
+3. Oda bulunamazsa **Yeniden Tara** ile aramayı tekrarla veya kurucunun IP adresi ve oyun portunu elle gir. Oda keşfi UDP 17777 kullanır. Maç bağlantısı kurucunun oyun portunu (varsayılan 7777) kullanır.
+4. İki fiziksel bilgisayarda tek oda, birden çok oda ve oda bulunamayan durumları dene. Dolu veya başlamış maçlara yeni otomatik bağlantı önerilmemeli.
