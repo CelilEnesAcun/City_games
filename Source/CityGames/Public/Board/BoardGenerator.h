@@ -66,6 +66,12 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Board")
     void ClearCityLandmarks();
 
+    UFUNCTION(BlueprintCallable, Category = "Board")
+    void SetUseEuropeThemeLandmarks(bool bInUseEuropeTheme);
+
+    UFUNCTION(BlueprintPure, Category = "Board")
+    bool IsUsingEuropeThemeLandmarks() const { return bUseEuropeThemeLandmarks; }
+
     UFUNCTION(BlueprintPure, Category = "Board")
     int32 GetCityLandmarkCount() const { return CityLandmarkComponents.Num(); }
 
@@ -176,13 +182,18 @@ private:
     UPROPERTY()
     TMap<int32, TObjectPtr<UStaticMesh>> CachedBuildingTierMeshes;
 
+    UPROPERTY()
+    TMap<int32, TObjectPtr<UStaticMesh>> CachedEuropeCityMeshes;
+
     UPROPERTY(Transient)
     TArray<FCityPlayerSummary> LastSyncedSummaries;
 
     bool bHasShowcasePawns = false;
     bool bShowcaseFiveOnSameTile = false;
+    bool bUseEuropeThemeLandmarks = false;
     bool bCityMeshFallbackAttempted[3] = { false, false, false };
     TSet<int32> AttemptedCityMeshFallbacks;
+    TSet<int32> AttemptedEuropeCityFallbacks;
     int32 LastCameraViewportWidth = 0;
     int32 LastCameraViewportHeight = 0;
 };

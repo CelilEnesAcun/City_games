@@ -392,4 +392,70 @@ bool FCityGamesWorldTourLandmarksTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesEuropeLandmarksTest,
+    "CityGames.Europe.CityLandmarksPlacement",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesEuropeLandmarksTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesEuropeLandmarksWorld"));
+    if (!TestNotNull(TEXT("Transient EU world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("EU BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+
+    Board->TileSize = 200.0;
+    Board->TileHeight = 20.0;
+    Board->RebuildBoard();
+    Board->SetUseEuropeThemeLandmarks(true);
+
+    TestTrue(TEXT("Board switched to Europe theme"), Board->IsUsingEuropeThemeLandmarks());
+    TestEqual(TEXT("All 22 Europe city landmarks spawned (17 new + 5 shared)"), Board->GetCityLandmarkCount(), 22);
+
+    const int32 ExpectedTiles[22] = {
+         1,  3,  6,  8,  9,
+        11, 13, 14, 16, 18, 19,
+        21, 23, 24, 26, 27, 29,
+        31, 32, 34, 37, 39
+    };
+    const double HalfTile = Board->GetTileSize() * 0.5;
+    constexpr double PawnRadius = 22.0;
+
+    for (const int32 TileIdx : ExpectedTiles)
+    {
+        UStaticMeshComponent* Comp = Board->CityLandmarkComponents.FindRef(TileIdx).Get();
+        if (!TestNotNull(*FString::Printf(TEXT("EU landmark valid for tile %d"), TileIdx), Comp))
+        {
+            continue;
+        }
+        TestNotNull(*FString::Printf(TEXT("EU landmark mesh valid for tile %d"), TileIdx), Comp->GetStaticMesh().Get());
+        FVector TileCenter = FVector::ZeroVector;
+        Board->GetTileWorldCenter(TileIdx, TileCenter);
+        const FBox Bounds = Comp->Bounds.GetBox();
+        TestTrue(*FString::Printf(TEXT("EU tile %d fits X bounds"), TileIdx), Bounds.Min.X >= TileCenter.X - HalfTile - 1.0 && Bounds.Max.X <= TileCenter.X + HalfTile + 1.0);
+        TestTrue(*FString::Printf(TEXT("EU tile %d fits Y bounds"), TileIdx), Bounds.Min.Y >= TileCenter.Y - HalfTile - 1.0 && Bounds.Max.Y <= TileCenter.Y + HalfTile + 1.0);
+        const double ClosestX = FMath::Clamp(TileCenter.X, Bounds.Min.X, Bounds.Max.X);
+        const double ClosestY = FMath::Clamp(TileCenter.Y, Bounds.Min.Y, Bounds.Max.Y);
+        const double DistSq = FMath::Square(ClosestX - TileCenter.X) + FMath::Square(ClosestY - TileCenter.Y);
+        TestTrue(*FString::Printf(TEXT("EU tile %d leaves center pawn clear"), TileIdx), DistSq >= FMath::Square(PawnRadius - 0.5));
+    }
+
+    // Verify shared city mappings (#16 Atina, #19 Roma, #32 Amsterdam, #34 Paris, #39 Londra).
+    TestTrue(TEXT("EU #34 uses SM_City_32_Paris"), Board->CityLandmarkComponents.FindRef(34)->GetStaticMesh()->GetName().Contains(TEXT("Paris")));
+    TestTrue(TEXT("EU #39 uses SM_City_34_Londra"), Board->CityLandmarkComponents.FindRef(39)->GetStaticMesh()->GetName().Contains(TEXT("Londra")));
+
+    return true;
+}
+
 #endif

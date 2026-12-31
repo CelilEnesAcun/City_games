@@ -243,11 +243,16 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 GS->WinnerPlayerId = Hud->WinnerPlayerId;
             }
             else if (CaptureMode.Equals(TEXT("worldtour_board"), ESearchCase::IgnoreCase) ||
-                     CaptureMode.Equals(TEXT("worldtour_all22_board"), ESearchCase::IgnoreCase))
+                     CaptureMode.Equals(TEXT("worldtour_all22_board"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("europe_all22_board"), ESearchCase::IgnoreCase))
             {
                 if (Hud)
                 {
                     Hud->bShowHUD = false;
+                }
+                if (CaptureMode.StartsWith(TEXT("europe_"), ESearchCase::IgnoreCase))
+                {
+                    Board->SetUseEuropeThemeLandmarks(true);
                 }
                 Board->RebuildCityLandmarks();
                 if (GM)
@@ -261,11 +266,16 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 }
                 Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
             }
-            else if (CaptureMode.StartsWith(TEXT("worldtour_all22_edge"), ESearchCase::IgnoreCase))
+            else if (CaptureMode.StartsWith(TEXT("worldtour_all22_edge"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.StartsWith(TEXT("europe_all22_edge"), ESearchCase::IgnoreCase))
             {
                 if (Hud)
                 {
                     Hud->bShowHUD = false;
+                }
+                if (CaptureMode.StartsWith(TEXT("europe_"), ESearchCase::IgnoreCase))
+                {
+                    Board->SetUseEuropeThemeLandmarks(true);
                 }
                 Board->RebuildCityLandmarks();
                 int32 Edge = 0;
