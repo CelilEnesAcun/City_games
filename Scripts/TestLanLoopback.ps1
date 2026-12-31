@@ -25,27 +25,37 @@ function Start-CityPeer([string]$Role, [string]$Target) {
     Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -ArgumentList $gameArgs -WindowStyle Hidden -PassThru
 }
 
-$server = Start-CityPeer 'host' '/Game/Maps/CityBoardMap?listen?Name=LanHost'
-$log = Join-Path $out 'host.log'
-$deadline = [DateTime]::UtcNow.AddSeconds(45)
-while ($true) {
-    if ($server.HasExited) { throw "Host exited before listening. Check $log" }
-    if (Test-Path -LiteralPath $log) {
-        $listener = Select-String -LiteralPath $log -Pattern 'IpNetDriver listening on port (\d+)' | Select-Object -First 1
-        if ($listener) {
-            if ([int]$listener.Matches[0].Groups[1].Value -ne $Port) {
-                throw "Host selected a different port. Check $log and retry with a free port."
+$server = $null
+$client = $null
+try {
+    $server = Start-CityPeer 'host' '/Game/Maps/CityBoardMap?listen?Name=LanHost'
+    $log = Join-Path $out 'host.log'
+    $deadline = [DateTime]::UtcNow.AddSeconds(45)
+    while ($true) {
+        if ($server.HasExited) { throw "Host exited before listening. Check $log" }
+        if (Test-Path -LiteralPath $log) {
+            $listener = Select-String -LiteralPath $log -Pattern 'IpNetDriver listening on port (\d+)' | Select-Object -First 1
+            if ($listener) {
+                if ([int]$listener.Matches[0].Groups[1].Value -ne $Port) {
+                    throw "Host selected a different port. Check $log and retry with a free port."
+                }
+                break
             }
-            break
+        }
+        if ([DateTime]::UtcNow -ge $deadline) { throw "Host PID $($server.Id) did not start listening. Check $log" }
+        Start-Sleep -Milliseconds 250
+    }
+    $client = Start-CityPeer 'client' ('127.0.0.1:' + $Port + '?Name=LanClient')
+    foreach ($peer in @($server, $client)) {
+        if (!$peer.WaitForExit(60000)) { throw "Timed out waiting for PID $($peer.Id). Check $out" }
+        if ($peer.ExitCode -ne 0) { throw "Game exited with code $($peer.ExitCode). Check $out" }
+    }
+} finally {
+    foreach ($peer in @($client, $server)) {
+        if ($peer -and !$peer.HasExited) {
+            Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue
         }
     }
-    if ([DateTime]::UtcNow -ge $deadline) { throw "Host PID $($server.Id) did not start listening. Check $log" }
-    Start-Sleep -Milliseconds 250
-}
-$client = Start-CityPeer 'client' ('127.0.0.1:' + $Port + '?Name=LanClient')
-foreach ($peer in @($server, $client)) {
-    if (!$peer.WaitForExit(60000)) { throw "Timed out waiting for PID $($peer.Id). Check $out" }
-    if ($peer.ExitCode -ne 0) { throw "Game exited with code $($peer.ExitCode). Check $out" }
 }
 
 $hostReport = Get-Content -LiteralPath (Join-Path $out 'host.txt') -Raw -Encoding UTF8

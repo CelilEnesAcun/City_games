@@ -197,7 +197,9 @@ namespace CityGames
                     ComputeMultiPawnOffset(OtherSlot, TotalOnTile, Config.TileSize, PawnRadius);
                 const double Dx = Offset.X - OtherOffset.X;
                 const double Dy = Offset.Y - OtherOffset.Y;
-                if ((Dx * Dx + Dy * Dy) + 1e-9 < (MinSpacing * MinSpacing))
+                const double MinDistSq = MinSpacing * MinSpacing;
+                const double RelEps = MinDistSq * 1e-9;
+                if ((Dx * Dx + Dy * Dy) + RelEps < MinDistSq)
                 {
                     return std::nullopt;
                 }

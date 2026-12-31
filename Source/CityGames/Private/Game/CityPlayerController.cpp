@@ -9,7 +9,9 @@
 #include "CityLanLobbyUi.h"
 #include "CityTurnHud.h"
 
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/NetConnection.h"
 #include "Engine/World.h"
 #include "GameFramework/GameSession.h"
@@ -107,9 +109,27 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
         }
     }
 
+    if (CachedBoard.IsValid() && GEngine && GEngine->GameViewport)
+    {
+        FVector2D ViewportSize = FVector2D::ZeroVector;
+        GEngine->GameViewport->GetViewportSize(ViewportSize);
+        if (ViewportSize.X > 0.0f && ViewportSize.Y > 0.0f)
+        {
+            CachedBoard->UpdateCameraForViewport(FMath::RoundToInt(ViewportSize.X), FMath::RoundToInt(ViewportSize.Y));
+        }
+    }
+
+    ACityGameState* TickGS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (TickGS &&
+        (TickGS->MatchPhase == ECityMatchPhase::Lobby || TickGS->MatchPhase == ECityMatchPhase::InGame) &&
+        TickGS->PlayerSummaries.Num() > 0)
+    {
+        SyncLobbyRosterFromGameState(TickGS);
+    }
+
     if (!bShowcasePawnsLocked)
     {
-        ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+        ACityGameState* GS = TickGS;
         ABoardGenerator* Board = CachedBoard.Get();
         if (GS && Board && GS->PlayerSummaries.Num() > 0)
         {
@@ -390,6 +410,39 @@ void ACityPlayerController::NotifyConnectionFailed(const FString& Reason)
     LastLanError = UTF8_TO_TCHAR(LanClientState->UiState.ErrorMessage.c_str());
 }
 
+bool ACityPlayerController::SyncLobbyRosterFromGameState(const ACityGameState* State)
+{
+    if (!State || !LanClientState || State->PlayerSummaries.Num() == 0)
+    {
+        return false;
+    }
+
+    std::vector<CityGames::FLanPlayerSlot> Roster;
+    Roster.reserve(static_cast<std::size_t>(State->PlayerSummaries.Num()));
+    for (const FCityPlayerSummary& Summary : State->PlayerSummaries)
+    {
+        CityGames::FLanPlayerSlot Slot;
+        Slot.PlayerId = Summary.PlayerId;
+        Slot.Name = std::string(TCHAR_TO_UTF8(*Summary.DisplayName));
+        Slot.bIsHost = Summary.bIsHost;
+        Slot.bIsActiveTurn = Summary.bIsActiveTurn;
+        Slot.bConnected = !Summary.bDisconnected;
+        Roster.push_back(std::move(Slot));
+    }
+
+    LanClientState->UiState.LocalPlayerId = ResolveEffectivePlayerId();
+    return CityGames::ApplyServerRosterSnapshot(
+        LanClientState->UiState,
+        Roster,
+        State->ActivePlayerId,
+        State->MatchPhase == ECityMatchPhase::InGame);
+}
+
+bool ACityPlayerController::CanLocalStartLanMatch() const
+{
+    return LanClientState && LanClientState->UiState.bCanStartMatch;
+}
+
 bool ACityPlayerController::CanLocalPlayerRoll(const ACityGameState* State) const
 {
     if (State == nullptr || State->MatchPhase != ECityMatchPhase::InGame)
@@ -542,6 +595,12 @@ void ACityPlayerController::ServerStartLanMatch_Implementation(int32 InitialBala
 
     if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
     {
+        const int32 CallerId = ResolveEffectivePlayerId();
+        if (!GM->IsPlayerAuthorizedHost(CallerId))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("ACityPlayerController::ServerStartLanMatch rejected: player %d is not authoritative host."), CallerId);
+            return;
+        }
         GM->StartRegisteredLanMatch(InitialBalance, MaxTurns);
     }
 }
@@ -603,7 +662,8 @@ FString ACityPlayerController::SanitizeExportLogFileName(const FString& FileName
         SafeName == TEXT(".") ||
         SafeName == TEXT("..") ||
         SafeName.Contains(TEXT("/")) ||
-        SafeName.Contains(TEXT("\\")))
+        SafeName.Contains(TEXT("\\")) ||
+        SafeName.Contains(TEXT(":")))
     {
         return TEXT("turn_log.txt");
     }
@@ -649,7 +709,12 @@ void ACityPlayerController::CityHostLan(int32 Port)
     {
         if (UGameInstance* GI = GetGameInstance(); GI && !World->GetNetDriver() && World->GetMapName().Contains(TEXT("CityBoardMap")))
         {
-            GI->EnableListenServer(true, Port);
+            if (!GI->EnableListenServer(true, Port))
+            {
+                const FString ListenErr = FString::Printf(TEXT("Port %d uzerinde listen server baslatilamadi."), Port);
+                UE_LOG(LogTemp, Warning, TEXT("ACityPlayerController::CityHostLan: %s"), *ListenErr);
+                NotifyConnectionFailed(ListenErr);
+            }
             return;
         }
     }

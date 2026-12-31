@@ -36,6 +36,9 @@ public:
     FString BannerMessage;
 
     UPROPERTY(BlueprintReadOnly, Category = "CityGames|UI")
+    FString RentModalMessage;
+
+    UPROPERTY(BlueprintReadOnly, Category = "CityGames|UI")
     FCityPendingOffer ActiveOffer;
 
     UPROPERTY(BlueprintReadOnly, Category = "CityGames|UI")
@@ -75,6 +78,9 @@ public:
     void OpenRentModal(const FString& Banner);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    void CloseRentModal();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
     void CloseAllModals();
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
@@ -111,6 +117,9 @@ public:
     FString GetBannerMessage() const { return BannerMessage; }
 
     UFUNCTION(BlueprintPure, Category = "CityGames|UI")
+    FString GetRentModalMessage() const { return RentModalMessage; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|UI")
     TArray<FCityPlayerSummary> GetSortedStandings() const { return SortedStandings; }
 
     UFUNCTION(BlueprintPure, Category = "CityGames|UI")
@@ -118,4 +127,5 @@ public:
 
 private:
     uint32 LastSyncedStateHash = 0;
+    double RentModalExpireWorldTime = 0.0;
 };

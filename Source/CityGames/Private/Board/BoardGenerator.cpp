@@ -270,6 +270,8 @@ void ABoardGenerator::RebuildBoard()
 
     if (TopDownCamera)
     {
+        LastCameraViewportWidth = 0;
+        LastCameraViewportHeight = 0;
         const CityGames::FCameraFrameSetup Frame = CityGames::ComputeTopDownCameraFrame(Config);
         if (Frame.VerticalFovDeg > 0.0 && Frame.VerticalFovDeg < 180.0 && Config.AspectRatio > 0.0)
         {
@@ -284,7 +286,7 @@ void ABoardGenerator::RebuildBoard()
             const double HorizontalFovDeg = FMath::RadiansToDegrees(2.0 * FMath::Atan(TanHalfHFov));
             TopDownCamera->SetFieldOfView(static_cast<float>(FMath::Clamp(HorizontalFovDeg, 5.0, 170.0)));
             TopDownCamera->SetAspectRatio(static_cast<float>(Config.AspectRatio));
-            TopDownCamera->SetConstraintAspectRatio(true);
+            TopDownCamera->SetConstraintAspectRatio(false);
         }
     }
 
@@ -410,6 +412,53 @@ FVector ABoardGenerator::GetRecommendedCameraWorldLocation() const
     return GetActorTransform().TransformPosition(FVector(Frame.Location.X, Frame.Location.Y, Frame.Location.Z));
 }
 
+void ABoardGenerator::UpdateCameraForViewport(int32 ViewportWidth, int32 ViewportHeight)
+{
+    if (!TopDownCamera || ViewportWidth <= 0 || ViewportHeight <= 0)
+    {
+        return;
+    }
+
+    if (ViewportWidth == LastCameraViewportWidth && ViewportHeight == LastCameraViewportHeight)
+    {
+        return;
+    }
+
+    const double ViewportAspect = static_cast<double>(ViewportWidth) / static_cast<double>(ViewportHeight);
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = TileSize;
+    Config.TileHeight = TileHeight;
+    Config.BaseThickness = BaseThickness;
+    Config.CameraPitchDeg = CameraPitchDeg;
+    Config.VerticalFovDeg = VerticalFovDeg;
+    Config.SafeMarginRatio = SafeMarginRatio;
+    Config.AspectRatio = ViewportAspect;
+
+    if (static_cast<double>(ViewportWidth) <= 0.90 * static_cast<double>(ViewportHeight))
+    {
+        // Keep the full 40-tile board inside the unobstructed middle band between top/bottom HUD panels.
+        const double MaxNdc = FMath::Min(1.0 - Config.SafeMarginRatio, 0.52 / FMath::Max(ViewportAspect, 0.1));
+        Config.SafeMarginRatio = FMath::Clamp(1.0 - MaxNdc, Config.SafeMarginRatio, 0.85);
+    }
+
+    const CityGames::FCameraFrameSetup Frame = CityGames::ComputeTopDownCameraFrame(Config);
+    if (Frame.VerticalFovDeg > 0.0 && Frame.VerticalFovDeg < 180.0 && Config.AspectRatio > 0.0)
+    {
+        TopDownCamera->SetRelativeLocation(FVector(Frame.Location.X, Frame.Location.Y, Frame.Location.Z));
+        TopDownCamera->SetRelativeRotation(FRotator(-Frame.PitchDeg, -90.0, 0.0));
+
+        const double HalfVFovRad = FMath::DegreesToRadians(Frame.VerticalFovDeg * 0.5);
+        const double TanHalfHFov = FMath::Tan(HalfVFovRad) * Config.AspectRatio;
+        const double HorizontalFovDeg = FMath::RadiansToDegrees(2.0 * FMath::Atan(TanHalfHFov));
+        TopDownCamera->SetFieldOfView(static_cast<float>(FMath::Clamp(HorizontalFovDeg, 5.0, 170.0)));
+        TopDownCamera->SetAspectRatio(static_cast<float>(Config.AspectRatio));
+        TopDownCamera->SetConstraintAspectRatio(false);
+
+        LastCameraViewportWidth = ViewportWidth;
+        LastCameraViewportHeight = ViewportHeight;
+    }
+}
+
 void ABoardGenerator::ClearVisualPawns()
 {
     for (auto& Pair : VisualPawns)
@@ -426,6 +475,12 @@ void ABoardGenerator::ClearVisualPawns()
 
 void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries)
 {
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
     // Include disconnected players so a departure in-game never recolors the survivors.
     std::vector<int> Roster;
     for (const FCityPlayerSummary& Summary : Summaries)
@@ -438,6 +493,7 @@ void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSumma
     const auto Owners = CityGames::AssignPawnProfiles(MoveTemp(Roster));
     if (!Owners)
     {
+        UE_LOG(LogTemp, Warning, TEXT("ABoardGenerator::SyncVisualPawnsFromSummaries skipped: AssignPawnProfiles failed (roster=%d)."), static_cast<int32>(Summaries.Num()));
         return;
     }
     TMap<int32, int32> ProfileById;
@@ -452,12 +508,6 @@ void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSumma
 
     LastSyncedSummaries = Summaries;
     bHasShowcasePawns = false;
-
-    UWorld* World = GetWorld();
-    if (!World)
-    {
-        return;
-    }
 
     TSet<int32> ActivePlayerIds;
     TMap<int32, TArray<int32>> PlayersByTile;
