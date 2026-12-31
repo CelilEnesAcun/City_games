@@ -2,6 +2,7 @@
 
 #include "CityRoute.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <optional>
@@ -112,7 +113,36 @@ namespace CityGames
         const double SidePanelWidth = SideWidth - SidePadOuter - SideGapBoard;
         if (SidePanelWidth <= 0.0)
         {
-            return FHudLayoutZones{};
+            const double PadX = 0.04 * W;
+            const double PadY = 0.02 * H;
+            const double GapX = 0.02 * W;
+            const double GapY = 0.02 * H;
+            const double UsableW = W - 2.0 * PadX;
+            const double TopBandH = 0.18 * H;
+            const double BottomBandH = 0.18 * H;
+            const double TopPanelW = (UsableW - GapX) * 0.5;
+            const double AvailBoardH = H - 2.0 * PadY - TopBandH - BottomBandH - 2.0 * GapY;
+            const double CompactBoardSize = (std::min)(UsableW, AvailBoardH);
+            const double CompactBoardX = (W - CompactBoardSize) * 0.5;
+            const double MiddleTopY = PadY + TopBandH + GapY;
+            const double CompactBoardY = MiddleTopY + (AvailBoardH - CompactBoardSize) * 0.5;
+            const double CompactCenterSize = CompactBoardSize * CenterRatio;
+            const double CompactCenterInset = (CompactBoardSize - CompactCenterSize) * 0.5;
+            const double CompactModalW = CompactCenterSize * 0.80;
+            const double CompactModalH = CompactCenterSize * 0.62;
+
+            FHudLayoutZones Zones;
+            Zones.BoardOuter = {CompactBoardX, CompactBoardY, CompactBoardSize, CompactBoardSize};
+            Zones.BoardCenterSafe = {CompactBoardX + CompactCenterInset, CompactBoardY + CompactCenterInset, CompactCenterSize, CompactCenterSize};
+            Zones.ActiveTurnPanel = {PadX, PadY, TopPanelW, TopBandH};
+            Zones.DiceActionPanel = {PadX + TopPanelW + GapX, PadY, TopPanelW, TopBandH};
+            Zones.PlayerListPanel = {PadX, MiddleTopY + AvailBoardH + GapY, UsableW, BottomBandH};
+            Zones.ModalDialogZone = {
+                CompactBoardX + CompactCenterInset + (CompactCenterSize - CompactModalW) * 0.5,
+                CompactBoardY + CompactCenterInset + (CompactCenterSize - CompactModalH) * 0.5,
+                CompactModalW,
+                CompactModalH};
+            return Zones;
         }
 
         const double PanelGapY = BoardSize * 0.04;

@@ -356,6 +356,8 @@ bool ACityGameMode::HandleRollDiceRequest(int32 RequestingPlayerId, int32 Determ
     {
         --ActivePlayer.SkipTurns;
         ++CoreState.CompletedTurns;
+        AuthState->LastDie1 = 0;
+        AuthState->LastDie2 = 0;
         const FString Summary = TEXT("Ceza beklemesi nedeniyle tur atlandi.");
         AuthState->LastStatusBanner = FString::Printf(TEXT("Oyuncu %d: %s"), ActivePlayer.PlayerId, *Summary);
         AppendTurnLog(ActivePlayer.PlayerId, 0, 0, ActivePlayer.TileIndex, Summary);
@@ -661,7 +663,15 @@ bool ACityGameMode::HandlePlayerDisconnect(int32 PlayerId, bool /*bWasHost*/)
         }
         const bool bRemovedHost = AuthState->RegisteredPlayers[RemovedIndex].bIsHost;
         AuthState->RegisteredPlayers.RemoveAt(RemovedIndex);
-        if (bRemovedHost && AuthState->RegisteredPlayers.Num() > 0)
+        if (AuthState->RegisteredPlayers.Num() == 0)
+        {
+            AuthState->MatchPhase = ECityMatchPhase::MainMenu;
+            AuthState->EndReason = ECityEndReason::Ongoing;
+            AuthState->WinnerPlayerId = -1;
+            AuthState->LastDie1 = 0;
+            AuthState->LastDie2 = 0;
+        }
+        else if (bRemovedHost)
         {
             AuthState->RegisteredPlayers[0].bIsHost = true;
         }

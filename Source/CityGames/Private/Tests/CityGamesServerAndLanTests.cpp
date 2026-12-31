@@ -324,6 +324,83 @@ bool FCityLanSessionCapAndErrorRecoveryTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("CompletedTurns incremented for pending turn"), LobbyHarness.GameState->CompletedTurns, TurnsBeforeDisconnect + 1);
     TestTrue(TEXT("TurnLog captured pending turn"), LobbyHarness.GameState->TurnLog.Num() >= 1);
 
+    // Issue #27 (item 2): SkipTurns must clear LastDie1/LastDie2.
+    FCityTestHarness SkipHarness;
+    if (!TestTrue(TEXT("SkipHarness initialized"), SkipHarness.Initialize(TEXT("CityGamesSkipDiceTest"))))
+    {
+        return false;
+    }
+    const TArray<FString> SkipNames = { TEXT("A"), TEXT("B") };
+    TestTrue(TEXT("Start match for SkipTurns dice reset"), SkipHarness.GameMode->StartMatchWithPlayers(SkipNames, 500, 40));
+    TestTrue(TEXT("Place player 0 at tile 28"), SkipHarness.GameMode->SetPlayerTileIndexForTest(0, 28));
+    TestTrue(TEXT("Player 0 lands on GoToPenalty (tile 30)"), SkipHarness.GameMode->HandleRollDiceRequest(0, 1, 1));
+    TestTrue(TEXT("Player 1 rolls (2,3)"), SkipHarness.GameMode->HandleRollDiceRequest(1, 2, 3));
+    TestTrue(TEXT("Player 1 declines property on tile 5"), SkipHarness.GameMode->HandlePurchaseDecision(1, false));
+    TestEqual(TEXT("LastDie1 is 2 before skipped turn"), SkipHarness.GameState->LastDie1, 2);
+    TestEqual(TEXT("LastDie2 is 3 before skipped turn"), SkipHarness.GameState->LastDie2, 3);
+    TestTrue(TEXT("Player 0 executes skipped turn"), SkipHarness.GameMode->HandleRollDiceRequest(0, 4, 5));
+    TestEqual(TEXT("LastDie1 reset to 0 on SkipTurns"), SkipHarness.GameState->LastDie1, 0);
+    TestEqual(TEXT("LastDie2 reset to 0 on SkipTurns"), SkipHarness.GameState->LastDie2, 0);
+
+    // Issue #27 (item 5): last player leaving Lobby returns MatchPhase to MainMenu.
+    FCityTestHarness EmptyLobbyHarness;
+    if (!TestTrue(TEXT("EmptyLobbyHarness initialized"), EmptyLobbyHarness.Initialize(TEXT("CityGamesEmptyLobbyTest"))))
+    {
+        return false;
+    }
+    int32 SoloId = -1;
+    FString SoloErr;
+    TestTrue(TEXT("Register solo host in lobby"), EmptyLobbyHarness.GameMode->RegisterLanPlayer(TEXT("Solo"), true, SoloId, SoloErr));
+    TestEqual(TEXT("Phase is Lobby"), EmptyLobbyHarness.GameState->MatchPhase, ECityMatchPhase::Lobby);
+    TestTrue(TEXT("Solo host leaves lobby"), EmptyLobbyHarness.GameMode->HandlePlayerDisconnect(SoloId, true));
+    TestEqual(TEXT("Phase returns to MainMenu when lobby is empty"), EmptyLobbyHarness.GameState->MatchPhase, ECityMatchPhase::MainMenu);
+
+    // Issue #27 (PR #32 follow-up): lobby host handoff + ACityPlayerController::SyncLobbyRosterFromGameState -> ApplyServerRosterSnapshot.
+    FCityTestHarness HandoffHarness;
+    if (!TestTrue(TEXT("HandoffHarness initialized"), HandoffHarness.Initialize(TEXT("CityGamesHostHandoffTest"))))
+    {
+        return false;
+    }
+    int32 H0 = -1, H1 = -1, H2 = -1;
+    FString HErr;
+    TestTrue(TEXT("Handoff reg P0 host"), HandoffHarness.GameMode->RegisterLanPlayer(TEXT("P0"), true, H0, HErr));
+    TestTrue(TEXT("Handoff reg P1"), HandoffHarness.GameMode->RegisterLanPlayer(TEXT("P1"), false, H1, HErr));
+    TestTrue(TEXT("Handoff reg P2"), HandoffHarness.GameMode->RegisterLanPlayer(TEXT("P2"), false, H2, HErr));
+
+    ACityPlayerState* HPS0 = NewObject<ACityPlayerState>(HandoffHarness.World);
+    ACityPlayerState* HPS1 = NewObject<ACityPlayerState>(HandoffHarness.World);
+    ACityPlayerState* HPS2 = NewObject<ACityPlayerState>(HandoffHarness.World);
+    HPS0->CityPlayerId = H0;
+    HPS0->bIsHost = true;
+    HPS1->CityPlayerId = H1;
+    HPS1->bIsHost = false;
+    HPS2->CityPlayerId = H2;
+    HPS2->bIsHost = false;
+    HandoffHarness.GameState->PlayerArray.Add(HPS0);
+    HandoffHarness.GameState->PlayerArray.Add(HPS1);
+    HandoffHarness.GameState->PlayerArray.Add(HPS2);
+
+    ACityPlayerController* PC1 = NewObject<ACityPlayerController>(HandoffHarness.World);
+    ACityPlayerController* PC2 = NewObject<ACityPlayerController>(HandoffHarness.World);
+    PC1->PlayerState = HPS1;
+    PC2->PlayerState = HPS2;
+    PC1->LocalCityPlayerId = H1;
+    PC2->LocalCityPlayerId = H2;
+
+    TestTrue(TEXT("PC1 syncs initial lobby roster"), PC1->SyncLobbyRosterFromGameState(HandoffHarness.GameState));
+    TestTrue(TEXT("PC2 syncs initial lobby roster"), PC2->SyncLobbyRosterFromGameState(HandoffHarness.GameState));
+    TestFalse(TEXT("PC1 cannot start before host handoff"), PC1->CanLocalStartLanMatch());
+    TestFalse(TEXT("PC2 cannot start before host handoff"), PC2->CanLocalStartLanMatch());
+
+    TestTrue(TEXT("Host P0 leaves lobby"), HandoffHarness.GameMode->HandlePlayerDisconnect(H0, true));
+    TestTrue(TEXT("P1 promoted to host on PlayerState"), HPS1->bIsHost);
+    TestFalse(TEXT("P2 remains non-host"), HPS2->bIsHost);
+    TestTrue(TEXT("PC1 syncs post-handoff roster"), PC1->SyncLobbyRosterFromGameState(HandoffHarness.GameState));
+    TestTrue(TEXT("PC2 syncs post-handoff roster"), PC2->SyncLobbyRosterFromGameState(HandoffHarness.GameState));
+    TestTrue(TEXT("PC1 can start after host handoff"), PC1->CanLocalStartLanMatch());
+    TestFalse(TEXT("PC2 still cannot start after host handoff"), PC2->CanLocalStartLanMatch());
+    TestTrue(TEXT("Match starts after lobby host handoff"), HandoffHarness.GameMode->StartRegisteredLanMatch(500, 40));
+
     return true;
 }
 

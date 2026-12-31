@@ -105,9 +105,17 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
         }
     }
 
+    ACityGameState* TickGS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (TickGS &&
+        (TickGS->MatchPhase == ECityMatchPhase::Lobby || TickGS->MatchPhase == ECityMatchPhase::InGame) &&
+        TickGS->PlayerSummaries.Num() > 0)
+    {
+        SyncLobbyRosterFromGameState(TickGS);
+    }
+
     if (!bShowcasePawnsLocked)
     {
-        ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+        ACityGameState* GS = TickGS;
         ABoardGenerator* Board = CachedBoard.Get();
         if (GS && Board && GS->PlayerSummaries.Num() > 0)
         {
@@ -364,6 +372,39 @@ void ACityPlayerController::NotifyConnectionFailed(const FString& Reason)
     CityGames::ApplyConnectionFailure(LanClientState->UiState, ReasonUtf8);
     bInConnectionError = true;
     LastLanError = UTF8_TO_TCHAR(LanClientState->UiState.ErrorMessage.c_str());
+}
+
+bool ACityPlayerController::SyncLobbyRosterFromGameState(const ACityGameState* State)
+{
+    if (!State || !LanClientState || State->PlayerSummaries.Num() == 0)
+    {
+        return false;
+    }
+
+    std::vector<CityGames::FLanPlayerSlot> Roster;
+    Roster.reserve(static_cast<std::size_t>(State->PlayerSummaries.Num()));
+    for (const FCityPlayerSummary& Summary : State->PlayerSummaries)
+    {
+        CityGames::FLanPlayerSlot Slot;
+        Slot.PlayerId = Summary.PlayerId;
+        Slot.Name = std::string(TCHAR_TO_UTF8(*Summary.DisplayName));
+        Slot.bIsHost = Summary.bIsHost;
+        Slot.bIsActiveTurn = Summary.bIsActiveTurn;
+        Slot.bConnected = !Summary.bDisconnected;
+        Roster.push_back(std::move(Slot));
+    }
+
+    LanClientState->UiState.LocalPlayerId = ResolveEffectivePlayerId();
+    return CityGames::ApplyServerRosterSnapshot(
+        LanClientState->UiState,
+        Roster,
+        State->ActivePlayerId,
+        State->MatchPhase == ECityMatchPhase::InGame);
+}
+
+bool ACityPlayerController::CanLocalStartLanMatch() const
+{
+    return LanClientState && LanClientState->UiState.bCanStartMatch;
 }
 
 bool ACityPlayerController::CanLocalPlayerRoll(const ACityGameState* State) const
