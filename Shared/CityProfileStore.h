@@ -3,7 +3,6 @@
 #include <sqlite3.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <ctime>
 #include <optional>
@@ -164,6 +163,10 @@ namespace CityGames
                     {
                         return false;
                     }
+                    if ((B0 == 0xE0 && B1 < 0xA0) || (B0 == 0xED && B1 >= 0xA0))
+                    {
+                        return false;
+                    }
                     SeqLen = 3;
                 }
                 else if ((B0 & 0xF8) == 0xF0)
@@ -176,6 +179,10 @@ namespace CityGames
                     const auto B2 = static_cast<unsigned char>(Text[i + 2]);
                     const auto B3 = static_cast<unsigned char>(Text[i + 3]);
                     if ((B1 & 0xC0) != 0x80 || (B2 & 0xC0) != 0x80 || (B3 & 0xC0) != 0x80)
+                    {
+                        return false;
+                    }
+                    if ((B0 == 0xF0 && B1 < 0x90) || (B0 == 0xF4 && B1 > 0x8F))
                     {
                         return false;
                     }
@@ -317,6 +324,7 @@ namespace CityGames
                 return FProfileResult{EProfileStatus::DatabaseError, std::nullopt, Msg};
             }
 
+            sqlite3_busy_timeout(Db, 5000);
             if (!ExecSql("PRAGMA journal_mode=WAL;") || !ExecSql("PRAGMA foreign_keys=ON;"))
             {
                 const std::string Msg = sqlite3_errmsg(Db);
@@ -448,6 +456,10 @@ namespace CityGames
             {
                 return FProfileResult{EProfileStatus::NotOpen, std::nullopt, "Profile store is not open"};
             }
+            if (AccountId <= 0)
+            {
+                return FProfileResult{EProfileStatus::NotFound, std::nullopt, "Account not found"};
+            }
             static constexpr const char* Sql =
                 "SELECT account_id, profile_handle, display_name, preferred_match_player_id, created_at_utc, updated_at_utc "
                 "FROM accounts WHERE account_id = ?1;";
@@ -477,6 +489,10 @@ namespace CityGames
             if (!Db)
             {
                 return FProfileResult{EProfileStatus::NotOpen, std::nullopt, "Profile store is not open"};
+            }
+            if (AccountId <= 0)
+            {
+                return FProfileResult{EProfileStatus::NotFound, std::nullopt, "Account not found"};
             }
             std::string NewHandle;
             if (!ProfileDetail::ValidateProfileHandle(RawNewHandle, NewHandle))
@@ -525,6 +541,10 @@ namespace CityGames
             {
                 return FProfileResult{EProfileStatus::NotOpen, std::nullopt, "Profile store is not open"};
             }
+            if (AccountId <= 0)
+            {
+                return FProfileResult{EProfileStatus::NotFound, std::nullopt, "Account not found"};
+            }
             std::string NewDisplayName;
             if (!ProfileDetail::ValidateDisplayName(RawNewDisplayName, NewDisplayName))
             {
@@ -564,6 +584,10 @@ namespace CityGames
             if (!Db)
             {
                 return FProfileResult{EProfileStatus::NotOpen, std::nullopt, "Profile store is not open"};
+            }
+            if (AccountId <= 0)
+            {
+                return FProfileResult{EProfileStatus::NotFound, std::nullopt, "Account not found"};
             }
             if (!ProfileDetail::IsValidSeatOrAuto(PreferredSeat))
             {
@@ -645,6 +669,18 @@ namespace CityGames
                 return FProfileResult{EProfileStatus::DatabaseError, std::nullopt, sqlite3_errmsg(Db)};
             }
 
+            if (!ExecSql("BEGIN IMMEDIATE TRANSACTION;"))
+            {
+                return FProfileResult{EProfileStatus::DatabaseError, std::nullopt, sqlite3_errmsg(Db)};
+            }
+
+            auto SafeRollback = [&]() {
+                if (!sqlite3_get_autocommit(Db))
+                {
+                    (void)ExecSql("ROLLBACK;");
+                }
+            };
+
             int CurrentVersion = 0;
             {
                 static constexpr const char* SelectMax =
@@ -652,7 +688,9 @@ namespace CityGames
                 sqlite3_stmt* RawStmt = nullptr;
                 if (sqlite3_prepare_v2(Db, SelectMax, -1, &RawStmt, nullptr) != SQLITE_OK)
                 {
-                    return FProfileResult{EProfileStatus::DatabaseError, std::nullopt, sqlite3_errmsg(Db)};
+                    const std::string Msg = sqlite3_errmsg(Db);
+                    SafeRollback();
+                    return FProfileResult{EProfileStatus::DatabaseError, std::nullopt, Msg};
                 }
                 ProfileDetail::FSqliteStmtGuard Guard(RawStmt);
                 if (sqlite3_step(Guard.Get()) == SQLITE_ROW)
@@ -663,10 +701,6 @@ namespace CityGames
 
             if (CurrentVersion < 1)
             {
-                if (!ExecSql("BEGIN IMMEDIATE TRANSACTION;"))
-                {
-                    return FProfileResult{EProfileStatus::DatabaseError, std::nullopt, sqlite3_errmsg(Db)};
-                }
                 static constexpr const char* CreateAccountsV1 =
                     "CREATE TABLE IF NOT EXISTS accounts ("
                     "  account_id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -679,28 +713,35 @@ namespace CityGames
                 if (!ExecSql(CreateAccountsV1))
                 {
                     const std::string Msg = sqlite3_errmsg(Db);
-                    (void)ExecSql("ROLLBACK;");
+                    SafeRollback();
                     return FProfileResult{EProfileStatus::DatabaseError, std::nullopt, Msg};
                 }
 
                 static constexpr const char* InsertVersion =
-                    "INSERT INTO schema_migrations (version, applied_at_utc) VALUES (1, ?1);";
+                    "INSERT OR IGNORE INTO schema_migrations (version, applied_at_utc) VALUES (1, ?1);";
                 sqlite3_stmt* RawStmt = nullptr;
                 if (sqlite3_prepare_v2(Db, InsertVersion, -1, &RawStmt, nullptr) != SQLITE_OK)
                 {
                     const std::string Msg = sqlite3_errmsg(Db);
-                    (void)ExecSql("ROLLBACK;");
+                    SafeRollback();
                     return FProfileResult{EProfileStatus::DatabaseError, std::nullopt, Msg};
                 }
                 ProfileDetail::FSqliteStmtGuard Guard(RawStmt);
                 sqlite3_bind_int64(Guard.Get(), 1, ProfileDetail::NowUtcSeconds());
-                if (sqlite3_step(Guard.Get()) != SQLITE_DONE || !ExecSql("COMMIT;"))
+                if (sqlite3_step(Guard.Get()) != SQLITE_DONE)
                 {
                     const std::string Msg = sqlite3_errmsg(Db);
-                    (void)ExecSql("ROLLBACK;");
+                    SafeRollback();
                     return FProfileResult{EProfileStatus::DatabaseError, std::nullopt, Msg};
                 }
                 CurrentVersion = 1;
+            }
+
+            if (!ExecSql("COMMIT;"))
+            {
+                const std::string Msg = sqlite3_errmsg(Db);
+                SafeRollback();
+                return FProfileResult{EProfileStatus::DatabaseError, std::nullopt, Msg};
             }
 
             SchemaVersion = CurrentVersion;
@@ -752,6 +793,10 @@ namespace CityGames
             if (bMatchStarted)
             {
                 return EProfileStatus::MatchAlreadyStarted;
+            }
+            if (Profile.AccountId <= 0)
+            {
+                return EProfileStatus::NotFound;
             }
             if (FindEntryByAccountId(Profile.AccountId) != nullptr)
             {

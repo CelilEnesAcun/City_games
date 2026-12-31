@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <ctime>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -198,6 +199,21 @@ namespace CityGames
             return static_cast<std::int64_t>(std::time(nullptr));
         }
 
+        [[nodiscard]] inline std::int64_t SafeAddI64(std::int64_t Acc, std::int64_t Add) noexcept
+        {
+            const std::int64_t MaxV = (std::numeric_limits<std::int64_t>::max)();
+            const std::int64_t MinV = (std::numeric_limits<std::int64_t>::min)();
+            if (Add > 0 && Acc > MaxV - Add)
+            {
+                return MaxV;
+            }
+            if (Add < 0 && Acc < MinV - Add)
+            {
+                return MinV;
+            }
+            return Acc + Add;
+        }
+
         [[nodiscard]] inline std::string ReadText(sqlite3_stmt* Stmt, int Col)
         {
             const unsigned char* Ptr = sqlite3_column_text(Stmt, Col);
@@ -331,6 +347,7 @@ namespace CityGames
                 Close();
                 return false;
             }
+            sqlite3_busy_timeout(Db, 5000);
             if (!ExecSql("PRAGMA journal_mode=WAL;") || !ExecSql("PRAGMA foreign_keys=ON;"))
             {
                 Close();
@@ -398,7 +415,10 @@ namespace CityGames
             }
 
             auto Rollback = [&]() -> bool {
-                (void)ExecSql("ROLLBACK;");
+                if (!sqlite3_get_autocommit(Db))
+                {
+                    (void)ExecSql("ROLLBACK;");
+                }
                 return false;
             };
 
@@ -646,7 +666,9 @@ namespace CityGames
 
         [[nodiscard]] bool RecordTransfer(std::int64_t MatchId, const FMatchTransferRecord& Transfer)
         {
-            if (!Db || MatchId <= 0 || Transfer.Amount < 0)
+            if (!Db || MatchId <= 0 || Transfer.Amount < 0 ||
+                Transfer.FromPlayerId < BankParticipantId ||
+                Transfer.ToPlayerId < BankParticipantId)
             {
                 return false;
             }
@@ -674,6 +696,7 @@ namespace CityGames
         [[nodiscard]] bool RecordDiceRoll(std::int64_t MatchId, const FMatchDiceRollRecord& Roll)
         {
             if (!Db || MatchId <= 0 ||
+                Roll.PlayerId < 0 ||
                 Roll.Die1 < 1 || Roll.Die1 > 6 ||
                 Roll.Die2 < 1 || Roll.Die2 > 6 ||
                 Roll.StepsMoved < 0)
@@ -770,45 +793,46 @@ namespace CityGames
                     const std::int64_t Amount = sqlite3_column_int64(Guard.Get(), 3);
                     const int TileIndex = sqlite3_column_int(Guard.Get(), 4);
 
-                    if (FromId >= 0)
+                    const auto FromIt = (FromId >= 0) ? PlayerIdx.find(FromId) : PlayerIdx.end();
+                    const auto ToIt = (ToId >= 0) ? PlayerIdx.find(ToId) : PlayerIdx.end();
+                    const bool bFromKnownOrBank = (FromId == BankParticipantId) || (FromIt != PlayerIdx.end());
+                    const bool bToKnownOrBank = (ToId == BankParticipantId) || (ToIt != PlayerIdx.end());
+                    if (!bFromKnownOrBank || !bToKnownOrBank)
                     {
-                        const auto It = PlayerIdx.find(FromId);
-                        if (It != PlayerIdx.end())
+                        continue;
+                    }
+
+                    if (FromIt != PlayerIdx.end())
+                    {
+                        auto& Stat = Out.Players[FromIt->second];
+                        Stat.TotalSpent = MatchDbDetail::SafeAddI64(Stat.TotalSpent, Amount);
+                        if (Cat == "Tax")
                         {
-                            auto& Stat = Out.Players[It->second];
-                            Stat.TotalSpent += Amount;
-                            if (Cat == "Tax")
-                            {
-                                Stat.TotalTaxPaid += Amount;
-                            }
-                            else if (Cat == "Rent")
-                            {
-                                Stat.TotalRentPaid += Amount;
-                            }
+                            Stat.TotalTaxPaid = MatchDbDetail::SafeAddI64(Stat.TotalTaxPaid, Amount);
+                        }
+                        else if (Cat == "Rent")
+                        {
+                            Stat.TotalRentPaid = MatchDbDetail::SafeAddI64(Stat.TotalRentPaid, Amount);
                         }
                     }
 
-                    if (ToId >= 0)
+                    if (ToIt != PlayerIdx.end())
                     {
-                        const auto It = PlayerIdx.find(ToId);
-                        if (It != PlayerIdx.end())
+                        auto& Stat = Out.Players[ToIt->second];
+                        Stat.TotalEarned = MatchDbDetail::SafeAddI64(Stat.TotalEarned, Amount);
+                        if (Cat == "Rent")
                         {
-                            auto& Stat = Out.Players[It->second];
-                            Stat.TotalEarned += Amount;
-                            if (Cat == "Rent")
-                            {
-                                Stat.TotalRentReceived += Amount;
-                            }
+                            Stat.TotalRentReceived = MatchDbDetail::SafeAddI64(Stat.TotalRentReceived, Amount);
                         }
                     }
 
                     if (Cat == "Tax")
                     {
-                        Out.TotalMatchTaxPaid += Amount;
+                        Out.TotalMatchTaxPaid = MatchDbDetail::SafeAddI64(Out.TotalMatchTaxPaid, Amount);
                     }
                     if (Cat == "Rent")
                     {
-                        Out.TotalMatchRentTransferred += Amount;
+                        Out.TotalMatchRentTransferred = MatchDbDetail::SafeAddI64(Out.TotalMatchRentTransferred, Amount);
                         if (Amount > Out.HighestRentPayment.Amount)
                         {
                             Out.HighestRentPayment = FHighestRentRecord{FromId, ToId, Amount, TileIndex};
@@ -823,12 +847,10 @@ namespace CityGames
                         {
                             Pair.FromPlayerId = FromId;
                             Pair.ToPlayerId = ToId;
-                            const auto FromNameIt = PlayerNames.find(FromId);
-                            const auto ToNameIt = PlayerNames.find(ToId);
-                            Pair.FromDisplayName = FromNameIt != PlayerNames.end() ? FromNameIt->second : ("P" + std::to_string(FromId));
-                            Pair.ToDisplayName = ToNameIt != PlayerNames.end() ? ToNameIt->second : ("P" + std::to_string(ToId));
+                            Pair.FromDisplayName = PlayerNames[FromId];
+                            Pair.ToDisplayName = PlayerNames[ToId];
                         }
-                        Pair.TotalAmount += Amount;
+                        Pair.TotalAmount = MatchDbDetail::SafeAddI64(Pair.TotalAmount, Amount);
                         ++Pair.PaymentCount;
                     }
                 }
@@ -865,26 +887,28 @@ namespace CityGames
                     const bool bIsDouble = sqlite3_column_int(Guard.Get(), 2) != 0;
                     const int StepsMoved = sqlite3_column_int(Guard.Get(), 3);
 
-                    Out.TotalMatchTilesMoved += StepsMoved;
+                    const auto It = PlayerIdx.find(PlayerId);
+                    if (It == PlayerIdx.end())
+                    {
+                        continue;
+                    }
+
+                    Out.TotalMatchTilesMoved = MatchDbDetail::SafeAddI64(Out.TotalMatchTilesMoved, StepsMoved);
                     if (DiceSum >= 2 && DiceSum <= 12)
                     {
                         ++Out.GlobalDiceSumHistogram[static_cast<std::size_t>(DiceSum)];
                     }
 
-                    const auto It = PlayerIdx.find(PlayerId);
-                    if (It != PlayerIdx.end())
+                    auto& Stat = Out.Players[It->second];
+                    ++Stat.DiceRollCount;
+                    Stat.TotalTilesMoved = MatchDbDetail::SafeAddI64(Stat.TotalTilesMoved, StepsMoved);
+                    if (bIsDouble)
                     {
-                        auto& Stat = Out.Players[It->second];
-                        ++Stat.DiceRollCount;
-                        Stat.TotalTilesMoved += StepsMoved;
-                        if (bIsDouble)
-                        {
-                            ++Stat.DoublesCount;
-                        }
-                        if (DiceSum >= 2 && DiceSum <= 12)
-                        {
-                            ++Stat.DiceSumHistogram[static_cast<std::size_t>(DiceSum)];
-                        }
+                        ++Stat.DoublesCount;
+                    }
+                    if (DiceSum >= 2 && DiceSum <= 12)
+                    {
+                        ++Stat.DiceSumHistogram[static_cast<std::size_t>(DiceSum)];
                     }
                 }
             }
@@ -944,6 +968,17 @@ namespace CityGames
                 return false;
             }
 
+            if (!ExecSql("BEGIN IMMEDIATE TRANSACTION;"))
+            {
+                return false;
+            }
+            auto SafeRollback = [&]() {
+                if (!sqlite3_get_autocommit(Db))
+                {
+                    (void)ExecSql("ROLLBACK;");
+                }
+            };
+
             int CurrentVersion = 0;
             {
                 static constexpr const char* SelectMax =
@@ -951,6 +986,7 @@ namespace CityGames
                 sqlite3_stmt* Raw = nullptr;
                 if (sqlite3_prepare_v2(Db, SelectMax, -1, &Raw, nullptr) != SQLITE_OK)
                 {
+                    SafeRollback();
                     return false;
                 }
                 MatchDbDetail::FStmtGuard Guard(Raw);
@@ -962,7 +998,7 @@ namespace CityGames
 
             auto InsertVersion = [&](int Version) -> bool {
                 static constexpr const char* Sql =
-                    "INSERT INTO schema_migrations (version, applied_at_utc) VALUES (?1, ?2);";
+                    "INSERT OR IGNORE INTO schema_migrations (version, applied_at_utc) VALUES (?1, ?2);";
                 sqlite3_stmt* Raw = nullptr;
                 if (sqlite3_prepare_v2(Db, Sql, -1, &Raw, nullptr) != SQLITE_OK)
                 {
@@ -976,10 +1012,6 @@ namespace CityGames
 
             if (CurrentVersion < 1)
             {
-                if (!ExecSql("BEGIN IMMEDIATE TRANSACTION;"))
-                {
-                    return false;
-                }
                 static constexpr const char* CreateAccountsV1 =
                     "CREATE TABLE IF NOT EXISTS accounts ("
                     "  account_id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -989,9 +1021,9 @@ namespace CityGames
                     "  created_at_utc INTEGER NOT NULL,"
                     "  updated_at_utc INTEGER NOT NULL"
                     ");";
-                if (!ExecSql(CreateAccountsV1) || !InsertVersion(1) || !ExecSql("COMMIT;"))
+                if (!ExecSql(CreateAccountsV1) || !InsertVersion(1))
                 {
-                    (void)ExecSql("ROLLBACK;");
+                    SafeRollback();
                     return false;
                 }
                 CurrentVersion = 1;
@@ -999,10 +1031,6 @@ namespace CityGames
 
             if (CurrentVersion < 2)
             {
-                if (!ExecSql("BEGIN IMMEDIATE TRANSACTION;"))
-                {
-                    return false;
-                }
                 static constexpr const char* CreateV2 =
                     "CREATE TABLE IF NOT EXISTS matches ("
                     "  match_id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -1074,12 +1102,18 @@ namespace CityGames
                     "CREATE INDEX IF NOT EXISTS idx_match_transfers_match_id ON match_transfers(match_id);"
                     "CREATE INDEX IF NOT EXISTS idx_match_dice_rolls_match_id ON match_dice_rolls(match_id);";
 
-                if (!ExecSql(CreateV2) || !InsertVersion(2) || !ExecSql("COMMIT;"))
+                if (!ExecSql(CreateV2) || !InsertVersion(2))
                 {
-                    (void)ExecSql("ROLLBACK;");
+                    SafeRollback();
                     return false;
                 }
                 CurrentVersion = 2;
+            }
+
+            if (!ExecSql("COMMIT;"))
+            {
+                SafeRollback();
+                return false;
             }
 
             SchemaVersion = CurrentVersion;

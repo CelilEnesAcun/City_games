@@ -102,6 +102,7 @@ int main()
         Expect(MatchDb.RecordTransfer(MatchId, {7, BankParticipantId, 2, EMatchTransferCategory::CardReward, 100, 7}), "CardReward P2");
         Expect(MatchDb.RecordTransfer(MatchId, {7, 0, BankParticipantId, EMatchTransferCategory::Build, 100, 3}), "Build P0");
         Expect(!MatchDb.RecordTransfer(MatchId, {7, 0, 1, EMatchTransferCategory::Rent, -5, 1}), "Negative transfer rejected");
+        Expect(!MatchDb.RecordTransfer(MatchId, {7, -99, 1, EMatchTransferCategory::Rent, 10, 1}), "Invalid participant ID rejected");
 
         // Dice rolls
         Expect(MatchDb.RecordDiceRoll(MatchId, {1, 0, 3, 4, 7, 0, 7}), "P0 roll 7");
@@ -110,6 +111,7 @@ int main()
         Expect(MatchDb.RecordDiceRoll(MatchId, {2, 1, 5, 5, 10, 0, 10}), "P1 roll double 10");
         Expect(MatchDb.RecordDiceRoll(MatchId, {3, 2, 6, 6, 12, 20, 32}), "P2 roll double 12");
         Expect(!MatchDb.RecordDiceRoll(MatchId, {3, 2, 0, 4, 4, 0, 4}), "Invalid die rejected");
+        Expect(!MatchDb.RecordDiceRoll(MatchId, {3, -1, 2, 4, 6, 0, 6}), "Negative player ID in dice roll rejected");
     }
 
     // 3. Reopen DB (simulate crash/restart), verify resume snapshot, finalize match, and check analytics.

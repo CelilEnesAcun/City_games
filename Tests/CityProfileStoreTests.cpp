@@ -61,7 +61,13 @@ int main()
         Expect(Store.RegisterProfile("bad space", "Boşluk").Status == EProfileStatus::InvalidHandle, "Space in handle rejected");
         Expect(Store.RegisterProfile("valid_id", "   ").Status == EProfileStatus::InvalidDisplayName, "Blank display name rejected");
         Expect(Store.RegisterProfile("valid_id", std::string(33, 'a')).Status == EProfileStatus::InvalidDisplayName, "Over-32 display name rejected");
+        Expect(Store.RegisterProfile("valid_id", "\xE0\x80\x80").Status == EProfileStatus::InvalidDisplayName, "3-byte overlong UTF-8 rejected");
+        Expect(Store.RegisterProfile("valid_id", "\xED\xA0\x80").Status == EProfileStatus::InvalidDisplayName, "UTF-16 surrogate rejected");
+        Expect(Store.RegisterProfile("valid_id", "\xF0\x80\x80\x80").Status == EProfileStatus::InvalidDisplayName, "4-byte overlong UTF-8 rejected");
+        Expect(Store.RegisterProfile("valid_id", "\xF4\x90\x80\x80").Status == EProfileStatus::InvalidDisplayName, ">U+10FFFF UTF-8 rejected");
         Expect(Store.RegisterProfile("valid_id", "Valid Name", 5).Status == EProfileStatus::InvalidSeat, "Out-of-range seat rejected");
+        Expect(Store.FindProfileByAccountId(0).Status == EProfileStatus::NotFound, "Zero AccountId rejected");
+        Expect(Store.UpdateDisplayName(-1, "Test").Status == EProfileStatus::NotFound, "Negative AccountId rejected");
     }
 
     // 2. Simulate restart: reopen DB, verify idempotent migration and passwordless login persistence.
@@ -107,6 +113,8 @@ int main()
         Expect(P1.Profile->PreferredMatchPlayerId == 3, "Preferred MatchPlayerId 3 persisted");
 
         FProfileLobbyRegistry Lobby;
+        FPlayerProfileRecord InvalidRec{};
+        Expect(Lobby.AttachProfile(InvalidRec) == EProfileStatus::NotFound, "Default AccountId=0 rejected in lobby");
         int Seat1 = -1;
         int Seat2 = -1;
         Expect(Lobby.AttachProfile(*P1.Profile, -1, &Seat1) == EProfileStatus::Ok && Seat1 == 3,
