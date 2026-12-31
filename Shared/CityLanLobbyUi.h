@@ -246,6 +246,7 @@ namespace CityGames
         UpdatedRoster.reserve(Roster.size());
         int ConnectedCount = 0;
         int HostCount = 0;
+        bool bHostConnected = false;
         bool bActivePlayerFoundConnected = false;
         bool bLocalIsConnectedHost = false;
 
@@ -271,6 +272,7 @@ namespace CityGames
                 {
                     return false;
                 }
+                bHostConnected = Incoming.bConnected;
             }
 
             FLanPlayerSlot Slot = Incoming;
@@ -290,7 +292,7 @@ namespace CityGames
             UpdatedRoster.push_back(std::move(Slot));
         }
 
-        if (HostCount != 1)
+        if (HostCount != 1 || !bHostConnected)
         {
             return false;
         }
