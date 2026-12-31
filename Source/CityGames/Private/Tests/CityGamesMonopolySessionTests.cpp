@@ -623,4 +623,106 @@ bool FCityGamesIssue74TwoStepTradeAndSyncTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesMonopolyLanLobbyAndContractsTest,
+    "CityGames.Monopoly.LanLobbyAndContracts",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesMonopolyLanLobbyAndContractsTest::RunTest(const FString&)
+{
+    FMonopolyTestHarness H;
+    if (!TestTrue(TEXT("LAN lobby harness initialized"), H.Initialize(TEXT("CityGamesMonopolyLanLobby"))))
+    {
+        return false;
+    }
+
+    FString Err;
+    int32 HostId = -1;
+    int32 GuestId = -1;
+    TestTrue(TEXT("Register classic host"), H.GameMode->RegisterLanPlayer(TEXT("Cüneyt"), true, HostId, Err));
+    TestTrue(TEXT("Register classic guest"), H.GameMode->RegisterLanPlayer(TEXT("Celil"), false, GuestId, Err));
+    TestFalse(TEXT("Starts outside Monopoly mode"), H.GameMode->IsMonopolyModeActive());
+
+    // Upgrade lobby into real Monopoly mode preserving registered players.
+    TestTrue(TEXT("Enable Monopoly lobby mode"), H.GameMode->EnableMonopolyLobbyMode(Err));
+    TestTrue(TEXT("Monopoly mode now active"), H.GameMode->IsMonopolyModeActive());
+    TestEqual(TEXT("Two players migrated to Monopoly lobby"), H.GameState->MonopolySnapshot.Players.Num(), 2);
+    TestEqual(TEXT("1-based PlayerNumber for host"), H.GameState->MonopolySnapshot.Players[0].PlayerNumber, 1);
+    TestEqual(TEXT("1-based PlayerNumber for guest"), H.GameState->MonopolySnapshot.Players[1].PlayerNumber, 2);
+
+    // Team selection rejected in FreeForAll.
+    TestFalse(TEXT("Team selection blocked in FreeForAll"), H.GameMode->SetMonopolyLobbyPlayerTeam(0, 0, Err));
+
+    // Configuring Teams2v2 with only 2 players must succeed, but starting remains blocked until 4 players join.
+    FCityMonopolyLobbyConfig Cfg2v2 = H.GameState->MonopolyLobbyConfig;
+    Cfg2v2.PlayMode = ECityMatchPlayMode::Teams2v2;
+    Cfg2v2.TurnOrderSeed = 11;
+    TestTrue(TEXT("Configure Teams2v2 with 2 players"), H.GameMode->ConfigureMonopolyLobby(Cfg2v2, Err));
+    TestFalse(TEXT("bCanStartMatch false for Teams2v2 with 2 players"), H.GameState->BuildLocalMonopolyHudSnapshot(0).LocalActions.bCanStartMatch);
+    TestFalse(TEXT("StartMonopolyMatch blocked for Teams2v2 with 2 players"), H.GameMode->StartMonopolyMatch(0, Err));
+    TestTrue(TEXT("Move guest to Team 0 while 2 players in lobby"), H.GameMode->SetMonopolyLobbyPlayerTeam(1, 0, Err));
+
+    // Register 2 more guests (auto-assigned to Team 1) -> ready to start.
+    int32 Guest2Id = -1;
+    int32 Guest3Id = -1;
+    TestTrue(TEXT("Register guest 2"), H.GameMode->RegisterMonopolyPlayer(TEXT("Ayşe"), false, Guest2Id, Err));
+    TestTrue(TEXT("Register guest 3"), H.GameMode->RegisterMonopolyPlayer(TEXT("Mehmet"), false, Guest3Id, Err));
+    TestTrue(TEXT("bCanStartMatch true for Teams2v2 with 4 players"), H.GameState->BuildLocalMonopolyHudSnapshot(0).LocalActions.bCanStartMatch);
+
+    // 3rd player joining full Team 0 rejected, and invalid team index rejected.
+    TestFalse(TEXT("3rd player joining full Team 0 rejected"), H.GameMode->SetMonopolyLobbyPlayerTeam(2, 0, Err));
+    TestFalse(TEXT("Team 2 invalid rejected"), H.GameMode->SetMonopolyLobbyPlayerTeam(0, 2, Err));
+
+    // Switch back to FreeForAll for match start.
+    FCityMonopolyLobbyConfig CfgFfa = H.GameState->MonopolyLobbyConfig;
+    CfgFfa.PlayMode = ECityMatchPlayMode::FreeForAll;
+    CfgFfa.TurnOrderSeed = 11;
+    TestTrue(TEXT("Configure FreeForAll"), H.GameMode->ConfigureMonopolyLobby(CfgFfa, Err));
+    TestTrue(TEXT("Start Monopoly match"), H.GameMode->StartMonopolyMatch(0, Err));
+
+    const int32 ActiveId = H.GameState->ActivePlayerId;
+    TestTrue(TEXT("Active player rolls to tile 3"), H.GameMode->HandleMonopolyRollDice(ActiveId, 1, 2, Err));
+    TestTrue(TEXT("Active player buys tile 3"), H.GameMode->HandleMonopolyPurchaseDecision(ActiveId, true, Err));
+
+    const FCityMonopolyTileState& Tile3 = H.GameState->MonopolySnapshot.Tiles[3];
+    TestEqual(TEXT("Tile 3 owned by active"), Tile3.OwnerPlayerId, ActiveId);
+    TestEqual(TEXT("Tile 3 OwnerPlayerNumber is 1-based"), Tile3.OwnerPlayerNumber, ActiveId + 1);
+    TestTrue(TEXT("Tile 3 OwnerProfileIndex in 0..4"), Tile3.OwnerProfileIndex >= 0 && Tile3.OwnerProfileIndex < 5);
+
+    bool bSawPurchaseEvent = false;
+    for (const FCityMonopolyVisualEvent& Ev : H.GameState->RecentVisualEvents)
+    {
+        if (Ev.Kind == ECityMonopolyVisualEventKind::PropertyPurchased && Ev.TileIndex == 3 && Ev.PrimaryPlayerId == ActiveId)
+        {
+            bSawPurchaseEvent = true;
+            break;
+        }
+    }
+    TestTrue(TEXT("PropertyPurchased event replicated"), bSawPurchaseEvent);
+
+    // PlayerController Monopoly action gating check.
+    ACityPlayerController* ActivePC = H.World->SpawnActor<ACityPlayerController>();
+    ACityPlayerState* ActivePS = H.World->SpawnActor<ACityPlayerState>();
+    if (ActivePC && ActivePS)
+    {
+        ActivePS->CityPlayerId = ActiveId;
+        ActivePC->PlayerState = ActivePS;
+        ActivePC->LocalCityPlayerId = ActiveId;
+        TestFalse(TEXT("Cannot roll in PostMoveManagement"), ActivePC->CanLocalPlayerRoll(H.GameState));
+        TestFalse(TEXT("Cannot buy in PostMoveManagement"), ActivePC->CanLocalPlayerBuy(H.GameState));
+        TestFalse(TEXT("Cannot pass in PostMoveManagement"), ActivePC->CanLocalPlayerPass(H.GameState));
+    }
+
+    // Trade rejection banner should never leak 0-based "P0"/"P1" labels.
+    TestTrue(TEXT("End turn after purchase"), H.GameMode->HandleMonopolyEndTurn(ActiveId, Err));
+    const int32 NextActive = H.GameState->ActivePlayerId;
+    TestTrue(TEXT("Next player rolls to tile 2"), H.GameMode->HandleMonopolyRollDice(NextActive, 1, 1, Err));
+    for (const FCityPlayerSummary& S : H.GameState->PlayerSummaries)
+    {
+        TestEqual(TEXT("PlayerNumber is always PlayerId + 1"), S.PlayerNumber, S.PlayerId + 1);
+    }
+
+    return true;
+}
+
 #endif

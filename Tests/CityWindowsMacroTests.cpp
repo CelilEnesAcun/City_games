@@ -99,6 +99,13 @@ int main()
     CityGames::FCameraViewState Cam;
     Cam.ToggleMode();
     Cam.ResetToIsometric();
+    const auto SurfaceSpecs = CityGames::BuildBoardSurfaceSpecs(CityGames::EBoardTheme::WorldTour);
+    const auto RollPrompt = CityGames::BuildTurnRollPromptModel(true, 0, 0, "Cüneyt", true);
+    if (SurfaceSpecs[0].TileIndex != 0 || !RollPrompt.bVisible || RollPrompt.ActivePlayerNumber != 1)
+    {
+        std::cerr << "Issue #83 macro compatibility check failed\n";
+        return EXIT_FAILURE;
+    }
     const auto DiscPkt = CityGames::EncodeLanDiscoveryMessage({42u, 7777});
     CityGames::FLanDiscoveryMessage DiscMsg{};
     if (!CityGames::DecodeLanDiscoveryMessage(DiscPkt.data(), DiscPkt.size(), DiscMsg) || DiscMsg.GamePort != 7777)

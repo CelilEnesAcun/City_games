@@ -259,6 +259,81 @@ namespace
         }
         return true;
     }
+
+    bool CheckSurfaceSpecs()
+    {
+        using CityGames::BuildBoardSurfaceSpecs;
+        using CityGames::EBoardTheme;
+        using CityGames::EBoardTileIconKind;
+        for (const EBoardTheme Theme : {EBoardTheme::WorldTour, EBoardTheme::Europe})
+        {
+            const auto Specs = BuildBoardSurfaceSpecs(Theme);
+            int CityCount = 0;
+            int AirportCount = 0;
+            int BeachCount = 0;
+            int ChanceCount = 0;
+            int CommunityCount = 0;
+            int IncomeTaxCount = 0;
+            int LuxuryTaxCount = 0;
+            int CornerCount = 0;
+            std::array<std::uint32_t, 8> GroupColors{};
+            for (int i = 0; i < TileCount; ++i)
+            {
+                const auto& S = Specs[static_cast<std::size_t>(i)];
+                if (S.TileIndex != i || S.ShortTitle.empty() || S.GroupColorHex == 0u)
+                {
+                    std::cerr << "Invalid surface spec at tile " << i << '\n';
+                    return false;
+                }
+                if (S.bHasColorBand)
+                {
+                    if (S.GroupId < 1 || S.GroupId > 8)
+                    {
+                        std::cerr << "Unexpected color band group at tile " << i << '\n';
+                        return false;
+                    }
+                    GroupColors[static_cast<std::size_t>(S.GroupId - 1)] = S.GroupColorHex;
+                }
+                switch (S.IconKind)
+                {
+                case EBoardTileIconKind::City:        ++CityCount; break;
+                case EBoardTileIconKind::Airport:     ++AirportCount; break;
+                case EBoardTileIconKind::Beach:       ++BeachCount; break;
+                case EBoardTileIconKind::Chance:      ++ChanceCount; break;
+                case EBoardTileIconKind::Community:   ++CommunityCount; break;
+                case EBoardTileIconKind::IncomeTax:   ++IncomeTaxCount; break;
+                case EBoardTileIconKind::LuxuryTax:   ++LuxuryTaxCount; break;
+                case EBoardTileIconKind::Start:
+                case EBoardTileIconKind::Jail:
+                case EBoardTileIconKind::FreeParking:
+                case EBoardTileIconKind::GoToJail:    ++CornerCount; break;
+                }
+            }
+            if (CityCount != 22 || AirportCount != 4 || BeachCount != 2 || ChanceCount != 3 ||
+                CommunityCount != 3 || IncomeTaxCount != 1 || LuxuryTaxCount != 1 || CornerCount != 4)
+            {
+                std::cerr << "Unexpected tile icon counts in surface specs\n";
+                return false;
+            }
+            if (Specs[4].DisplayPrice != 200 || Specs[38].DisplayPrice != 100 || Specs[38].IconKind != EBoardTileIconKind::LuxuryTax)
+            {
+                std::cerr << "Tax surface spec mismatch\n";
+                return false;
+            }
+            for (std::size_t g = 0; g < 8; ++g)
+            {
+                for (std::size_t h = g + 1; h < 8; ++h)
+                {
+                    if (GroupColors[g] == 0u || GroupColors[g] == GroupColors[h])
+                    {
+                        std::cerr << "Duplicate or missing city group color\n";
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
 }
 
 int main()
@@ -266,6 +341,7 @@ int main()
     static_assert(DefaultBoardTiles.size() == static_cast<std::size_t>(TileCount));
     if (!CheckValidDefaults() ||
         !CheckThemes() ||
+        !CheckSurfaceSpecs() ||
         !CheckMissingIndex() ||
         !CheckOutOfRange() ||
         !CheckDuplicateIndex() ||

@@ -47,6 +47,12 @@ public:
     bool HandlePlayerDisconnect(int32 PlayerId, bool bWasHost);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
+    bool EnableMonopolyLobbyMode(FString& OutError);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
+    bool SetMonopolyLobbyPlayerTeam(int32 PlayerId, int32 TeamId, FString& OutError);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
     bool ConfigureMonopolyLobby(const FCityMonopolyLobbyConfig& Config, FString& OutError);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")

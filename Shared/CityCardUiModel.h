@@ -445,4 +445,78 @@ namespace CityGames
             return Out;
         }
     };
+
+    // Convert 0-based internal player IDs to locked 1..5 user-facing player numbers.
+    [[nodiscard]] constexpr int ToDisplayPlayerNumber(int ZeroBasedPlayerId) noexcept
+    {
+        return (ZeroBasedPlayerId >= 0) ? (ZeroBasedPlayerId + 1) : 0;
+    }
+
+    // Notification-style "Sıra Sende!" / roll-dice prompt model for the in-game HUD.
+    struct FTurnRollPromptModel
+    {
+        bool bVisible = false;
+        bool bCanRoll = false;
+        int ActivePlayerNumber = 0; // 1..5
+        int LocalPlayerNumber = 0;  // 1..5
+        std::string ActivePlayerName;
+        std::string Title;
+        std::string Subtitle;
+        std::string RollButtonLabel;
+        int RoundNumber = 1;
+        int MaxRounds = 40;
+        int LastDie1 = 0;
+        int LastDie2 = 0;
+        bool bInJail = false;
+    };
+
+    [[nodiscard]] inline FTurnRollPromptModel BuildTurnRollPromptModel(
+        bool bInGame,
+        int ActivePlayerId,
+        int LocalPlayerId,
+        const std::string& ActivePlayerDisplayName,
+        bool bCanRoll,
+        bool bInJail = false,
+        int RoundNumber = 1,
+        int MaxRounds = 40,
+        int LastDie1 = 0,
+        int LastDie2 = 0)
+    {
+        FTurnRollPromptModel Out{};
+        Out.ActivePlayerNumber = ToDisplayPlayerNumber(ActivePlayerId);
+        Out.LocalPlayerNumber = ToDisplayPlayerNumber(LocalPlayerId);
+        Out.ActivePlayerName = !ActivePlayerDisplayName.empty()
+            ? ActivePlayerDisplayName
+            : ((Out.ActivePlayerNumber > 0) ? ("Oyuncu " + std::to_string(Out.ActivePlayerNumber)) : std::string());
+        Out.RoundNumber = (RoundNumber > 0) ? RoundNumber : 1;
+        Out.MaxRounds = (MaxRounds > 0) ? MaxRounds : 40;
+        Out.LastDie1 = LastDie1;
+        Out.LastDie2 = LastDie2;
+        Out.bInJail = bInJail;
+        Out.RollButtonLabel = "Zar At [Boşluk]";
+
+        const bool bIsLocalTurn = bInGame && (LocalPlayerId >= 0) && (LocalPlayerId == ActivePlayerId);
+        Out.bVisible = bIsLocalTurn && bCanRoll;
+        Out.bCanRoll = Out.bVisible;
+
+        if (!bInGame)
+        {
+            Out.Title.clear();
+            Out.Subtitle.clear();
+        }
+        else if (bIsLocalTurn)
+        {
+            Out.Title = "Sıra Sende!";
+            Out.Subtitle = bInJail
+                ? "Hapistesin — zar at veya kefalet öde"
+                : "Zarını at ve hamleni yap";
+        }
+        else
+        {
+            Out.Title = "Sıra: " + Out.ActivePlayerName;
+            Out.Subtitle = Out.ActivePlayerName + " hamlesini yapıyor...";
+        }
+
+        return Out;
+    }
 } // namespace CityGames

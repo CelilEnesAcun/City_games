@@ -703,6 +703,55 @@ namespace
         Session.HandlePlayerDisconnect(P1, false);
         assert(!Session.HasPendingTrade());
     }
+
+    void TestIssue83LobbyTeamSelection()
+    {
+        FMonopolySession Session;
+        std::string Err;
+        int P0 = -1, P1 = -1, P2 = -1, P3 = -1;
+        assert(Session.RegisterPlayer("Cüneyt", true, P0, Err));
+        assert(Session.RegisterPlayer("Celil", false, P1, Err));
+
+        // FreeForAll mode rejects team selection
+        assert(!Session.SetLobbyPlayerTeam(P0, 0, Err));
+        const auto FfaSnap = Session.BuildHudSnapshot(P0);
+        for (const auto& P : FfaSnap.Players)
+        {
+            assert(P.TeamId == UnassignedTeamId);
+        }
+
+        // Switch to Teams2v2 while ONLY 2 players are in the lobby:
+        // configuring must succeed, but starting must remain blocked until 4 players join.
+        FMonopolySessionLobbyConfig Cfg;
+        Cfg.Setup = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 4, EMonopolyEconomyPreset::Classic);
+        Cfg.Setup.PlayMode = EMatchPlayMode::Teams2v2;
+        Cfg.Setup.TurnOrderSeed = 7;
+        assert(Session.ConfigureLobby(Cfg, Err));
+        assert(!Session.BuildHudSnapshot(P0).LocalActions.bCanStartMatch);
+        assert(!Session.StartMatch(P0, Err));
+
+        // Both players can explicitly move to Team 0 while only 2 players are in the lobby.
+        assert(Session.SetLobbyPlayerTeam(P0, 0, Err));
+        assert(Session.SetLobbyPlayerTeam(P1, 0, Err));
+
+        // Register 2 more players (auto-assigned to Team 1) -> ready to start.
+        assert(Session.RegisterPlayer("Ayşe", false, P2, Err));
+        assert(Session.RegisterPlayer("Mehmet", false, P3, Err));
+        assert(Session.BuildHudSnapshot(P0).LocalActions.bCanStartMatch);
+
+        // 3rd player trying to join Team 0 must be rejected
+        assert(!Session.SetLobbyPlayerTeam(P2, 0, Err));
+        // Invalid team index rejected
+        assert(!Session.SetLobbyPlayerTeam(P0, 2, Err));
+
+        assert(Session.StartMatch(P0, Err));
+        const auto Started = Session.BuildHudSnapshot(P0);
+        for (const auto& P : Started.Players)
+        {
+            if (P.PlayerId == P0 || P.PlayerId == P1) assert(P.TeamId == 0);
+            if (P.PlayerId == P2 || P.PlayerId == P3) assert(P.TeamId == 1);
+        }
+    }
 }
 
 int main()
@@ -717,6 +766,7 @@ int main()
     TestDoublesExtraRollAndThreeDoublesJail();
     TestIssue48AuctionFloorAndCollectDebtQueue();
     TestIssue77TwoStepTradeConsent();
+    TestIssue83LobbyTeamSelection();
     RunInteractiveFuzzer();
     std::cout << "PASS: all CityMonopolySession unit tests succeeded.\n";
     return EXIT_SUCCESS;

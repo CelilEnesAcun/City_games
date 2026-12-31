@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 #include <vector>
 
@@ -326,5 +327,113 @@ namespace CityGames
             return nullptr;
         }
         return &DefaultBoardTiles[static_cast<std::size_t>(TileIndex)];
+    }
+
+    enum class EBoardTileIconKind : std::uint8_t
+    {
+        Start,
+        City,
+        Airport,
+        Beach,
+        Chance,
+        Community,
+        IncomeTax,
+        LuxuryTax,
+        Jail,
+        FreeParking,
+        GoToJail
+    };
+
+    struct FBoardTileSurfaceSpec
+    {
+        int TileIndex = 0;
+        ETileKind Kind = ETileKind::Start;
+        int GroupId = 0;
+        std::uint32_t GroupColorHex = 0xD8D4C8u;
+        EBoardTileIconKind IconKind = EBoardTileIconKind::City;
+        std::string_view ShortTitle;
+        int DisplayPrice = 0;
+        bool bHasColorBand = false;
+    };
+
+    [[nodiscard]] constexpr std::uint32_t GetTileGroupColorHex(ETileKind Kind, int GroupId) noexcept
+    {
+        switch (Kind)
+        {
+        case ETileKind::Property:
+            switch (GroupId)
+            {
+            case 1:  return 0x8D5524u; // Kahverengi
+            case 2:  return 0x38A3D1u; // Açık Mavi
+            case 3:  return 0xD63E88u; // Pembe
+            case 4:  return 0xE87E24u; // Turuncu
+            case 5:  return 0xD63830u; // Kırmızı
+            case 6:  return 0xE6B82Eu; // Sarı
+            case 7:  return 0x2E9E5Bu; // Yeşil
+            case 8:  return 0x255CC4u; // Lacivert
+            case 9:  return 0x3B4D61u; // Havalimanı
+            case 10: return 0x22A6A8u; // Plaj / Sahil
+            default: return 0x7F8C8Du;
+            }
+        case ETileKind::Start:       return 0x27AE60u;
+        case ETileKind::Chance:      return 0xF39C12u;
+        case ETileKind::Community:   return 0x2980B9u;
+        case ETileKind::Tax:         return 0xC0392Bu;
+        case ETileKind::PenaltyZone: return 0x5D6D7Eu;
+        case ETileKind::FreeParking: return 0x16A085u;
+        case ETileKind::GoToPenalty: return 0xB03A2Eu;
+        }
+        return 0xD8D4C8u;
+    }
+
+    [[nodiscard]] constexpr EBoardTileIconKind ResolveTileIconKind(const FTileDefinition& Tile) noexcept
+    {
+        switch (Tile.Kind)
+        {
+        case ETileKind::Start:       return EBoardTileIconKind::Start;
+        case ETileKind::Chance:      return EBoardTileIconKind::Chance;
+        case ETileKind::Community:   return EBoardTileIconKind::Community;
+        case ETileKind::FreeParking: return EBoardTileIconKind::FreeParking;
+        case ETileKind::GoToPenalty: return EBoardTileIconKind::GoToJail;
+        case ETileKind::PenaltyZone: return EBoardTileIconKind::Jail;
+        case ETileKind::Tax:
+            return (Tile.Index == 38) ? EBoardTileIconKind::LuxuryTax : EBoardTileIconKind::IncomeTax;
+        case ETileKind::Property:
+            if (Tile.GroupId == 9) return EBoardTileIconKind::Airport;
+            if (Tile.GroupId == 10) return EBoardTileIconKind::Beach;
+            return EBoardTileIconKind::City;
+        }
+        return EBoardTileIconKind::City;
+    }
+
+    [[nodiscard]] inline std::array<FBoardTileSurfaceSpec, TileCount> BuildBoardSurfaceSpecs(EBoardTheme Theme)
+    {
+        const auto& Tiles = GetBoardTilesForTheme(Theme);
+        std::array<FBoardTileSurfaceSpec, TileCount> Specs{};
+        for (int i = 0; i < TileCount; ++i)
+        {
+            const auto Slot = static_cast<std::size_t>(i);
+            const FTileDefinition& Tile = Tiles[Slot];
+            int DisplayPrice = 0;
+            if (Tile.Kind == ETileKind::Property)
+            {
+                DisplayPrice = Tile.PurchasePrice;
+            }
+            else if (Tile.Kind == ETileKind::Tax)
+            {
+                DisplayPrice = (Tile.Index == 38) ? 100 : 200;
+            }
+            Specs[Slot] = FBoardTileSurfaceSpec{
+                Tile.Index,
+                Tile.Kind,
+                Tile.GroupId,
+                GetTileGroupColorHex(Tile.Kind, Tile.GroupId),
+                ResolveTileIconKind(Tile),
+                Tile.Name,
+                DisplayPrice,
+                (Tile.Kind == ETileKind::Property && Tile.GroupId >= 1 && Tile.GroupId <= 8)
+            };
+        }
+        return Specs;
     }
 }
