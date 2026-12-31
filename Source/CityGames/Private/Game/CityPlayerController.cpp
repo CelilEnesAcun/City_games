@@ -362,11 +362,17 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                     Hud->ApplyMonopolySnapshot(GS->BuildLocalMonopolyHudSnapshot(GS->ActivePlayerId));
                 }
             }
-            else if (CaptureMode.Equals(TEXT("worldtour_board"), ESearchCase::IgnoreCase))
+            else if (CaptureMode.Equals(TEXT("worldtour_board"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("worldtour_all22_board"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("europe_all22_board"), ESearchCase::IgnoreCase))
             {
                 if (Hud)
                 {
                     Hud->bShowHUD = false;
+                }
+                if (CaptureMode.StartsWith(TEXT("europe_"), ESearchCase::IgnoreCase))
+                {
+                    Board->SetUseEuropeThemeLandmarks(true);
                 }
                 Board->RebuildCityLandmarks();
                 if (GM)
@@ -375,10 +381,46 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                     GM->SetPlayerTileIndexForTest(0, 19);
                     GM->SetPlayerTileIndexForTest(1, 32);
                     GM->SetPlayerTileIndexForTest(2, 34);
-                    GM->SetPlayerTileIndexForTest(3, 0);
-                    GM->SetPlayerTileIndexForTest(4, 10);
+                    GM->SetPlayerTileIndexForTest(3, 1);
+                    GM->SetPlayerTileIndexForTest(4, 29);
                 }
                 Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+            }
+            else if (CaptureMode.StartsWith(TEXT("worldtour_all22_edge"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.StartsWith(TEXT("europe_all22_edge"), ESearchCase::IgnoreCase))
+            {
+                if (Hud)
+                {
+                    Hud->bShowHUD = false;
+                }
+                if (CaptureMode.StartsWith(TEXT("europe_"), ESearchCase::IgnoreCase))
+                {
+                    Board->SetUseEuropeThemeLandmarks(true);
+                }
+                Board->RebuildCityLandmarks();
+                int32 Edge = 0;
+                if (CaptureMode.EndsWith(TEXT("1"))) Edge = 1;
+                else if (CaptureMode.EndsWith(TEXT("2"))) Edge = 2;
+                else if (CaptureMode.EndsWith(TEXT("3"))) Edge = 3;
+
+                const FVector LookTargets[4] = {
+                    FVector(   0.0, -1000.0, 50.0),
+                    FVector(1000.0,     0.0, 50.0),
+                    FVector(   0.0,  1000.0, 50.0),
+                    FVector(-1000.0,    0.0, 50.0),
+                };
+                const FVector CamLocs[4] = {
+                    FVector(-620.0,  -380.0, 440.0),
+                    FVector( 380.0,  -620.0, 440.0),
+                    FVector( 620.0,   380.0, 440.0),
+                    FVector(-380.0,   620.0, 440.0),
+                };
+                const FRotator CamRot = (LookTargets[Edge] - CamLocs[Edge]).Rotation();
+                if (ACameraActor* CamActor = World->SpawnActor<ACameraActor>(CamLocs[Edge], CamRot))
+                {
+                    bAutoManageActiveCameraTarget = false;
+                    SetViewTarget(CamActor);
+                }
             }
             else if (CaptureMode.StartsWith(TEXT("worldtour_closeup_"), ESearchCase::IgnoreCase))
             {

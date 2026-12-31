@@ -324,8 +324,13 @@ bool FCityGamesWorldTourLandmarksTest::RunTest(const FString&)
     Board->TileHeight = 20.0;
     Board->RebuildBoard();
 
-    TestEqual(TEXT("Three World Tour city landmarks spawned"), Board->GetCityLandmarkCount(), 3);
-    const int32 ExpectedTiles[3] = { 19, 32, 34 };
+    TestEqual(TEXT("All 22 World Tour city landmarks spawned"), Board->GetCityLandmarkCount(), 22);
+    const int32 ExpectedTiles[22] = {
+         1,  3,  6,  8,  9,
+        11, 13, 14, 16, 18, 19,
+        21, 23, 24, 26, 27, 29,
+        31, 32, 34, 37, 39
+    };
     const double HalfTile = Board->GetTileSize() * 0.5;
     constexpr double PawnRadius = 22.0;
 
@@ -341,7 +346,7 @@ bool FCityGamesWorldTourLandmarksTest::RunTest(const FString&)
         {
             continue;
         }
-        TestNotNull(*FString::Printf(TEXT("Landmark mesh assigned for tile %d"), TileIdx), Comp->GetStaticMesh().Get());
+        TestNotNull(*FString::Printf(TEXT("Landmark mesh assigned for tile %d"), TileIdx), static_cast<UStaticMesh*>(Comp->GetStaticMesh()));
 
         FVector TileCenter = FVector::ZeroVector;
         TestTrue(*FString::Printf(TEXT("Tile %d center valid"), TileIdx), Board->GetTileWorldCenter(TileIdx, TileCenter));
@@ -370,14 +375,14 @@ bool FCityGamesWorldTourLandmarksTest::RunTest(const FString&)
     const FName FirstIstanbulName = FirstIstanbulComp ? FirstIstanbulComp->GetFName() : NAME_None;
     Board->RebuildBoard();
     Board->RebuildBoard();
-    TestEqual(TEXT("Repeated RebuildBoard keeps three landmarks"), Board->GetCityLandmarkCount(), 3);
-    TestEqual(TEXT("Repeated RebuildBoard keeps three labels"), Board->CityLabelComponents.Num(), 3);
+    TestEqual(TEXT("Repeated RebuildBoard keeps 22 landmarks"), Board->GetCityLandmarkCount(), 22);
+    TestEqual(TEXT("Repeated RebuildBoard keeps 22 labels"), Board->CityLabelComponents.Num(), 22);
     TestEqual(TEXT("Repeated RebuildBoard reuses tile 19 component"), Board->CityLandmarkComponents.FindRef(19).Get(), FirstIstanbulComp);
 
     Board->ClearCityLandmarks();
     TestEqual(TEXT("ClearCityLandmarks empties landmarks"), Board->GetCityLandmarkCount(), 0);
     Board->RebuildBoard();
-    TestEqual(TEXT("RebuildBoard after Clear recreates three landmarks"), Board->GetCityLandmarkCount(), 3);
+    TestEqual(TEXT("RebuildBoard after Clear recreates 22 landmarks"), Board->GetCityLandmarkCount(), 22);
     UStaticMeshComponent* RecreatedIstanbulComp = Board->CityLandmarkComponents.FindRef(19).Get();
     if (TestNotNull(TEXT("Recreated tile 19 component valid"), RecreatedIstanbulComp))
     {
@@ -387,10 +392,91 @@ bool FCityGamesWorldTourLandmarksTest::RunTest(const FString&)
     // Issue #42 (3): non-positive TileHeight clears landmarks instead of burying models at Z <= 0.
     Board->TileHeight = 0.0;
     Board->RebuildCityLandmarks();
-    TestEqual(TEXT("Non-positive TileHeight clears city landmarks"), Board->GetCityLandmarkCount(), 0);
+    TestEqual(TEXT("Non-positive TileHeight clears all 22 landmarks"), Board->GetCityLandmarkCount(), 0);
     Board->TileHeight = 20.0;
     Board->RebuildCityLandmarks();
-    TestEqual(TEXT("Restored TileHeight rebuilds three landmarks"), Board->GetCityLandmarkCount(), 3);
+    TestEqual(TEXT("Restored TileHeight rebuilds all 22 landmarks"), Board->GetCityLandmarkCount(), 22);
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesEuropeLandmarksTest,
+    "CityGames.Europe.CityLandmarksPlacement",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesEuropeLandmarksTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesEuropeLandmarksWorld"));
+    if (!TestNotNull(TEXT("Transient EU world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("EU BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+
+    Board->TileSize = 200.0;
+    Board->TileHeight = 20.0;
+    Board->RebuildBoard();
+    Board->SetBoardTheme(ECityBoardTheme::Europe);
+
+    TestTrue(TEXT("Board switched to Europe theme"), Board->IsUsingEuropeThemeLandmarks());
+    TestEqual(TEXT("All 22 Europe city landmarks spawned (17 new + 5 shared)"), Board->GetCityLandmarkCount(), 22);
+
+    const int32 ExpectedTiles[22] = {
+         1,  3,  6,  8,  9,
+        11, 13, 14, 16, 18, 19,
+        21, 23, 24, 26, 27, 29,
+        31, 32, 34, 37, 39
+    };
+    const double HalfTile = Board->GetTileSize() * 0.5;
+    constexpr double PawnRadius = 22.0;
+
+    for (const int32 TileIdx : ExpectedTiles)
+    {
+        UStaticMeshComponent* Comp = Board->CityLandmarkComponents.FindRef(TileIdx).Get();
+        if (!TestNotNull(*FString::Printf(TEXT("EU landmark valid for tile %d"), TileIdx), Comp))
+        {
+            continue;
+        }
+        TestNotNull(*FString::Printf(TEXT("EU landmark mesh valid for tile %d"), TileIdx), static_cast<UStaticMesh*>(Comp->GetStaticMesh()));
+        FVector TileCenter = FVector::ZeroVector;
+        Board->GetTileWorldCenter(TileIdx, TileCenter);
+        const FBox Bounds = Comp->Bounds.GetBox();
+        TestTrue(*FString::Printf(TEXT("EU tile %d fits X bounds"), TileIdx), Bounds.Min.X >= TileCenter.X - HalfTile - 1.0 && Bounds.Max.X <= TileCenter.X + HalfTile + 1.0);
+        TestTrue(*FString::Printf(TEXT("EU tile %d fits Y bounds"), TileIdx), Bounds.Min.Y >= TileCenter.Y - HalfTile - 1.0 && Bounds.Max.Y <= TileCenter.Y + HalfTile + 1.0);
+        const double ClosestX = FMath::Clamp(TileCenter.X, Bounds.Min.X, Bounds.Max.X);
+        const double ClosestY = FMath::Clamp(TileCenter.Y, Bounds.Min.Y, Bounds.Max.Y);
+        const double DistSq = FMath::Square(ClosestX - TileCenter.X) + FMath::Square(ClosestY - TileCenter.Y);
+        TestTrue(*FString::Printf(TEXT("EU tile %d leaves center pawn clear"), TileIdx), DistSq >= FMath::Square(PawnRadius - 0.5));
+    }
+
+    // Verify shared city mappings (#16 Atina, #19 Roma, #32 Amsterdam, #34 Paris, #39 Londra).
+    const auto CheckLandmark = [this, Board](int32 TileIndex, const TCHAR* MeshName)
+    {
+        const UStaticMeshComponent* Component = Board->CityLandmarkComponents.FindRef(TileIndex).Get();
+        const UStaticMesh* Mesh = Component ? Component->GetStaticMesh() : nullptr;
+        TestTrue(MeshName, Mesh && Mesh->GetName() == MeshName);
+    };
+    CheckLandmark(16, TEXT("SM_City_16_Atina"));
+    CheckLandmark(19, TEXT("SM_City_18_Roma"));
+    CheckLandmark(32, TEXT("SM_City_31_Amsterdam"));
+    CheckLandmark(34, TEXT("SM_City_32_Paris"));
+    CheckLandmark(39, TEXT("SM_City_34_Londra"));
+
+    Board->SetBoardTheme(ECityBoardTheme::WorldTour);
+    TestFalse(TEXT("Board switched back to WorldTour"), Board->IsUsingEuropeThemeLandmarks());
+    TestEqual(TEXT("Switching back restores all 22 WorldTour landmarks"), Board->GetCityLandmarkCount(), 22);
+    CheckLandmark(19, TEXT("SM_City_19_Istanbul"));
+    CheckLandmark(39, TEXT("SM_City_39_Tokyo"));
 
     return true;
 }

@@ -1,12 +1,10 @@
 #include "Game/CityGameMode.h"
 
-#include "Board/BoardGenerator.h"
 #include "Engine/World.h"
 #include "Game/CityGameState.h"
 #include "Game/CityPlayerController.h"
 #include "Game/CityPlayerState.h"
 #include "GameFramework/GameSession.h"
-#include "Kismet/GameplayStatics.h"
 #include "UI/CityHud.h"
 #include "CityDiceMovement.h"
 #include "CityEconomy.h"
@@ -1679,6 +1677,7 @@ void ACityGameMode::SyncMonopolyToGameState()
 
     GS->bMonopolyModeActive = true;
     GS->MonopolySnapshot = Snap;
+    GS->OnRep_MonopolySnapshot();
     GS->MatchPhase = Snap.Phase;
     GS->ActivePlayerId = Snap.ActivePlayerId;
     GS->CompletedTurns = Snap.CompletedTurns;
@@ -1753,14 +1752,6 @@ void ACityGameMode::SyncMonopolyToGameState()
             GS->RecentVisualEvents.RemoveAt(0, GS->RecentVisualEvents.Num() - MaxRecentEvents);
         }
 
-        GS->MulticastMonopolyVisualEvents(UeEvents);
-        if (UWorld* World = GetWorld())
-        {
-            if (ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass())))
-            {
-                Board->SetBoardTheme(Snap.Theme);
-                Board->ApplyMonopolyVisualEvents(UeEvents);
-            }
-        }
+        GS->MulticastMonopolyVisualEvents(Snap.Theme, UeEvents);
     }
 }

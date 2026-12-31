@@ -132,11 +132,124 @@ ABoardGenerator::ABoardGenerator()
         CachedCityMeshParis = ParisFinder.Object;
     }
 
+    struct FWorldTourCitySpec
+    {
+        int32 TileIndex;
+        const TCHAR* LabelText;
+        const TCHAR* MeshPath;
+    };
+
+    const FWorldTourCitySpec GWorldTourCitySpecs[22] = {
+        {  1, TEXT("KAHİRE"),          TEXT("/Game/Art/WorldTour/Cities/SM_City_01_Kahire.SM_City_01_Kahire") },
+        {  3, TEXT("KAZABLANKA"),      TEXT("/Game/Art/WorldTour/Cities/SM_City_03_Kazablanka.SM_City_03_Kazablanka") },
+        {  6, TEXT("BUENOS AIRES"),    TEXT("/Game/Art/WorldTour/Cities/SM_City_06_BuenosAires.SM_City_06_BuenosAires") },
+        {  8, TEXT("RIO"),             TEXT("/Game/Art/WorldTour/Cities/SM_City_08_RioDeJaneiro.SM_City_08_RioDeJaneiro") },
+        {  9, TEXT("SANTIAGO"),        TEXT("/Game/Art/WorldTour/Cities/SM_City_09_Santiago.SM_City_09_Santiago") },
+        { 11, TEXT("BANGKOK"),         TEXT("/Game/Art/WorldTour/Cities/SM_City_11_Bangkok.SM_City_11_Bangkok") },
+        { 13, TEXT("MUMBAI"),          TEXT("/Game/Art/WorldTour/Cities/SM_City_13_Mumbai.SM_City_13_Mumbai") },
+        { 14, TEXT("SEUL"),            TEXT("/Game/Art/WorldTour/Cities/SM_City_14_Seul.SM_City_14_Seul") },
+        { 16, TEXT("ATİNA"),           TEXT("/Game/Art/WorldTour/Cities/SM_City_16_Atina.SM_City_16_Atina") },
+        { 18, TEXT("ROMA"),            TEXT("/Game/Art/WorldTour/Cities/SM_City_18_Roma.SM_City_18_Roma") },
+        { 19, TEXT("İSTANBUL"),        TEXT("/Game/Art/WorldTour/Cities/SM_City_19_Istanbul.SM_City_19_Istanbul") },
+        { 21, TEXT("SİDNEY"),          TEXT("/Game/Art/WorldTour/Cities/SM_City_21_Sidney.SM_City_21_Sidney") },
+        { 23, TEXT("AUCKLAND"),        TEXT("/Game/Art/WorldTour/Cities/SM_City_23_Auckland.SM_City_23_Auckland") },
+        { 24, TEXT("SİNGAPUR"),        TEXT("/Game/Art/WorldTour/Cities/SM_City_24_Singapur.SM_City_24_Singapur") },
+        { 26, TEXT("TORONTO"),         TEXT("/Game/Art/WorldTour/Cities/SM_City_26_Toronto.SM_City_26_Toronto") },
+        { 27, TEXT("CHICAGO"),         TEXT("/Game/Art/WorldTour/Cities/SM_City_27_Chicago.SM_City_27_Chicago") },
+        { 29, TEXT("NEW YORK"),        TEXT("/Game/Art/WorldTour/Cities/SM_City_29_NewYork.SM_City_29_NewYork") },
+        { 31, TEXT("AMSTERDAM"),       TEXT("/Game/Art/WorldTour/Cities/SM_City_31_Amsterdam.SM_City_31_Amsterdam") },
+        { 32, TEXT("PARIS"),           TEXT("/Game/Art/WorldTour/Cities/SM_City_32_Paris.SM_City_32_Paris") },
+        { 34, TEXT("LONDRA"),          TEXT("/Game/Art/WorldTour/Cities/SM_City_34_Londra.SM_City_34_Londra") },
+        { 37, TEXT("DUBAI"),           TEXT("/Game/Art/WorldTour/Cities/SM_City_37_Dubai.SM_City_37_Dubai") },
+        { 39, TEXT("TOKYO"),           TEXT("/Game/Art/WorldTour/Cities/SM_City_39_Tokyo.SM_City_39_Tokyo") },
+    };
+
+    const TCHAR* GBuildingTierPaths[4] = {
+        TEXT("/Game/Art/WorldTour/Buildings/SM_Building_1_Ev.SM_Building_1_Ev"),
+        TEXT("/Game/Art/WorldTour/Buildings/SM_Building_2_Apartman.SM_Building_2_Apartman"),
+        TEXT("/Game/Art/WorldTour/Buildings/SM_Building_3_Site.SM_Building_3_Site"),
+        TEXT("/Game/Art/WorldTour/Buildings/SM_Building_4_GokdelenDefault.SM_Building_4_GokdelenDefault"),
+    };
+
     static ConstructorHelpers::FObjectFinder<UStaticMesh> LondraFinder(LondraMeshPath);
     if (LondraFinder.Succeeded())
     {
         CachedCityMeshLondra = LondraFinder.Object;
     }
+
+    // Populate cooking-safe references for all 22 World Tour cities + 4 shared building tiers.
+    if (CachedCityMeshIstanbul) CachedWorldTourCityMeshes.Add(19, CachedCityMeshIstanbul);
+    if (CachedCityMeshParis)    CachedWorldTourCityMeshes.Add(32, CachedCityMeshParis);
+    if (CachedCityMeshLondra)   CachedWorldTourCityMeshes.Add(34, CachedCityMeshLondra);
+
+    auto RegisterCityMesh = [this](int32 TileIdx, const TCHAR* Path)
+    {
+        ConstructorHelpers::FObjectFinder<UStaticMesh> Finder(Path);
+        if (Finder.Succeeded())
+        {
+            CachedWorldTourCityMeshes.Add(TileIdx, Finder.Object);
+        }
+    };
+    RegisterCityMesh( 1, GWorldTourCitySpecs[ 0].MeshPath);
+    RegisterCityMesh( 3, GWorldTourCitySpecs[ 1].MeshPath);
+    RegisterCityMesh( 6, GWorldTourCitySpecs[ 2].MeshPath);
+    RegisterCityMesh( 8, GWorldTourCitySpecs[ 3].MeshPath);
+    RegisterCityMesh( 9, GWorldTourCitySpecs[ 4].MeshPath);
+    RegisterCityMesh(11, GWorldTourCitySpecs[ 5].MeshPath);
+    RegisterCityMesh(13, GWorldTourCitySpecs[ 6].MeshPath);
+    RegisterCityMesh(14, GWorldTourCitySpecs[ 7].MeshPath);
+    RegisterCityMesh(16, GWorldTourCitySpecs[ 8].MeshPath);
+    RegisterCityMesh(18, GWorldTourCitySpecs[ 9].MeshPath);
+    RegisterCityMesh(21, GWorldTourCitySpecs[11].MeshPath);
+    RegisterCityMesh(23, GWorldTourCitySpecs[12].MeshPath);
+    RegisterCityMesh(24, GWorldTourCitySpecs[13].MeshPath);
+    RegisterCityMesh(26, GWorldTourCitySpecs[14].MeshPath);
+    RegisterCityMesh(27, GWorldTourCitySpecs[15].MeshPath);
+    RegisterCityMesh(29, GWorldTourCitySpecs[16].MeshPath);
+    RegisterCityMesh(31, GWorldTourCitySpecs[17].MeshPath);
+    RegisterCityMesh(37, GWorldTourCitySpecs[20].MeshPath);
+    RegisterCityMesh(39, GWorldTourCitySpecs[21].MeshPath);
+
+    for (int32 TierIdx = 0; TierIdx < 4; ++TierIdx)
+    {
+        ConstructorHelpers::FObjectFinder<UStaticMesh> BldFinder(GBuildingTierPaths[TierIdx]);
+        if (BldFinder.Succeeded())
+        {
+            CachedBuildingTierMeshes.Add(TierIdx + 1, BldFinder.Object);
+        }
+    }
+
+    auto RegisterEuropeMesh = [this](int32 TileIdx, const TCHAR* Path)
+    {
+        ConstructorHelpers::FObjectFinder<UStaticMesh> Finder(Path);
+        if (Finder.Succeeded())
+        {
+            CachedEuropeCityMeshes.Add(TileIdx, Finder.Object);
+        }
+    };
+    RegisterEuropeMesh( 1, TEXT("/Game/Art/Europe/Cities/SM_EU_01_Belgrad.SM_EU_01_Belgrad"));
+    RegisterEuropeMesh( 3, TEXT("/Game/Art/Europe/Cities/SM_EU_03_Sofya.SM_EU_03_Sofya"));
+    RegisterEuropeMesh( 6, TEXT("/Game/Art/Europe/Cities/SM_EU_06_Varsova.SM_EU_06_Varsova"));
+    RegisterEuropeMesh( 8, TEXT("/Game/Art/Europe/Cities/SM_EU_08_Budapeste.SM_EU_08_Budapeste"));
+    RegisterEuropeMesh( 9, TEXT("/Game/Art/Europe/Cities/SM_EU_09_Prag.SM_EU_09_Prag"));
+    RegisterEuropeMesh(11, TEXT("/Game/Art/Europe/Cities/SM_EU_11_Lizbon.SM_EU_11_Lizbon"));
+    RegisterEuropeMesh(13, TEXT("/Game/Art/Europe/Cities/SM_EU_13_Barselona.SM_EU_13_Barselona"));
+    RegisterEuropeMesh(14, TEXT("/Game/Art/Europe/Cities/SM_EU_14_Madrid.SM_EU_14_Madrid"));
+    RegisterEuropeMesh(18, TEXT("/Game/Art/Europe/Cities/SM_EU_18_Milano.SM_EU_18_Milano"));
+    RegisterEuropeMesh(21, TEXT("/Game/Art/Europe/Cities/SM_EU_21_Kopenhag.SM_EU_21_Kopenhag"));
+    RegisterEuropeMesh(23, TEXT("/Game/Art/Europe/Cities/SM_EU_23_Stockholm.SM_EU_23_Stockholm"));
+    RegisterEuropeMesh(24, TEXT("/Game/Art/Europe/Cities/SM_EU_24_Oslo.SM_EU_24_Oslo"));
+    RegisterEuropeMesh(26, TEXT("/Game/Art/Europe/Cities/SM_EU_26_Viyana.SM_EU_26_Viyana"));
+    RegisterEuropeMesh(27, TEXT("/Game/Art/Europe/Cities/SM_EU_27_Munih.SM_EU_27_Munih"));
+    RegisterEuropeMesh(29, TEXT("/Game/Art/Europe/Cities/SM_EU_29_Berlin.SM_EU_29_Berlin"));
+    RegisterEuropeMesh(31, TEXT("/Game/Art/Europe/Cities/SM_EU_31_Bruksel.SM_EU_31_Bruksel"));
+    RegisterEuropeMesh(37, TEXT("/Game/Art/Europe/Cities/SM_EU_37_Zurih.SM_EU_37_Zurih"));
+    // 5 shared European cities reused from WorldTour asset folder.
+    if (UStaticMesh* Atina = CachedWorldTourCityMeshes.FindRef(16).Get())     CachedEuropeCityMeshes.Add(16, Atina);
+    if (UStaticMesh* Roma = CachedWorldTourCityMeshes.FindRef(18).Get())      CachedEuropeCityMeshes.Add(19, Roma);
+    if (UStaticMesh* Amsterdam = CachedWorldTourCityMeshes.FindRef(31).Get()) CachedEuropeCityMeshes.Add(32, Amsterdam);
+    if (UStaticMesh* Paris = CachedWorldTourCityMeshes.FindRef(32).Get())     CachedEuropeCityMeshes.Add(34, Paris);
+    if (UStaticMesh* Londra = CachedWorldTourCityMeshes.FindRef(34).Get())    CachedEuropeCityMeshes.Add(39, Londra);
 }
 
 void ABoardGenerator::OnConstruction(const FTransform& Transform)
@@ -539,6 +652,11 @@ void ABoardGenerator::ClearCityLandmarks()
     CityLabelComponents.Empty();
 }
 
+void ABoardGenerator::SetUseEuropeThemeLandmarks(bool bInUseEuropeTheme)
+{
+    SetBoardTheme(bInUseEuropeTheme ? ECityBoardTheme::Europe : ECityBoardTheme::WorldTour);
+}
+
 void ABoardGenerator::RebuildCityLandmarks()
 {
     if (!(TileSize > 0.0) || !std::isfinite(TileSize) || !(TileHeight > 0.0) || !std::isfinite(TileHeight))
@@ -557,35 +675,78 @@ void ABoardGenerator::RebuildCityLandmarks()
     {
         int32 TileIndex;
         const TCHAR* LabelText;
-        TObjectPtr<UStaticMesh>& CachedMesh;
         const TCHAR* MeshPath;
-        double SideSign;   // +1: landmark on +X (outer Edge 1), -1: landmark on -X (outer Edge 3)
-        float YawDeg;      // front (+X) faces inward toward board center
     };
 
-    FCityLandmarkSpec Specs[3] = {
-        { 19, TEXT("ISTANBUL"), CachedCityMeshIstanbul, IstanbulMeshPath,  1.0, 180.0f },
-        { 32, TEXT("PARIS"),    CachedCityMeshParis,    ParisMeshPath,    -1.0,   0.0f },
-        { 34, TEXT("LONDRA"),   CachedCityMeshLondra,   LondraMeshPath,   -1.0,   0.0f },
+    const FCityLandmarkSpec WorldTourSpecs[22] = {
+        {  1, TEXT("KAHİRE"),       TEXT("/Game/Art/WorldTour/Cities/SM_City_01_Kahire.SM_City_01_Kahire") },
+        {  3, TEXT("KAZABLANKA"),   TEXT("/Game/Art/WorldTour/Cities/SM_City_03_Kazablanka.SM_City_03_Kazablanka") },
+        {  6, TEXT("BUENOS AIRES"), TEXT("/Game/Art/WorldTour/Cities/SM_City_06_BuenosAires.SM_City_06_BuenosAires") },
+        {  8, TEXT("RIO"),          TEXT("/Game/Art/WorldTour/Cities/SM_City_08_RioDeJaneiro.SM_City_08_RioDeJaneiro") },
+        {  9, TEXT("SANTIAGO"),     TEXT("/Game/Art/WorldTour/Cities/SM_City_09_Santiago.SM_City_09_Santiago") },
+        { 11, TEXT("BANGKOK"),      TEXT("/Game/Art/WorldTour/Cities/SM_City_11_Bangkok.SM_City_11_Bangkok") },
+        { 13, TEXT("MUMBAI"),       TEXT("/Game/Art/WorldTour/Cities/SM_City_13_Mumbai.SM_City_13_Mumbai") },
+        { 14, TEXT("SEUL"),         TEXT("/Game/Art/WorldTour/Cities/SM_City_14_Seul.SM_City_14_Seul") },
+        { 16, TEXT("ATİNA"),        TEXT("/Game/Art/WorldTour/Cities/SM_City_16_Atina.SM_City_16_Atina") },
+        { 18, TEXT("ROMA"),         TEXT("/Game/Art/WorldTour/Cities/SM_City_18_Roma.SM_City_18_Roma") },
+        { 19, TEXT("İSTANBUL"),     TEXT("/Game/Art/WorldTour/Cities/SM_City_19_Istanbul.SM_City_19_Istanbul") },
+        { 21, TEXT("SİDNEY"),       TEXT("/Game/Art/WorldTour/Cities/SM_City_21_Sidney.SM_City_21_Sidney") },
+        { 23, TEXT("AUCKLAND"),     TEXT("/Game/Art/WorldTour/Cities/SM_City_23_Auckland.SM_City_23_Auckland") },
+        { 24, TEXT("SİNGAPUR"),     TEXT("/Game/Art/WorldTour/Cities/SM_City_24_Singapur.SM_City_24_Singapur") },
+        { 26, TEXT("TORONTO"),      TEXT("/Game/Art/WorldTour/Cities/SM_City_26_Toronto.SM_City_26_Toronto") },
+        { 27, TEXT("CHICAGO"),      TEXT("/Game/Art/WorldTour/Cities/SM_City_27_Chicago.SM_City_27_Chicago") },
+        { 29, TEXT("NEW YORK"),     TEXT("/Game/Art/WorldTour/Cities/SM_City_29_NewYork.SM_City_29_NewYork") },
+        { 31, TEXT("AMSTERDAM"),    TEXT("/Game/Art/WorldTour/Cities/SM_City_31_Amsterdam.SM_City_31_Amsterdam") },
+        { 32, TEXT("PARIS"),        TEXT("/Game/Art/WorldTour/Cities/SM_City_32_Paris.SM_City_32_Paris") },
+        { 34, TEXT("LONDRA"),       TEXT("/Game/Art/WorldTour/Cities/SM_City_34_Londra.SM_City_34_Londra") },
+        { 37, TEXT("DUBAI"),        TEXT("/Game/Art/WorldTour/Cities/SM_City_37_Dubai.SM_City_37_Dubai") },
+        { 39, TEXT("TOKYO"),        TEXT("/Game/Art/WorldTour/Cities/SM_City_39_Tokyo.SM_City_39_Tokyo") },
     };
 
-    const double ScaleRatio = 0.94 * (TileSize / 200.0);
-    const double LandmarkOffsetX = 0.30 * TileSize;
-    // Place city name just inside the board's inner rim with generous clearance so neither landmark nor center pawn occludes it.
-    const double LabelOffsetX = 0.95 * TileSize;
+    const FCityLandmarkSpec EuropeSpecs[22] = {
+        {  1, TEXT("BELGRAD"),   TEXT("/Game/Art/Europe/Cities/SM_EU_01_Belgrad.SM_EU_01_Belgrad") },
+        {  3, TEXT("SOFYA"),     TEXT("/Game/Art/Europe/Cities/SM_EU_03_Sofya.SM_EU_03_Sofya") },
+        {  6, TEXT("VARŞOVA"),   TEXT("/Game/Art/Europe/Cities/SM_EU_06_Varsova.SM_EU_06_Varsova") },
+        {  8, TEXT("BUDAPEŞTE"), TEXT("/Game/Art/Europe/Cities/SM_EU_08_Budapeste.SM_EU_08_Budapeste") },
+        {  9, TEXT("PRAG"),      TEXT("/Game/Art/Europe/Cities/SM_EU_09_Prag.SM_EU_09_Prag") },
+        { 11, TEXT("LİZBON"),    TEXT("/Game/Art/Europe/Cities/SM_EU_11_Lizbon.SM_EU_11_Lizbon") },
+        { 13, TEXT("BARSELONA"), TEXT("/Game/Art/Europe/Cities/SM_EU_13_Barselona.SM_EU_13_Barselona") },
+        { 14, TEXT("MADRİD"),    TEXT("/Game/Art/Europe/Cities/SM_EU_14_Madrid.SM_EU_14_Madrid") },
+        { 16, TEXT("ATİNA"),     TEXT("/Game/Art/WorldTour/Cities/SM_City_16_Atina.SM_City_16_Atina") },
+        { 18, TEXT("MİLANO"),    TEXT("/Game/Art/Europe/Cities/SM_EU_18_Milano.SM_EU_18_Milano") },
+        { 19, TEXT("ROMA"),      TEXT("/Game/Art/WorldTour/Cities/SM_City_18_Roma.SM_City_18_Roma") },
+        { 21, TEXT("KOPENHAG"),  TEXT("/Game/Art/Europe/Cities/SM_EU_21_Kopenhag.SM_EU_21_Kopenhag") },
+        { 23, TEXT("STOCKHOLM"), TEXT("/Game/Art/Europe/Cities/SM_EU_23_Stockholm.SM_EU_23_Stockholm") },
+        { 24, TEXT("OSLO"),      TEXT("/Game/Art/Europe/Cities/SM_EU_24_Oslo.SM_EU_24_Oslo") },
+        { 26, TEXT("VİYANA"),    TEXT("/Game/Art/Europe/Cities/SM_EU_26_Viyana.SM_EU_26_Viyana") },
+        { 27, TEXT("MÜNİH"),     TEXT("/Game/Art/Europe/Cities/SM_EU_27_Munih.SM_EU_27_Munih") },
+        { 29, TEXT("BERLİN"),    TEXT("/Game/Art/Europe/Cities/SM_EU_29_Berlin.SM_EU_29_Berlin") },
+        { 31, TEXT("BRÜKSEL"),   TEXT("/Game/Art/Europe/Cities/SM_EU_31_Bruksel.SM_EU_31_Bruksel") },
+        { 32, TEXT("AMSTERDAM"), TEXT("/Game/Art/WorldTour/Cities/SM_City_31_Amsterdam.SM_City_31_Amsterdam") },
+        { 34, TEXT("PARIS"),     TEXT("/Game/Art/WorldTour/Cities/SM_City_32_Paris.SM_City_32_Paris") },
+        { 37, TEXT("ZÜRİH"),     TEXT("/Game/Art/Europe/Cities/SM_EU_37_Zurih.SM_EU_37_Zurih") },
+        { 39, TEXT("LONDRA"),    TEXT("/Game/Art/WorldTour/Cities/SM_City_34_Londra.SM_City_34_Londra") },
+    };
+
+    const FCityLandmarkSpec* Specs = IsUsingEuropeThemeLandmarks() ? EuropeSpecs : WorldTourSpecs;
+    TMap<int32, TObjectPtr<UStaticMesh>>& MeshCache = IsUsingEuropeThemeLandmarks() ? CachedEuropeCityMeshes : CachedWorldTourCityMeshes;
+    TSet<int32>& AttemptedSet = IsUsingEuropeThemeLandmarks() ? AttemptedEuropeCityFallbacks : AttemptedCityMeshFallbacks;
+
+    const double ScaleRatio = 0.86 * (TileSize / 200.0);
+    const double LandmarkOffset = 0.305 * TileSize;
     TSet<int32> ActiveTiles;
 
-    for (int32 SpecIdx = 0; SpecIdx < 3; ++SpecIdx)
+    for (int32 SpecIdx = 0; SpecIdx < 22; ++SpecIdx)
     {
-        FCityLandmarkSpec& Spec = Specs[SpecIdx];
-        UStaticMesh* Mesh = Spec.CachedMesh.Get();
-        if (!Mesh && !bCityMeshFallbackAttempted[SpecIdx])
+        const FCityLandmarkSpec& Spec = Specs[SpecIdx];
+        UStaticMesh* Mesh = MeshCache.FindRef(Spec.TileIndex).Get();
+        if (!Mesh && !AttemptedSet.Contains(Spec.TileIndex))
         {
-            bCityMeshFallbackAttempted[SpecIdx] = true;
+            AttemptedSet.Add(Spec.TileIndex);
             Mesh = LoadObject<UStaticMesh>(nullptr, Spec.MeshPath);
             if (Mesh)
             {
-                Spec.CachedMesh = Mesh;
+                MeshCache.Add(Spec.TileIndex, Mesh);
             }
         }
         if (!Mesh)
@@ -594,9 +755,32 @@ void ABoardGenerator::RebuildCityLandmarks()
         }
 
         const auto CenterOpt = CityGames::TileIndexToWorldCenter(Spec.TileIndex, Config);
-        if (!CenterOpt.has_value())
+        const auto GridOpt = CityGames::GetTilePosition(Spec.TileIndex);
+        if (!CenterOpt.has_value() || !GridOpt.has_value())
         {
             continue;
+        }
+
+        // Determine outward rim vector and inward-facing yaw for all 4 board edges.
+        double OutDirX = 0.0;
+        double OutDirY = 0.0;
+        float YawDeg = 0.0f;
+        double LabelOffset = 0.90 * TileSize;
+        if (GridOpt->Y == 0)
+        {
+            OutDirY = -1.0; YawDeg = 90.0f; LabelOffset = 0.72 * TileSize;
+        }
+        else if (GridOpt->X == 10)
+        {
+            OutDirX = 1.0; YawDeg = 180.0f; LabelOffset = 0.92 * TileSize;
+        }
+        else if (GridOpt->Y == 10)
+        {
+            OutDirY = 1.0; YawDeg = -90.0f; LabelOffset = 0.72 * TileSize;
+        }
+        else
+        {
+            OutDirX = -1.0; YawDeg = 0.0f; LabelOffset = 0.92 * TileSize;
         }
 
         ActiveTiles.Add(Spec.TileIndex);
@@ -626,8 +810,11 @@ void ABoardGenerator::RebuildCityLandmarks()
         if (MeshComp)
         {
             MeshComp->SetStaticMesh(Mesh);
-            MeshComp->SetRelativeLocation(FVector(CenterOpt->X + Spec.SideSign * LandmarkOffsetX, CenterOpt->Y, TileHeight));
-            MeshComp->SetRelativeRotation(FRotator(0.0f, Spec.YawDeg, 0.0f));
+            MeshComp->SetRelativeLocation(FVector(
+                CenterOpt->X + OutDirX * LandmarkOffset,
+                CenterOpt->Y + OutDirY * LandmarkOffset,
+                TileHeight));
+            MeshComp->SetRelativeRotation(FRotator(0.0f, YawDeg, 0.0f));
             MeshComp->SetRelativeScale3D(FVector(ScaleRatio));
         }
 
@@ -657,9 +844,12 @@ void ABoardGenerator::RebuildCityLandmarks()
         }
         if (LabelComp)
         {
-            LabelComp->SetWorldSize(static_cast<float>(28.0 * (TileSize / 200.0)));
+            LabelComp->SetWorldSize(static_cast<float>(20.0 * (TileSize / 200.0)));
             LabelComp->SetText(FText::FromString(Spec.LabelText));
-            LabelComp->SetRelativeLocation(FVector(CenterOpt->X - Spec.SideSign * LabelOffsetX, CenterOpt->Y, TileHeight + 2.5));
+            LabelComp->SetRelativeLocation(FVector(
+                CenterOpt->X - OutDirX * LabelOffset,
+                CenterOpt->Y - OutDirY * LabelOffset,
+                TileHeight + 2.5));
             LabelComp->SetRelativeRotation(FRotator(90.0f, 90.0f, 0.0f));
         }
     }
@@ -725,18 +915,11 @@ void ABoardGenerator::ClearTileBuildingsAndMarkers()
 
 UStaticMesh* ABoardGenerator::ResolveCityLandmarkForThemeTile(int32 TileIndex) const
 {
-    if (CurrentTheme == ECityBoardTheme::WorldTour)
+    if (IsUsingEuropeThemeLandmarks())
     {
-        if (TileIndex == 19) return CachedCityMeshIstanbul.Get();
-        if (TileIndex == 32) return CachedCityMeshParis.Get();
-        if (TileIndex == 34) return CachedCityMeshLondra.Get();
+        return CachedEuropeCityMeshes.FindRef(TileIndex).Get();
     }
-    else if (CurrentTheme == ECityBoardTheme::Europe)
-    {
-        if (TileIndex == 34) return CachedCityMeshParis.Get();
-        if (TileIndex == 39) return CachedCityMeshLondra.Get();
-    }
-    return nullptr;
+    return CachedWorldTourCityMeshes.FindRef(TileIndex).Get();
 }
 
 void ABoardGenerator::SetBoardTheme(ECityBoardTheme NewTheme)
@@ -745,7 +928,12 @@ void ABoardGenerator::SetBoardTheme(ECityBoardTheme NewTheme)
     {
         return;
     }
+    const bool bWasUsingEuropeLandmarks = IsUsingEuropeThemeLandmarks();
     CurrentTheme = NewTheme;
+    if (bWasUsingEuropeLandmarks != IsUsingEuropeThemeLandmarks())
+    {
+        RebuildCityLandmarks();
+    }
     for (const auto& Pair : TileBuildingTiers)
     {
         if (Pair.Value == ECityBuildingTier::Skyscraper)
@@ -799,8 +987,12 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
     }
 
     UStaticMesh* LandmarkMesh = (NewTier == ECityBuildingTier::Skyscraper) ? ResolveCityLandmarkForThemeTile(TileIndex) : nullptr;
-    UStaticMesh* CubeMesh = CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
-    UStaticMesh* ChosenMesh = LandmarkMesh ? LandmarkMesh : CubeMesh;
+    UStaticMesh* BuildingMesh = LandmarkMesh ? LandmarkMesh : CachedBuildingTierMeshes.FindRef(static_cast<int32>(NewTier)).Get();
+    UStaticMesh* ChosenMesh = BuildingMesh ? BuildingMesh : CachedCubeMesh.Get();
+    if (!ChosenMesh)
+    {
+        ChosenMesh = LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
+    }
     if (!ChosenMesh)
     {
         return;
@@ -845,7 +1037,7 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
     const double RimOffset = 0.31 * TileSize;
     Comp->SetStaticMesh(ChosenMesh);
 
-    if (LandmarkMesh)
+    if (BuildingMesh)
     {
         const double ScaleRatio = 0.85 * (TileSize / 200.0);
         const float YawDeg = (DirX > 0.0) ? 180.0f : ((DirX < 0.0) ? 0.0f : ((DirY > 0.0) ? -90.0f : 90.0f));

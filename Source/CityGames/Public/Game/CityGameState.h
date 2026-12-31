@@ -58,14 +58,17 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|Monopoly")
     FCityMonopolyLobbyConfig MonopolyLobbyConfig;
 
-    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|Monopoly")
+    UPROPERTY(ReplicatedUsing = OnRep_MonopolySnapshot, BlueprintReadOnly, Category = "CityGames|Monopoly")
     FCityMonopolyHudSnapshot MonopolySnapshot;
+
+    UFUNCTION()
+    void OnRep_MonopolySnapshot();
 
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|Monopoly")
     TArray<FCityMonopolyVisualEvent> RecentVisualEvents;
 
     UFUNCTION(NetMulticast, Reliable)
-    void MulticastMonopolyVisualEvents(const TArray<FCityMonopolyVisualEvent>& Events);
+    void MulticastMonopolyVisualEvents(ECityBoardTheme Theme, const TArray<FCityMonopolyVisualEvent>& Events);
 
     UFUNCTION(BlueprintPure, Category = "CityGames|Monopoly")
     FCityMonopolyHudSnapshot BuildLocalMonopolyHudSnapshot(int32 ViewingPlayerId) const;

@@ -166,9 +166,20 @@ bool ACityGameState::SaveTurnLogReportToFile(const FString& FilePath) const
         FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
-void ACityGameState::MulticastMonopolyVisualEvents_Implementation(const TArray<FCityMonopolyVisualEvent>& Events)
+void ACityGameState::OnRep_MonopolySnapshot()
 {
-    if (Events.Num() == 0)
+    if (MonopolySnapshot.bActive && GetWorld())
+    {
+        if (ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass())))
+        {
+            Board->SetBoardTheme(MonopolySnapshot.Theme);
+        }
+    }
+}
+
+void ACityGameState::MulticastMonopolyVisualEvents_Implementation(ECityBoardTheme Theme, const TArray<FCityMonopolyVisualEvent>& Events)
+{
+    if (Events.IsEmpty())
     {
         return;
     }
@@ -177,6 +188,7 @@ void ACityGameState::MulticastMonopolyVisualEvents_Implementation(const TArray<F
     {
         if (ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass())))
         {
+            Board->SetBoardTheme(Theme);
             Board->ApplyMonopolyVisualEvents(Events);
         }
     }

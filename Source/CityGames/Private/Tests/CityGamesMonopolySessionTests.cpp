@@ -30,7 +30,7 @@ namespace
                 return false;
             }
             GameMode = NewObject<ACityGameMode>(World);
-            GameState = NewObject<ACityGameState>(World);
+            GameState = World->SpawnActor<ACityGameState>();
             Board = World->SpawnActor<ABoardGenerator>();
             Hud = World->SpawnActor<ACityHud>();
             if (!GameMode || !GameState || !Board || !Hud)
@@ -207,7 +207,13 @@ bool FCityGamesMonopolyEuropeDemoTest::RunTest(const FString&)
     TestTrue(TEXT("Active player ends turn"), H.GameMode->HandleMonopolyEndTurn(Active0, Err));
 
     // Verify Europe Skyscraper theme mapping (#34 Paris, #39 Londra).
-    H.Board->SetBoardTheme(ECityBoardTheme::Europe);
+    TestTrue(TEXT("Starting a Europe match selects Europe landmarks"), H.Board->IsUsingEuropeThemeLandmarks());
+    TestEqual(TEXT("Starting a Europe match places all 22 landmarks"), H.Board->GetCityLandmarkCount(), 22);
+
+    H.Board->SetBoardTheme(ECityBoardTheme::WorldTour);
+    H.GameState->OnRep_MonopolySnapshot();
+    TestTrue(TEXT("Replicated Europe snapshot selects Europe landmarks"), H.Board->IsUsingEuropeThemeLandmarks());
+    TestEqual(TEXT("Replicated Europe snapshot places all 22 landmarks"), H.Board->GetCityLandmarkCount(), 22);
     FCityMonopolyVisualEvent ParisSky;
     ParisSky.Seq = 2001;
     ParisSky.Kind = ECityMonopolyVisualEventKind::BuildingConstructed;
