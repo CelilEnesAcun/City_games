@@ -700,6 +700,27 @@ bool FCityGamesIssue69DiceHopAndBuildingAnimsTest::RunTest(const FString&)
     }
     TestFalse(TEXT("Jail snap does not trigger StartPassFlash"), Board->IsStartPassFlashing());
 
+    // Issue #74 Medium #10: repeated pop-in on same tile must settle to exact full target scale (no permanent shrink).
+    Board->NotifyBuildingVisualAction(5, ECityBuildingTier::Apartment, true);
+    Board->NotifyBuildingVisualAction(5, ECityBuildingTier::Apartment, true);
+    Board->AdvanceVisualAnimationsForTest(0.6);
+    if (TObjectPtr<UStaticMeshComponent>* B5 = Board->TileBuildingComponents.Find(5); TestNotNull(TEXT("Tile 5 building exists"), B5))
+    {
+        const double ScaleX = (*B5)->GetRelativeScale3D().X;
+        TestTrue(TEXT("Repeated pop-in settles at full target scale (not shrunk)"), ScaleX >= 0.30);
+    }
+
+    // Issue #74 High #5: newly spawned pawn on tile 10 gets exact profile scale & slot placement immediately.
+    Board->ClearVisualPawns();
+    FCityPlayerSummary P0Spawn; P0Spawn.PlayerId = 0; P0Spawn.DisplayName = TEXT("P0"); P0Spawn.TileIndex = 10;
+    FCityPlayerSummary P4Spawn; P4Spawn.PlayerId = 4; P4Spawn.DisplayName = TEXT("P4"); P4Spawn.TileIndex = 10;
+    Board->SyncVisualPawnsFromSummaries({ P0Spawn, P4Spawn });
+    if (TObjectPtr<ACityPawn>* Spawn4 = Board->VisualPawns.Find(4); TestNotNull(TEXT("Spawned P4 exists"), Spawn4))
+    {
+        TestEqual(TEXT("Spawned P4 configured before placement (profile 4)"), (*Spawn4)->GetVisualProfileId(), 4);
+        TestTrue(TEXT("Spawned P4 scale configured (not 1,1,1 default)"), (*Spawn4)->PawnMesh->GetRelativeScale3D().X < 0.9);
+    }
+
     return true;
 }
 

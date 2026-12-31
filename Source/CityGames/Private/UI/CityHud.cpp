@@ -888,6 +888,7 @@ void ACityHud::ResetTransientHudObservers()
     CloseCardModal();
     SharedToastQueue.Clear();
     ActiveToasts.Empty();
+    LastToastTickWorldTime = -1.0;
     LastObservedDieTurn = -1;
     LastObservedDie1 = 0;
     LastObservedDie2 = 0;
@@ -1250,25 +1251,26 @@ void ACityHud::SyncFromGameState()
         {
             ViewerId = PC->GetEffectiveCityPlayerId();
         }
-        LocalPlayerId = ViewerId >= 0 ? ViewerId : GS->ActivePlayerId;
-        ApplyMonopolySnapshot(GS->BuildLocalMonopolyHudSnapshot(LocalPlayerId));
+        LocalPlayerId = ViewerId;
+        ApplyMonopolySnapshot(GS->BuildLocalMonopolyHudSnapshot(ViewerId));
         if (GS->MonopolySnapshot.Phase == ECityMatchPhase::Lobby || GS->MonopolySnapshot.Phase == ECityMatchPhase::Finished)
         {
             CloseCardModal();
         }
         for (const FCityMonopolyVisualEvent& Ev : GS->RecentVisualEvents)
         {
-            if (Ev.Kind == ECityMonopolyVisualEventKind::MatchStarted || (Ev.Seq > 0 && Ev.Seq < LastObservedVisualEventSeq))
+            if (Ev.Seq > 0 && Ev.Seq < LastObservedVisualEventSeq)
             {
                 ResetTransientHudObservers();
-                if (Ev.Kind == ECityMonopolyVisualEventKind::MatchStarted)
-                {
-                    LastObservedVisualEventSeq = Ev.Seq;
-                    continue;
-                }
             }
             if (Ev.Seq <= LastObservedVisualEventSeq)
             {
+                continue;
+            }
+            if (Ev.Kind == ECityMonopolyVisualEventKind::MatchStarted)
+            {
+                ResetTransientHudObservers();
+                LastObservedVisualEventSeq = Ev.Seq;
                 continue;
             }
             LastObservedVisualEventSeq = Ev.Seq;

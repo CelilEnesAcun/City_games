@@ -715,6 +715,38 @@ bool FCityGamesIssue70CardsToastsAndNarrowEndScreenTest::RunTest(const FString&)
         Hud->ActiveMonopolySnapshot.bActive = true;
         Hud->ActiveMonopolySnapshot.LocalActions.bCanPassPendingTile = true;
         TestTrue(TEXT("Monopoly Purchase CloseX routes cleanly"), Hud->HandleHudButtonClick(TEXT("CityHud_PassPropertyCloseX")));
+
+        // Issue #74 Critical #1: MatchStarted staying in RecentVisualEvents must NOT close open card modal or clear toasts.
+        GS->bMonopolyModeActive = true;
+        GS->MonopolySnapshot.bActive = true;
+        GS->MonopolySnapshot.Phase = ECityMatchPhase::InGame;
+        GS->MonopolySnapshot.ActivePlayerId = 0;
+        GS->RecentVisualEvents.Reset();
+        FCityMonopolyVisualEvent StartEv;
+        StartEv.Seq = 1;
+        StartEv.Kind = ECityMonopolyVisualEventKind::MatchStarted;
+        GS->RecentVisualEvents.Add(StartEv);
+        Hud->SyncFromGameState(); // processes MatchStarted Seq=1 once
+        Hud->OpenChanceCardModal(TEXT("KeepOpen"), TEXT("Must stay open on next frame"), false);
+        Hud->PushToastNotification(TEXT("KeepToast"), ECityToastKind::Info, 5.0);
+        Hud->SyncFromGameState(); // MatchStarted Seq=1 still in array -> must be skipped!
+        TestTrue(TEXT("MatchStarted does not close card modal on subsequent frames"), Hud->GetActiveCardModalKind() == ECityCardModalKind::ChanceCard);
+        TestEqual(TEXT("MatchStarted does not wipe toasts on subsequent frames"), Hud->GetToastCount(), 1);
+
+        // Issue #74 High #4: ViewerId < 0 in Monopoly SyncFromGameState must NOT impersonate ActivePlayerId.
+        PC->PlayerState = nullptr;
+        GS->MonopolySnapshot.SubPhase = ECityMonopolySubPhase::WaitingForRoll;
+        GS->MonopolySnapshot.ActivePlayerId = 0;
+        FCityMonopolyPlayerState M0; M0.PlayerId = 0; M0.Balance = 1500; M0.bIsActiveTurn = true;
+        GS->MonopolySnapshot.Players = { M0 };
+        Hud->SyncFromGameState();
+        TestEqual(TEXT("LocalPlayerId stays -1 when PlayerState missing"), Hud->LocalPlayerId, -1);
+        TestFalse(TEXT("Unidentified viewer cannot roll"), Hud->IsRollButtonEnabled());
+
+        // Issue #74 High #3: TriggerReturnToLobbyAction works in Monopoly Finished phase too.
+        GS->MatchPhase = ECityMatchPhase::Finished;
+        GS->MonopolySnapshot.Phase = ECityMatchPhase::Finished;
+        TestTrue(TEXT("Return to menu allowed in Monopoly Finished phase"), PC->TriggerReturnToLobbyAction());
     }
 
     World->DestroyWorld(false);

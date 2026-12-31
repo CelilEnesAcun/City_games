@@ -103,6 +103,12 @@ public:
     bool HandleMonopolyTrade(const FCityMonopolyTradeOffer& Offer, FString& OutError);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
+    bool HandleMonopolyProposeTrade(int32 ProposerId, const FCityMonopolyTradeOffer& Offer, FString& OutError);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
+    bool HandleMonopolyRespondTrade(int32 ResponderId, bool bAccept, FString& OutError);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
     bool HandleMonopolyTransferCashToTeammate(int32 FromId, int32 ToId, int32 Amount, FString& OutError);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")

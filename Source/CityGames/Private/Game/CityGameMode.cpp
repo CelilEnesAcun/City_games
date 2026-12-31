@@ -149,6 +149,8 @@ struct FCityMonopolyRuntimeState
 {
     bool bActive = false;
     CityGames::FMonopolySession Session;
+    FCityMonopolyPendingTradeOffer PendingTradeOffer;
+    TMap<int32, FString> DisplayNameOverrides;
 };
 
 ACityGameMode::ACityGameMode()
@@ -388,19 +390,63 @@ bool ACityGameMode::RegisterLanPlayer(const FString& PlayerName, bool bAsHost, i
 
 bool ACityGameMode::SetRegisteredPlayerDisplayName(int32 PlayerId, const FString& NewDisplayName)
 {
-    if (!AuthState || PlayerId < 0)
-    {
-        return false;
-    }
-
-    // Bug Hunter #2: Display names can only change before the match begins.
-    if (AuthState->MatchPhase != ECityMatchPhase::Lobby && AuthState->MatchPhase != ECityMatchPhase::MainMenu)
+    if (PlayerId < 0)
     {
         return false;
     }
 
     const FString CleanName = UCityProfileSubsystem::SanitizeDisplayName(NewDisplayName);
     if (CleanName.IsEmpty())
+    {
+        return false;
+    }
+
+    if (MonopolyState && MonopolyState->bActive)
+    {
+        if (MonopolyState->Session.GetPhase() != CityGames::EMonopolySessionPhase::Lobby)
+        {
+            return false;
+        }
+        const CityGames::FMonopolyHudSnapshot Snap = MonopolyState->Session.BuildHudSnapshot(-1);
+        bool bFound = false;
+        for (const auto& P : Snap.Players)
+        {
+            if (P.PlayerId == PlayerId)
+            {
+                bFound = true;
+                break;
+            }
+        }
+        if (!bFound)
+        {
+            return false;
+        }
+        MonopolyState->DisplayNameOverrides.Add(PlayerId, CleanName);
+        if (UWorld* World = GetWorld())
+        {
+            for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+            {
+                if (APlayerController* PC = It->Get())
+                {
+                    if (ACityPlayerState* PS = PC->GetPlayerState<ACityPlayerState>(); PS && PS->CityPlayerId == PlayerId)
+                    {
+                        PS->SetPlayerName(CleanName);
+                        break;
+                    }
+                }
+            }
+        }
+        SyncMonopolyToGameState();
+        return true;
+    }
+
+    if (!AuthState)
+    {
+        return false;
+    }
+
+    // Bug Hunter #2: Display names can only change before the match begins.
+    if (AuthState->MatchPhase != ECityMatchPhase::Lobby && AuthState->MatchPhase != ECityMatchPhase::MainMenu)
     {
         return false;
     }
@@ -1495,6 +1541,7 @@ bool ACityGameMode::UnregisterMonopolyPlayer(int32 PlayerId)
     {
         return false;
     }
+    MonopolyState->DisplayNameOverrides.Remove(PlayerId);
     SyncMonopolyToGameState();
     return true;
 }
@@ -1539,6 +1586,7 @@ bool ACityGameMode::StartMonopolyMatch(int32 RequestingPlayerId, FString& OutErr
         return false;
     }
 
+    MonopolyState->PendingTradeOffer = FCityMonopolyPendingTradeOffer();
     MonopolyState->bActive = true;
     SyncMonopolyToGameState();
     return true;
@@ -1560,6 +1608,8 @@ bool ACityGameMode::StartMonopolyDemoMatch(
 
     const int32 ClampedCount = FMath::Clamp(PlayerCount, 2, 5);
     MonopolyState->Session = CityGames::FMonopolySession();
+    MonopolyState->PendingTradeOffer = FCityMonopolyPendingTradeOffer();
+    MonopolyState->DisplayNameOverrides.Empty();
     MonopolyState->bActive = true;
 
     FCityMonopolyLobbyConfig Config;
@@ -1749,6 +1799,11 @@ bool ACityGameMode::HandleMonopolyUnmortgageProperty(int32 PlayerId, int32 TileI
 
 bool ACityGameMode::HandleMonopolyTrade(const FCityMonopolyTradeOffer& Offer, FString& OutError)
 {
+    return HandleMonopolyProposeTrade(Offer.FromPlayerId, Offer, OutError);
+}
+
+bool ACityGameMode::HandleMonopolyProposeTrade(int32 ProposerId, const FCityMonopolyTradeOffer& Offer, FString& OutError)
+{
     OutError.Reset();
     if (!MonopolyState || !MonopolyState->bActive)
     {
@@ -1756,18 +1811,93 @@ bool ACityGameMode::HandleMonopolyTrade(const FCityMonopolyTradeOffer& Offer, FS
         return false;
     }
 
+    const CityGames::FMonopolyHudSnapshot Snap = MonopolyState->Session.BuildHudSnapshot(ProposerId);
+    if (Snap.Phase != CityGames::EMonopolySessionPhase::InGame ||
+        Snap.SubPhase != CityGames::EMonopolyTurnSubPhase::PostMoveManagement)
+    {
+        OutError = TEXT("Takas yalnizca yonetim asamasinda teklif edilebilir.");
+        return false;
+    }
+    if (ProposerId < 0 || ProposerId != Snap.ActivePlayerId)
+    {
+        OutError = TEXT("Yalnizca aktif oyuncu takas teklif edebilir.");
+        return false;
+    }
+    if (Offer.ToPlayerId < 0 || Offer.ToPlayerId == ProposerId)
+    {
+        OutError = TEXT("Gecersiz takas hedef oyuncusu.");
+        return false;
+    }
+    bool bTargetValid = false;
+    for (const auto& P : Snap.Players)
+    {
+        if (P.PlayerId == Offer.ToPlayerId && !P.bBankrupt && !P.bDisconnected)
+        {
+            bTargetValid = true;
+            break;
+        }
+    }
+    if (!bTargetValid)
+    {
+        OutError = TEXT("Hedef oyuncu takas icin uygun degil.");
+        return false;
+    }
+
+    FCityMonopolyTradeOffer SafeOffer = Offer;
+    SafeOffer.FromPlayerId = ProposerId;
+    MonopolyState->PendingTradeOffer.bActive = true;
+    MonopolyState->PendingTradeOffer.Offer = MoveTemp(SafeOffer);
+    if (ACityGameState* GS = GetCityGameState())
+    {
+        GS->PendingMonopolyTrade = MonopolyState->PendingTradeOffer;
+        GS->LastStatusBanner = FString::Printf(TEXT("P%d -> P%d takas teklifi gonderdi (onay bekleniyor)."), ProposerId, Offer.ToPlayerId);
+    }
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyRespondTrade(int32 ResponderId, bool bAccept, FString& OutError)
+{
+    OutError.Reset();
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->PendingTradeOffer.bActive)
+    {
+        OutError = TEXT("Bekleyen takas teklifi yok.");
+        return false;
+    }
+
+    if (ResponderId != MonopolyState->PendingTradeOffer.Offer.ToPlayerId)
+    {
+        OutError = TEXT("Yalnizca teklif edilen oyuncu takasi yanitlayabilir.");
+        return false;
+    }
+
+    const FCityMonopolyTradeOffer AcceptedOffer = MonopolyState->PendingTradeOffer.Offer;
+    MonopolyState->PendingTradeOffer = FCityMonopolyPendingTradeOffer();
+    if (ACityGameState* GS = GetCityGameState())
+    {
+        GS->PendingMonopolyTrade = FCityMonopolyPendingTradeOffer();
+    }
+
+    if (!bAccept)
+    {
+        if (ACityGameState* GS = GetCityGameState())
+        {
+            GS->LastStatusBanner = FString::Printf(TEXT("P%d takas teklifini reddetti."), ResponderId);
+        }
+        return true;
+    }
+
     CityGames::FTradeOffer NativeOffer;
-    NativeOffer.FromPlayerId = Offer.FromPlayerId;
-    NativeOffer.ToPlayerId = Offer.ToPlayerId;
-    NativeOffer.OfferCash = Offer.CashFromTo;
-    NativeOffer.RequestCash = Offer.CashToFrom;
-    NativeOffer.OfferFreeJailCards = Offer.FreeJailCardsFromTo;
-    NativeOffer.RequestFreeJailCards = Offer.FreeJailCardsToFrom;
-    for (int32 TileIdx : Offer.OfferedTileIndices)
+    NativeOffer.FromPlayerId = AcceptedOffer.FromPlayerId;
+    NativeOffer.ToPlayerId = AcceptedOffer.ToPlayerId;
+    NativeOffer.OfferCash = AcceptedOffer.CashFromTo;
+    NativeOffer.RequestCash = AcceptedOffer.CashToFrom;
+    NativeOffer.OfferFreeJailCards = AcceptedOffer.FreeJailCardsFromTo;
+    NativeOffer.RequestFreeJailCards = AcceptedOffer.FreeJailCardsToFrom;
+    for (int32 TileIdx : AcceptedOffer.OfferedTileIndices)
     {
         NativeOffer.OfferTiles.push_back(TileIdx);
     }
-    for (int32 TileIdx : Offer.RequestedTileIndices)
+    for (int32 TileIdx : AcceptedOffer.RequestedTileIndices)
     {
         NativeOffer.RequestTiles.push_back(TileIdx);
     }
@@ -1817,6 +1947,7 @@ bool ACityGameMode::HandleMonopolyDeclareBankruptcy(int32 PlayerId, FString& Out
         OutError = Err.empty() ? TEXT("Iflas ilan edilemedi.") : StdUtf8ToFString(Err);
         return false;
     }
+    MonopolyState->PendingTradeOffer = FCityMonopolyPendingTradeOffer();
     SyncMonopolyToGameState();
     return true;
 }
@@ -1830,6 +1961,7 @@ bool ACityGameMode::HandleMonopolyEndTurn(int32 PlayerId, FString& OutError)
         OutError = Err.empty() ? TEXT("Tur bitirilemedi.") : StdUtf8ToFString(Err);
         return false;
     }
+    MonopolyState->PendingTradeOffer = FCityMonopolyPendingTradeOffer();
     SyncMonopolyToGameState();
     return true;
 }
@@ -1840,6 +1972,7 @@ void ACityGameMode::HandleMonopolyDisconnect(int32 PlayerId, bool bWasHost)
     {
         return;
     }
+    MonopolyState->PendingTradeOffer = FCityMonopolyPendingTradeOffer();
     MonopolyState->Session.HandlePlayerDisconnect(PlayerId, bWasHost);
     SyncMonopolyToGameState();
 }
@@ -1850,7 +1983,15 @@ FCityMonopolyHudSnapshot ACityGameMode::BuildMonopolyHudSnapshotForPlayer(int32 
     {
         return FCityMonopolyHudSnapshot();
     }
-    return ConvertMonopolySnapshot(MonopolyState->Session.BuildHudSnapshot(ViewingPlayerId), true);
+    FCityMonopolyHudSnapshot Snap = ConvertMonopolySnapshot(MonopolyState->Session.BuildHudSnapshot(ViewingPlayerId), true);
+    for (FCityMonopolyPlayerState& P : Snap.Players)
+    {
+        if (const FString* Override = MonopolyState->DisplayNameOverrides.Find(P.PlayerId))
+        {
+            P.DisplayName = *Override;
+        }
+    }
+    return Snap;
 }
 
 void ACityGameMode::SyncMonopolyToGameState()
@@ -1862,7 +2003,30 @@ void ACityGameMode::SyncMonopolyToGameState()
     }
 
     const int32 ActiveId = MonopolyState->Session.GetActivePlayerId();
-    const FCityMonopolyHudSnapshot Snap = ConvertMonopolySnapshot(MonopolyState->Session.BuildHudSnapshot(ActiveId), true);
+    FCityMonopolyHudSnapshot Snap = ConvertMonopolySnapshot(MonopolyState->Session.BuildHudSnapshot(ActiveId), true);
+    // Issue #74 High #6: during AwaitingDebtLiquidation, evaluate bCanDowngrade for the actual debtor (BuildLocalMonopolyHudSnapshot masks non-debtors).
+    if (Snap.SubPhase == ECityMonopolySubPhase::AwaitingDebtLiquidation &&
+        Snap.PendingDebt.bActive &&
+        Snap.PendingDebt.DebtorPlayerId >= 0 &&
+        Snap.PendingDebt.DebtorPlayerId != ActiveId)
+    {
+        Snap = ConvertMonopolySnapshot(MonopolyState->Session.BuildHudSnapshot(Snap.PendingDebt.DebtorPlayerId), true);
+    }
+
+    // Issue #74 Medium #8: apply lobby display name overrides.
+    for (FCityMonopolyPlayerState& P : Snap.Players)
+    {
+        if (const FString* Override = MonopolyState->DisplayNameOverrides.Find(P.PlayerId))
+        {
+            P.DisplayName = *Override;
+        }
+    }
+
+    if (Snap.Phase != ECityMatchPhase::InGame || Snap.SubPhase != ECityMonopolySubPhase::PostMoveManagement)
+    {
+        MonopolyState->PendingTradeOffer = FCityMonopolyPendingTradeOffer();
+    }
+    GS->PendingMonopolyTrade = MonopolyState->PendingTradeOffer;
 
     GS->bMonopolyModeActive = true;
     GS->MonopolySnapshot = Snap;
@@ -1902,6 +2066,31 @@ void ACityGameMode::SyncMonopolyToGameState()
         Summary.bDisconnected = P.bDisconnected;
         Summary.bIsActiveTurn = P.bIsActiveTurn;
         GS->PlayerSummaries.Add(MoveTemp(Summary));
+    }
+
+    // Issue #74 Medium #7: keep ACityPlayerState replicated fields in sync with Monopoly snapshot.
+    for (APlayerState* BasePS : GS->PlayerArray)
+    {
+        ACityPlayerState* CityPS = Cast<ACityPlayerState>(BasePS);
+        if (!CityPS)
+        {
+            continue;
+        }
+        for (const FCityPlayerSummary& Summary : GS->PlayerSummaries)
+        {
+            if (Summary.PlayerId == CityPS->CityPlayerId)
+            {
+                CityPS->TileIndex = Summary.TileIndex;
+                CityPS->Balance = Summary.Balance;
+                CityPS->OwnedPropertyCount = Summary.OwnedPropertyCount;
+                CityPS->PropertyValue = Summary.PropertyValue;
+                CityPS->NetWorth64 = Summary.NetWorth;
+                CityPS->bIsHost = Summary.bIsHost;
+                CityPS->bBankrupt = Summary.bBankrupt;
+                CityPS->bDisconnected = Summary.bDisconnected;
+                break;
+            }
+        }
     }
 
     GS->PendingOffer = FCityPendingOffer{};
