@@ -170,12 +170,19 @@ private:
     UPROPERTY()
     TObjectPtr<UStaticMesh> CachedCityMeshLondra;
 
+    UPROPERTY()
+    TMap<int32, TObjectPtr<UStaticMesh>> CachedWorldTourCityMeshes;
+
+    UPROPERTY()
+    TMap<int32, TObjectPtr<UStaticMesh>> CachedBuildingTierMeshes;
+
     UPROPERTY(Transient)
     TArray<FCityPlayerSummary> LastSyncedSummaries;
 
     bool bHasShowcasePawns = false;
     bool bShowcaseFiveOnSameTile = false;
     bool bCityMeshFallbackAttempted[3] = { false, false, false };
+    TSet<int32> AttemptedCityMeshFallbacks;
     int32 LastCameraViewportWidth = 0;
     int32 LastCameraViewportHeight = 0;
 };

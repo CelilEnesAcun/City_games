@@ -317,8 +317,13 @@ bool FCityGamesWorldTourLandmarksTest::RunTest(const FString&)
     Board->TileHeight = 20.0;
     Board->RebuildBoard();
 
-    TestEqual(TEXT("Three World Tour city landmarks spawned"), Board->GetCityLandmarkCount(), 3);
-    const int32 ExpectedTiles[3] = { 19, 32, 34 };
+    TestEqual(TEXT("All 22 World Tour city landmarks spawned"), Board->GetCityLandmarkCount(), 22);
+    const int32 ExpectedTiles[22] = {
+         1,  3,  6,  8,  9,
+        11, 13, 14, 16, 18, 19,
+        21, 23, 24, 26, 27, 29,
+        31, 32, 34, 37, 39
+    };
     const double HalfTile = Board->GetTileSize() * 0.5;
     constexpr double PawnRadius = 22.0;
 
@@ -363,19 +368,26 @@ bool FCityGamesWorldTourLandmarksTest::RunTest(const FString&)
     const FName FirstIstanbulName = FirstIstanbulComp ? FirstIstanbulComp->GetFName() : NAME_None;
     Board->RebuildBoard();
     Board->RebuildBoard();
-    TestEqual(TEXT("Repeated RebuildBoard keeps three landmarks"), Board->GetCityLandmarkCount(), 3);
-    TestEqual(TEXT("Repeated RebuildBoard keeps three labels"), Board->CityLabelComponents.Num(), 3);
+    TestEqual(TEXT("Repeated RebuildBoard keeps 22 landmarks"), Board->GetCityLandmarkCount(), 22);
+    TestEqual(TEXT("Repeated RebuildBoard keeps 22 labels"), Board->CityLabelComponents.Num(), 22);
     TestEqual(TEXT("Repeated RebuildBoard reuses tile 19 component"), Board->CityLandmarkComponents.FindRef(19).Get(), FirstIstanbulComp);
 
     Board->ClearCityLandmarks();
     TestEqual(TEXT("ClearCityLandmarks empties landmarks"), Board->GetCityLandmarkCount(), 0);
     Board->RebuildBoard();
-    TestEqual(TEXT("RebuildBoard after Clear recreates three landmarks"), Board->GetCityLandmarkCount(), 3);
+    TestEqual(TEXT("RebuildBoard after Clear recreates 22 landmarks"), Board->GetCityLandmarkCount(), 22);
     UStaticMeshComponent* RecreatedIstanbulComp = Board->CityLandmarkComponents.FindRef(19).Get();
     if (TestNotNull(TEXT("Recreated tile 19 component valid"), RecreatedIstanbulComp))
     {
         TestTrue(TEXT("Recreated tile 19 component has unique FName before GC"), RecreatedIstanbulComp->GetFName() != FirstIstanbulName);
     }
+
+    Board->TileHeight = 0.0;
+    Board->RebuildCityLandmarks();
+    TestEqual(TEXT("Non-positive TileHeight clears all 22 landmarks"), Board->GetCityLandmarkCount(), 0);
+    Board->TileHeight = 20.0;
+    Board->RebuildCityLandmarks();
+    TestEqual(TEXT("Restored TileHeight rebuilds all 22 landmarks"), Board->GetCityLandmarkCount(), 22);
 
     return true;
 }
