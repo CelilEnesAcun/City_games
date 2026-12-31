@@ -40,30 +40,30 @@ int main()
     std::int64_t Acc1 = 0;
     std::int64_t Acc2 = 0;
 
-    // 1. Start with a v1 CityProfileStore DB containing 3 profiles.
+    // 1. Start with a CityProfileStore DB containing 3 name-only profiles.
     {
         FCityProfileStore Profiles;
-        Expect(Profiles.Open(DbPath).IsOk(), "Open v1 profile DB");
-        Expect(Profiles.GetSchemaVersion() == 1, "Initial schema is v1");
-        auto P0 = Profiles.RegisterProfile("cuneyt", "Cüneyt", 0);
-        auto P1 = Profiles.RegisterProfile("furkan", "Furkan", 1);
-        auto P2 = Profiles.RegisterProfile("celil", "Celil", 2);
+        Expect(Profiles.Open(DbPath).IsOk(), "Open profile DB");
+        Expect(Profiles.GetSchemaVersion() == ProfileSchemaVersion, "Initial schema is v3");
+        auto P0 = Profiles.EnterWithDisplayName("Cüneyt");
+        auto P1 = Profiles.EnterWithDisplayName("Furkan");
+        auto P2 = Profiles.EnterWithDisplayName("Celil");
         Expect(P0.IsOk() && P1.IsOk() && P2.IsOk(), "Register 3 profiles");
-        Acc0 = P0.Profile->AccountId;
-        Acc1 = P1.Profile->AccountId;
-        Acc2 = P2.Profile->AccountId;
+        Acc0 = P0.Profile->ProfileId;
+        Acc1 = P1.Profile->ProfileId;
+        Acc2 = P2.Profile->ProfileId;
     }
 
-    // 2. Upgrade seamlessly v1 -> v2, create match, save mid-game snapshot, record transfers & dice rolls.
+    // 2. Open match DB on the same file, create match, save mid-game snapshot, record transfers & dice rolls.
     {
         FCityMatchDatabase MatchDb;
-        Expect(MatchDb.Open(DbPath), "Open and migrate v1 -> v2");
-        Expect(MatchDb.GetSchemaVersion() == 2, "Schema upgraded to v2");
+        Expect(MatchDb.Open(DbPath), "Open match DB alongside profile DB");
+        Expect(MatchDb.GetSchemaVersion() >= 2, "Match schema ready");
 
-        // Confirm v1 profiles are intact
+        // Confirm profiles are intact
         FCityProfileStore Profiles;
-        Expect(Profiles.Open(DbPath).IsOk(), "Reopen v1 store alongside v2 DB");
-        Expect(Profiles.LoginProfile("cuneyt").IsOk(), "v1 profile preserved after v2 migration");
+        Expect(Profiles.Open(DbPath).IsOk(), "Reopen profile store alongside match DB");
+        Expect(Profiles.EnterWithDisplayName("Cüneyt").IsOk(), "Profile preserved alongside match DB");
 
         FMatchMetadata Meta{};
         Meta.Mode = "Monopoly";

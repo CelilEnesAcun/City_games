@@ -1,34 +1,25 @@
-# Oyuncu Profili & Maç Veritabanı Entegrasyon Rehberi (Issue #54 — v1 + v2)
+# Oyuncu Profili & Maç Veritabanı Entegrasyon Rehberi (Sadeleştirilmiş v3)
 
-> **Ekip kararı:** Yerel LAN kullanımı için hesaplar **parolasız** çalışır; şifre/oturum belirteci saklanmaz ve replike edilmez. Oyuncu istediği zaman görünen adını (`DisplayName`), yerel profil kimliğini (`ProfileHandle`) ve lobide maç koltuk numarasını (`MatchPlayerId`, `0..4`) değiştirebilir.
->
-> **v2 güncellemesi:** Sunucu belleğinde (RAM) tutulan güncel maç durumu (bakiye, konum, hapis, arsa sahiplikleri, bina kademeleri, ipotek) ve maç sonu istatistikleri artık aynı SQLite dosyasında kalıcı olarak saklanır.
+> **Güncel ekip kararı:**
+> - **Hesap oluşturma, hesap kimliği (`profile_handle`) ve parola YOK.** Girişte yalnızca **görünen ad (`DisplayName`)** tutulur (`EnterWithDisplayName`).
+> - **Masa/koltuk seçimi YOK.** Oyuncu numaraları **`1, 2, 3, 4, 5`** olarak atanır ve maç başladığında **sıra rastgele dağıtılır** (`StartMatchAndShuffleOrder`).
+> - **En az 2 kişiyle başlar** (`2..5`); odanın tamamen dolmasına gerek yoktur.
+> - **Takım sistemi yalnızca gruplu modda (`Teams2v2`) aktiftir**; oyuncular maç öncesi **Takım 1 ↔ Takım 2** geçişi yapabilir (`SwitchTeam`).
 
 ## 1. Dosyalar
-- [`Shared/CityProfileStore.h`](../Shared/CityProfileStore.h) — SQLite `v1` profil deposu (`FCityProfileStore`) ve lobi koltuk bağlayıcısı (`FProfileLobbyRegistry`).
-- [`Shared/CityMatchDatabase.h`](../Shared/CityMatchDatabase.h) — SQLite `v2` maç kayıt/devam (`SaveMatchSnapshot` / `LoadMatchSnapshot`) ve maç sonu analiz deposu (`FCityMatchDatabase`, `BuildMatchEndAnalytics`).
-- [`Tests/CityProfileStoreTests.cpp`](../Tests/CityProfileStoreTests.cpp) — Profil, Türkçe karakter ve koltuk değiştirme testleri.
-- [`Tests/CityMatchDatabaseTests.cpp`](../Tests/CityMatchDatabaseTests.cpp) — `v1 → v2` migrasyon, çökme sonrası devam ve maç sonu istatistik testleri.
+- [`Shared/CityProfileStore.h`](../Shared/CityProfileStore.h) — SQLite `v3` isim bazlı profil deposu (`FCityProfileStore`) ve `1..5` / rastgele sıra / takım geçişli lobi yöneticisi (`FProfileLobbyRegistry`).
+- [`Shared/CityMatchDatabase.h`](../Shared/CityMatchDatabase.h) — SQLite `v2` canlı maç kaydı (`SaveMatchSnapshot` / `LoadMatchSnapshot`) ve maç sonu istatistikleri (`BuildMatchEndAnalytics`).
+- [`Tests/CityProfileStoreTests.cpp`](../Tests/CityProfileStoreTests.cpp) ve [`Tests/CityMatchDatabaseTests.cpp`](../Tests/CityMatchDatabaseTests.cpp).
 
-## 2. Veritabanı Şeması (`Saved/Profiles/city_profiles.sqlite3`, `WAL` modu)
+## 2. Lobi & Profil Akışı (`#56`, `#57`)
+1. Oyuncu adını girer → `Store.EnterWithDisplayName(DisplayName)` (varsa mevcut kaydı yükler, yoksa otomatik oluşturur; Türkçe `ÇĞİÖŞÜçğıöşü` tam destekli).
+2. İsterse `Store.UpdateDisplayName(ProfileId, NewName)` ile adını değiştirir.
+3. Odaya girer → `Lobby.JoinLobby(Profile, &PlayerNumber)` (`PlayerNumber` = `1..5`).
+4. **Bireysel (`FreeForAll`):** `2..5` oyuncu ile `Lobby.CanStartMatch() == true`. Takım yoktur (`TeamId = 0`).
+5. **Gruplu (`Teams2v2`):** Oyuncular `Lobby.SwitchTeam(PlayerNumber, 1|2)` ile takımlar arası geçiş yapabilir; `2 vs 2` tamamlandığında başlar.
+6. Maç başlarken `Lobby.StartMatchAndShuffleOrder(Seed, &TurnOrderPlayerNumbers)` sırayı rastgele karıştırıp `1..N` sırasını atar.
 
-| Sürüm | Tablo | İçerik |
-| :--- | :--- | :--- |
-| `v1` | `schema_migrations` | Uygulanan şema sürümleri (`1`, `2`) |
-| `v1` | `accounts` | `account_id`, benzersiz `profile_handle`, UTF-8 `display_name`, `preferred_match_player_id` |
-| `v2` | `matches` | Maç üst verisi (`mode`, `theme`, `play_mode`, `status`, `round_number`, `max_rounds`, `active_player_id`, `winner_player_id`, `end_reason`) |
-| `v2` | `match_players` | Anlık oyuncu durumu (bakiye, net servet, kare, hapis, iflas, kopma, sıralama) |
-| `v2` | `match_properties` | Arsa sahipliği, bina kademesi (`0=Arsa, 1=Ev, 2=Apartman, 3=Site, 4=Gökdelen`), ipotek |
-| `v2` | `match_transfers` | Her para transferi (`from_player_id`, `to_player_id`, `-1=Banka`, `category`, `amount`, `tile_index`) |
-| `v2` | `match_dice_rolls` | Her zar atışı (`die1`, `die2`, `dice_sum`, `is_double`, `steps_moved`, `from_tile`, `to_tile`) |
-
-## 3. Maç Sonu İstatistikleri (`BuildMatchEndAnalytics`)
-Oyun sonunda **Furkan (`#56`, `#57`)** doğrudan `FMatchEndAnalytics` yapısını ekrana basabilir:
-- **Kim kime ne kadar ödedi:** `PairwisePayments` (`FromDisplayName → ToDisplayName`, toplam tutar ve ödeme sayısı, en yüksekten düşüğe sıralı).
-- **Oyuncu bazında:** Toplam harcanan (`TotalSpent`), toplam kazanılan (`TotalEarned`), ödenen vergi (`TotalTaxPaid`), ödenen/alınan kira (`TotalRentPaid` / `TotalRentReceived`), bina sayıları (`Houses`/`Apartments`/`Complexes`/`Skyscrapers`), gidilen kare sayısı (`TotalTilesMoved`), çift zar sayısı, **en çok ve en az atılan zar toplamı** (`MostRolledSum` / `LeastRolledSum` + `DiceSumHistogram[2..12]`).
-- **Maç geneli:** Toplam vergi, toplam kira hacmi, toplam gidilen kare, en yüksek tek kira ödemesi (`HighestRentPayment`) ve genel zar dağılımı.
-
-## 4. Bağımsız Derleme ve Test (Ubuntu / GCC)
+## 3. Bağımsız Test Komutları
 ```bash
 g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -IShared Tests/CityProfileStoreTests.cpp -lsqlite3 -o /tmp/CityProfileStoreTests && /tmp/CityProfileStoreTests
 g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -IShared Tests/CityMatchDatabaseTests.cpp -lsqlite3 -o /tmp/CityMatchDatabaseTests && /tmp/CityMatchDatabaseTests
