@@ -816,6 +816,10 @@ void ABoardGenerator::RebuildCityLandmarks()
                 TileHeight));
             MeshComp->SetRelativeRotation(FRotator(0.0f, YawDeg, 0.0f));
             MeshComp->SetRelativeScale3D(FVector(ScaleRatio));
+            const bool bCoveredBySkyscraper =
+                (TileBuildingTiers.FindRef(Spec.TileIndex) == ECityBuildingTier::Skyscraper) &&
+                TileBuildingComponents.Contains(Spec.TileIndex);
+            MeshComp->SetVisibility(!bCoveredBySkyscraper);
         }
 
         UTextRenderComponent* LabelComp = nullptr;
@@ -902,6 +906,14 @@ void ABoardGenerator::ClearTileBuildingsAndMarkers()
     TileBuildingMaterials.Empty();
     TileBuildingTiers.Empty();
 
+    for (auto& Pair : CityLandmarkComponents)
+    {
+        if (Pair.Value && IsValid(Pair.Value))
+        {
+            Pair.Value->SetVisibility(true);
+        }
+    }
+
     for (auto& Pair : TileMortgageMarkers)
     {
         if (Pair.Value && IsValid(Pair.Value))
@@ -971,6 +983,10 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
             TileBuildingComponents.Remove(TileIndex);
         }
         TileBuildingMaterials.Remove(TileIndex);
+        if (TObjectPtr<UStaticMeshComponent>* BaseLandmark = CityLandmarkComponents.Find(TileIndex); BaseLandmark && *BaseLandmark && IsValid(*BaseLandmark))
+        {
+            (*BaseLandmark)->SetVisibility(true);
+        }
         return;
     }
 
@@ -1045,9 +1061,17 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
         Comp->SetRelativeRotation(FRotator(0.0f, YawDeg, 0.0f));
         Comp->SetRelativeScale3D(FVector(ScaleRatio));
         Comp->EmptyOverrideMaterials();
+        if (TObjectPtr<UStaticMeshComponent>* BaseLandmark = CityLandmarkComponents.Find(TileIndex); BaseLandmark && *BaseLandmark && IsValid(*BaseLandmark))
+        {
+            (*BaseLandmark)->SetVisibility(!LandmarkMesh);
+        }
     }
     else
     {
+        if (TObjectPtr<UStaticMeshComponent>* BaseLandmark = CityLandmarkComponents.Find(TileIndex); BaseLandmark && *BaseLandmark && IsValid(*BaseLandmark))
+        {
+            (*BaseLandmark)->SetVisibility(true);
+        }
         double SizeXY = 0.24 * (TileSize / 200.0);
         double HeightZ = 0.28 * (TileSize / 200.0);
         FLinearColor TierColor(0.18f, 0.72f, 0.36f); // House: emerald
@@ -1162,6 +1186,14 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
 {
     for (const FCityMonopolyVisualEvent& Ev : Events)
     {
+        if (Ev.Kind == ECityMonopolyVisualEventKind::MatchStarted)
+        {
+            ClearTileBuildingsAndMarkers();
+            LastDrawnCardId = -1;
+            LastProcessedVisualEventSeq = Ev.Seq;
+            continue;
+        }
+
         if (Ev.Seq > 0 && Ev.Seq <= LastProcessedVisualEventSeq)
         {
             continue;
@@ -1195,7 +1227,6 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
             UE_LOG(LogTemp, Log, TEXT("ABoardGenerator CardDrawn id=%d msg=%s"), Ev.CardId, *Ev.Message);
             break;
         case ECityMonopolyVisualEventKind::PawnMoved:
-        case ECityMonopolyVisualEventKind::PassedStart:
         case ECityMonopolyVisualEventKind::PlayerJailed:
             if (TObjectPtr<ACityPawn>* PawnPtr = VisualPawns.Find(Ev.PrimaryPlayerId); PawnPtr && *PawnPtr && IsValid(*PawnPtr))
             {
