@@ -148,7 +148,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout")
     double VerticalFovDeg = 50.0;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout", meta = (ClampMin = "0.0", ClampMax = "0.85"))
     double SafeMarginRatio = 0.14;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout")

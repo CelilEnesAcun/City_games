@@ -78,6 +78,13 @@ bool FCityGamesBoardGeneratorBuildAndResizeTest::RunTest(const FString&)
     const double RestoredWideZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
     TestEqual(TEXT("Camera Z restored on switch back to 1280x720"), RestoredWideZ, WideCamZ, 1e-3);
 
+    // Issue #42 (2): SafeMarginRatio > 0.85 must not hit FMath::Clamp Min > Max on narrow viewports.
+    Board->SafeMarginRatio = 0.95;
+    Board->UpdateCameraForViewport(720, 960);
+    const double ClampedNarrowZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    TestTrue(TEXT("SafeMarginRatio > 0.85 produces finite positive camera Z"), FMath::IsFinite(ClampedNarrowZ) && ClampedNarrowZ > 0.0);
+    Board->SafeMarginRatio = 0.14;
+
     // Issue #15: invalid BaseThickness must not wipe existing 40 tiles.
     for (const double BadThickness : { 0.0, -5.0, std::numeric_limits<double>::quiet_NaN() })
     {
@@ -376,6 +383,14 @@ bool FCityGamesWorldTourLandmarksTest::RunTest(const FString&)
     {
         TestTrue(TEXT("Recreated tile 19 component has unique FName before GC"), RecreatedIstanbulComp->GetFName() != FirstIstanbulName);
     }
+
+    // Issue #42 (3): non-positive TileHeight clears landmarks instead of burying models at Z <= 0.
+    Board->TileHeight = 0.0;
+    Board->RebuildCityLandmarks();
+    TestEqual(TEXT("Non-positive TileHeight clears city landmarks"), Board->GetCityLandmarkCount(), 0);
+    Board->TileHeight = 20.0;
+    Board->RebuildCityLandmarks();
+    TestEqual(TEXT("Restored TileHeight rebuilds three landmarks"), Board->GetCityLandmarkCount(), 3);
 
     return true;
 }
