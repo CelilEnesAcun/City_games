@@ -10,7 +10,8 @@
 - [x] [UE 5.6.1 projesi](https://github.com/CelilEnesAcun/City_games/pull/5), [oyun akışı](https://github.com/CelilEnesAcun/City_games/pull/12) ve [harita ile test kayıtları](https://github.com/CelilEnesAcun/City_games/pull/17) ana dalda.
 - [x] Tekrar başlatma koruması, lobi değişiminde benzersiz piyonlar, kayıt karşılaştırma aracı ve kayıtları yeniden oynatan test bu dala eklendi.
 - [ ] Yeni kodu UE 5.6.1 ile derle ve [Celil'in test listesini](Celil.md) tamamla.
-- [ ] [PR #21](https://github.com/CelilEnesAcun/City_games/pull/21) ile paketleme düzeltmesini birlikte dene. Yeni bir Win64 Development paketi üret. DirectX 12'deki siyah görüntü sorunu açık.
+- [x] [PR #21](https://github.com/CelilEnesAcun/City_games/pull/21) paketleme düzeltmesi bu dala alındı. [Yayımlanmış pakette](Evidence/Win64-Paket-Kontrolu.md) yerel bağlantı ve grafik modları denendi.
+- [ ] Güncel daldan yeni bir Win64 Development paketi üret. DirectX 12'deki siyah görüntü sorununu yeniden kontrol et.
 - [ ] [İki fiziksel PC testi](LanTesti.md) ve 4–5 oyunculu gerçek oturum için sonuç kaydet.
 
 ## Kabul ölçütleri
