@@ -10,8 +10,10 @@ class UCameraComponent;
 class UDirectionalLightComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class USceneComponent;
 class USkyLightComponent;
+class UStaticMesh;
 class UStaticMeshComponent;
 class UTextRenderComponent;
 
@@ -24,6 +26,7 @@ public:
     ABoardGenerator();
 
     virtual void OnConstruction(const FTransform& Transform) override;
+    virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void Destroyed() override;
 
@@ -131,6 +134,12 @@ public:
     double AspectRatio = 16.0 / 9.0;
 
 private:
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CachedCubeMesh;
+
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> CachedBaseShapeMaterial;
+
     UPROPERTY(Transient)
     TArray<FCityPlayerSummary> LastSyncedSummaries;
 

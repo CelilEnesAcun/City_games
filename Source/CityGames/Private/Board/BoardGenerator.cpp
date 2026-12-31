@@ -12,6 +12,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Pawn/CityPawn.h"
+#include "UObject/ConstructorHelpers.h"
 
 #include "CityBoardView.h"
 
@@ -93,11 +94,29 @@ ABoardGenerator::ABoardGenerator()
     CornerLabel10 = InitCornerLabel(TEXT("CornerLabel10"), FColor(20, 24, 30));
     CornerLabel20 = InitCornerLabel(TEXT("CornerLabel20"), FColor(20, 24, 30));
     CornerLabel30 = InitCornerLabel(TEXT("CornerLabel30"), FColor(20, 24, 30));
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMeshFinder(CubeMeshPath);
+    if (CubeMeshFinder.Succeeded())
+    {
+        CachedCubeMesh = CubeMeshFinder.Object;
+    }
+
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> BaseMatFinder(BasicMaterialPath);
+    if (BaseMatFinder.Succeeded())
+    {
+        CachedBaseShapeMaterial = BaseMatFinder.Object;
+    }
 }
 
 void ABoardGenerator::OnConstruction(const FTransform& Transform)
 {
     Super::OnConstruction(Transform);
+    RebuildBoard();
+}
+
+void ABoardGenerator::BeginPlay()
+{
+    Super::BeginPlay();
     RebuildBoard();
 }
 
@@ -151,8 +170,8 @@ void ABoardGenerator::RebuildBoard()
         StartCornerISM->ClearInstances();
     }
 
-    UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
-    UMaterialInterface* BaseShapeMat = LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+    UStaticMesh* CubeMesh = CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
+    UMaterialInterface* BaseShapeMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
 
     UMaterialInstanceDynamic* BaseDynMat = EnsureDynamicMaterial(
         this,
