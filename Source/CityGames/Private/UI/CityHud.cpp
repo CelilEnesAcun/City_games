@@ -248,9 +248,24 @@ void ACityHud::SyncFromGameState()
 {
     UWorld* World = GetWorld();
     const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
-    if (!GS || GS->MatchPhase == ECityMatchPhase::MainMenu)
+    if (!GS)
     {
         return;
+    }
+
+    if (GS->MatchPhase == ECityMatchPhase::MainMenu)
+    {
+        if (bShowEndScreen || bPurchaseModalOpen || bRentModalOpen || EndReason != ECityEndReason::Ongoing || SortedStandings.Num() > 0)
+        {
+            TriggerReturnToMainMenu();
+            LastSyncedStateHash = 0;
+        }
+        return;
+    }
+
+    if (bRentModalOpen && RentModalExpireWorldTime > 0.0 && World->GetTimeSeconds() >= RentModalExpireWorldTime)
+    {
+        CloseRentModal();
     }
 
     ActivePlayerId = GS->ActivePlayerId;
@@ -263,25 +278,9 @@ void ACityHud::SyncFromGameState()
         bRollButtonEnabled = PC->CanLocalPlayerRoll(GS);
     }
 
-    if (GS->MatchPhase == ECityMatchPhase::Finished)
-    {
-        if (!bShowEndScreen || EndReason != GS->EndReason || SortedStandings.Num() != GS->PlayerSummaries.Num())
-        {
-            ApplyEndGameSnapshot(GS->EndReason, GS->PlayerSummaries);
-        }
-        return;
-    }
-
-    if (bShowEndScreen || EndReason != ECityEndReason::Ongoing)
-    {
-        bShowEndScreen = false;
-        bReturnToMenuEnabled = false;
-        EndReason = ECityEndReason::Ongoing;
-        WinnerPlayerId = -1;
-        LastSyncedStateHash = 0;
-    }
-
     uint32 StateHash = GetTypeHash(static_cast<uint8>(GS->MatchPhase));
+    StateHash = HashCombine(StateHash, GetTypeHash(static_cast<uint8>(GS->EndReason)));
+    StateHash = HashCombine(StateHash, GetTypeHash(GS->WinnerPlayerId));
     StateHash = HashCombine(StateHash, GetTypeHash(GS->ActivePlayerId));
     StateHash = HashCombine(StateHash, GetTypeHash(GS->CompletedTurns));
     StateHash = HashCombine(StateHash, GetTypeHash(GS->LastDie1));
@@ -303,17 +302,34 @@ void ACityHud::SyncFromGameState()
         StateHash = HashCombine(StateHash, GetTypeHash(Summary.bIsActiveTurn ? 1 : 0));
     }
 
+    if (GS->MatchPhase == ECityMatchPhase::Finished)
+    {
+        if (!bShowEndScreen || EndReason != GS->EndReason || StateHash != LastSyncedStateHash || SortedStandings.Num() != GS->PlayerSummaries.Num())
+        {
+            LastSyncedStateHash = StateHash;
+            ApplyEndGameSnapshot(GS->EndReason, GS->PlayerSummaries);
+        }
+        return;
+    }
+
+    if (bShowEndScreen || EndReason != ECityEndReason::Ongoing)
+    {
+        bShowEndScreen = false;
+        bReturnToMenuEnabled = false;
+        EndReason = ECityEndReason::Ongoing;
+        WinnerPlayerId = -1;
+        LastSyncedStateHash = 0;
+    }
+
     if (StateHash != LastSyncedStateHash || SortedStandings.Num() != GS->PlayerSummaries.Num())
     {
         LastSyncedStateHash = StateHash;
         SortedStandings = GS->PlayerSummaries;
-        if (!bRentModalOpen)
-        {
-            BannerMessage = GS->LastStatusBanner;
-        }
+        BannerMessage = GS->LastStatusBanner;
     }
 
-    if (GS->PendingOffer.bVisible)
+    const bool bIsLocalPlayersTurn = (LocalPlayerId >= 0 && LocalPlayerId == ActivePlayerId);
+    if (GS->PendingOffer.bVisible && bIsLocalPlayersTurn)
     {
         OpenPurchaseModal(GS->PendingOffer);
     }
@@ -437,12 +453,15 @@ void ACityHud::DrawHUD()
         const FString StatusTag = Player.bDisconnected
             ? TEXT(" [Koptu]")
             : (Player.bBankrupt ? TEXT(" [Iflas]") : TEXT(""));
+        const FString RowPrefix = bShowEndScreen
+            ? FString::Printf(TEXT("%d."), Index + 1)
+            : FString::Printf(TEXT("[P%d]"), Player.PlayerId);
         DrawPanelText(
             Canvas,
             Font,
             FString::Printf(
-                TEXT("%d. %s | Nakit: %d | Servet: %lld%s"),
-                Index + 1,
+                TEXT("%s %s | Nakit: %d | Servet: %lld%s"),
+                *RowPrefix,
                 *Player.DisplayName,
                 Player.Balance,
                 static_cast<long long>(Player.NetWorth),
@@ -545,7 +564,8 @@ void ACityHud::DrawHUD()
         {
             DrawPanelText(Canvas, Font, TEXT("KIRA BILDIRIMI"), TextAccent, Zones.ModalDialogZone.X + Pad, ModalY, ModalMaxW, ModalMaxY);
             ModalY += LineStep;
-            DrawPanelText(Canvas, Font, BannerMessage, TextPrimary, Zones.ModalDialogZone.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+            const FString& DisplayRentText = RentModalMessage.IsEmpty() ? BannerMessage : RentModalMessage;
+            DrawPanelText(Canvas, Font, DisplayRentText, TextPrimary, Zones.ModalDialogZone.X + Pad, ModalY, ModalMaxW, ModalMaxY);
         }
     }
 }
@@ -603,13 +623,21 @@ void ACityHud::OpenRentModal(const FString& Banner)
     bPurchaseModalOpen = false;
     ActiveOffer = FCityPendingOffer();
     bRentModalOpen = true;
-    BannerMessage = Banner;
+    RentModalMessage = Banner;
+    RentModalExpireWorldTime = GetWorld() ? (GetWorld()->GetTimeSeconds() + 4.0) : 0.0;
+}
+
+void ACityHud::CloseRentModal()
+{
+    bRentModalOpen = false;
+    RentModalMessage.Empty();
+    RentModalExpireWorldTime = 0.0;
 }
 
 void ACityHud::CloseAllModals()
 {
     bPurchaseModalOpen = false;
-    bRentModalOpen = false;
+    CloseRentModal();
     ActiveOffer = FCityPendingOffer();
 }
 
@@ -676,6 +704,8 @@ void ACityHud::TriggerReturnToMainMenu()
     const TArray<FCityPlayerSummary> EmptyPlayers;
     ApplySharedScreenToHud(*this, ResetState, EmptyPlayers);
     BannerMessage.Empty();
+    RentModalMessage.Empty();
+    RentModalExpireWorldTime = 0.0;
     SortedStandings.Empty();
     ActiveOffer = FCityPendingOffer();
     LastServerDie1 = 0;
