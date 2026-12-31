@@ -82,6 +82,7 @@ namespace
             assert(Session.GetSubPhase() == EMonopolyTurnSubPhase::AwaitingBuyDecision);
             assert(Session.DecidePurchase(P0, false, Err)); // Pas -> açık artırma
             assert(Session.GetSubPhase() == EMonopolyTurnSubPhase::AwaitingAuctionBids);
+            assert(!Session.SubmitAuctionBid(P1, 1, Err));  // PurchasePrice/2 (30) altında para basma açığı engellendi
             assert(Session.SubmitAuctionBid(P1, 45, Err));
             assert(!Session.SubmitAuctionBid(P1, 55, Err)); // En yüksek teklif sahibi kendine karşı artıramaz
             assert(!Session.PassAuction(P1, Err));          // En yüksek teklif sahibi çekilip ucuza kapatamaz
@@ -266,6 +267,41 @@ namespace
             assert(Session.GetSubPhase() == EMonopolyTurnSubPhase::WaitingForRoll);
             assert(!Session.BuildHudSnapshot(P0).ActiveAuction.bActive);
             assert(HasEvent(Session.ConsumeVisualEvents(), EMonopolyVisualEventKind::AuctionResolved));
+            // Kopan oyuncu artık hiçbir açık artırma/tur işlemi yapamamalı
+            assert(!Session.PassAuction(P1, Err));
+            assert(!Session.RollDice(P1, 1, 2, Err));
+        }
+
+        // 1b) Açık artırmada kopan non-highest oyuncu PassAuction dahil hiçbir şey yapamamalı
+        {
+            FMonopolySession Session;
+            std::string Err;
+            int P0 = -1, P1 = -1, P2 = -1, P3 = -1;
+            assert(Session.RegisterPlayer("H", true, P0, Err));
+            assert(Session.RegisterPlayer("G1", false, P1, Err));
+            assert(Session.RegisterPlayer("G2", false, P2, Err));
+            assert(Session.RegisterPlayer("G3", false, P3, Err));
+            assert(Session.StartMatch(P0, Err));
+            assert(Session.RollDice(P0, 1, 2, Err)); // #3 Kazablanka
+            assert(Session.DecidePurchase(P0, false, Err));
+            assert(Session.GetSubPhase() == EMonopolyTurnSubPhase::AwaitingAuctionBids);
+            Session.HandlePlayerDisconnect(P2, false);
+            assert(!Session.PassAuction(P2, Err));
+            assert(!Session.SubmitAuctionBid(P2, 40, Err));
+        }
+
+        // 1c) 2v2 lobisinde 2 veya 3 oyuncu varken bCanStartMatch=false olmalı
+        {
+            FMonopolySession Session;
+            std::string Err;
+            FMonopolySessionLobbyConfig Cfg;
+            Cfg.Setup = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 4, EMonopolyEconomyPreset::Classic);
+            Cfg.Setup.PlayMode = EMatchPlayMode::Teams2v2;
+            assert(Session.ConfigureLobby(Cfg, Err));
+            int P0 = -1, P1 = -1;
+            assert(Session.RegisterPlayer("H", true, P0, Err));
+            assert(Session.RegisterPlayer("G1", false, P1, Err));
+            assert(!Session.BuildHudSnapshot(P0).LocalActions.bCanStartMatch);
         }
 
         // 2) Borç tasfiyesi sırasında BuildHudSnapshot bCanDowngrade=true döner
@@ -400,7 +436,13 @@ namespace
                         const auto Snap = Session.BuildHudSnapshot(Id);
                         if (Snap.LocalActions.bCanBidAuction && (NextU32() % 3 == 0))
                         {
-                            const int Bid = Snap.ActiveAuction.HighestBid + 15;
+                            const int TileIdx = Snap.ActiveAuction.TileIndex;
+                            const int MinFloor = (TileIdx >= 0 && TileIdx < TileCount)
+                                ? (std::max)(1, Snap.Tiles[static_cast<std::size_t>(TileIdx)].PurchasePrice / 2)
+                                : 1;
+                            const int Bid = (Snap.ActiveAuction.HighestBid > 0)
+                                ? (Snap.ActiveAuction.HighestBid + 15)
+                                : MinFloor;
                             const auto* P = FindMonopolyPlayerConst(Session.GetCoreState(), Id);
                             if (P != nullptr && P->Balance >= Bid)
                             {

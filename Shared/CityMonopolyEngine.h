@@ -446,7 +446,7 @@ namespace CityGames
     };
 
     inline constexpr std::array<FCardDefinition, 12> DefaultChanceCards = {{
-        {0,  ECardDeck::Chance, "Başlangıç Meydanına İlerle", "Başlangıca git ve +200 ödül al.", ECardEffectType::AdvanceToTile, 0, 0, 0, 0, true},
+        {0,  ECardDeck::Chance, "Başlangıç Meydanına İlerle", "Başlangıca git ve geçiş ödülünü al.", ECardEffectType::AdvanceToTile, 0, 0, 0, 0, true},
         {1,  ECardDeck::Chance, "En Yakın Havalimanı", "En yakın havalimanına ilerle.", ECardEffectType::AdvanceToNearestGroup, AirportGroupId, 0, 0, 0, true},
         {2,  ECardDeck::Chance, "En Yakın Plaja Git", "En yakın plaj/sahil karesine ilerle.", ECardEffectType::AdvanceToNearestGroup, BeachGroupId, 0, 0, 0, true},
         {3,  ECardDeck::Chance, "Kodese Gir!", "Doğrudan Hapishaneye (10) git; Başlangıç ödülü yok.", ECardEffectType::GoToJail, MonopolyJailTileIndex, 0, 0, 0, false},
@@ -461,7 +461,7 @@ namespace CityGames
     }};
 
     inline constexpr std::array<FCardDefinition, 12> DefaultCommunityCards = {{
-        {0,  ECardDeck::Community, "Başlangıç Desteği", "Başlangıç karesine git ve +200 ödül al.", ECardEffectType::AdvanceToTile, 0, 0, 0, 0, true},
+        {0,  ECardDeck::Community, "Başlangıç Desteği", "Başlangıç karesine git ve geçiş ödülünü al.", ECardEffectType::AdvanceToTile, 0, 0, 0, 0, true},
         {1,  ECardDeck::Community, "Doğum Günü Fonu", "Her aktif oyuncudan 25 katkı al.", ECardEffectType::CollectFromEachPlayer, 25, 0, 0, 0, false},
         {2,  ECardDeck::Community, "Sağlık Harcaması", "Hastane faturası olarak 100 öde.", ECardEffectType::CashDelta, -100, 0, 0, 0, false},
         {3,  ECardDeck::Community, "Vergi İadesi", "Belediyeden +100 vergi iadesi al.", ECardEffectType::CashDelta, 100, 0, 0, 0, false},
@@ -749,6 +749,33 @@ namespace CityGames
         const FMonopolyPlayer* B = FindMonopolyPlayerConst(State, PlayerBId);
         return A != nullptr && B != nullptr &&
                A->TeamId != UnassignedTeamId && A->TeamId == B->TeamId;
+    }
+
+    [[nodiscard]] inline bool GroupHasAnyMortgagedTileForOwner(
+        const FMonopolyGameState& State,
+        int PlayerId,
+        int GroupId,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles) noexcept
+    {
+        const int PlayerTeam = GetPlayerTeamId(State, PlayerId);
+        for (std::size_t Slot = 0; Slot < Tiles.size(); ++Slot)
+        {
+            if (Tiles[Slot].Kind != ETileKind::Property ||
+                Tiles[Slot].GroupId != GroupId ||
+                !State.Mortgaged[Slot])
+            {
+                continue;
+            }
+            const int OwnerId = State.Owners[Slot];
+            const bool bSameOwnerOrTeam = IsTeams2v2(State)
+                ? (OwnerId != UnownedTile && PlayerTeam != UnassignedTeamId && GetPlayerTeamId(State, OwnerId) == PlayerTeam)
+                : (OwnerId == PlayerId);
+            if (bSameOwnerOrTeam)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     [[nodiscard]] inline bool GroupHasAnyMortgagedTile(
@@ -1199,7 +1226,9 @@ namespace CityGames
         if (Recipient != nullptr)
         {
             const int MaxInt = (std::numeric_limits<int>::max)();
-            const int Headroom = (Recipient->Balance < MaxInt) ? (MaxInt - Recipient->Balance) : 0;
+            const int Headroom = (Recipient->Balance >= 0 && Recipient->Balance < MaxInt)
+                ? (MaxInt - Recipient->Balance)
+                : ((Recipient->Balance < 0) ? MaxInt : 0);
             if (Paid > Headroom)
             {
                 Paid = Headroom;
@@ -1318,7 +1347,7 @@ namespace CityGames
             }
         }
 
-        if (GroupHasAnyMortgagedTile(State, Tile.GroupId, Tiles))
+        if (GroupHasAnyMortgagedTileForOwner(State, PlayerId, Tile.GroupId, Tiles))
         {
             Result.Status = EBuildStatus::GroupHasMortgagedTile;
             return Result;
@@ -1582,7 +1611,7 @@ namespace CityGames
                     Tiles[Other].Kind == ETileKind::Property &&
                     Tiles[Other].GroupId == Tile.GroupId &&
                     bSameOwnerOrTeam &&
-                    State.BuildingTiers[Other] >= EBuildingTier::Complex)
+                    State.BuildingTiers[Other] != EBuildingTier::Land)
                 {
                     Result.Status = ELiquidationStatus::GroupHasHighTierBuildings;
                     return Result;
@@ -2110,7 +2139,8 @@ namespace CityGames
             Result.Status = ETeamTransferStatus::InsufficientFunds;
             return Result;
         }
-        if (Amount > (std::numeric_limits<int>::max)() - Recipient->Balance)
+        if (Recipient->Balance >= 0 &&
+            Amount > (std::numeric_limits<int>::max)() - Recipient->Balance)
         {
             Result.Status = ETeamTransferStatus::RecipientBalanceOverflow;
             return Result;
@@ -2338,6 +2368,8 @@ namespace CityGames
         if (Input.bDisconnectBeforeTurn)
         {
             Active.bDisconnected = true;
+            Active.bInJail = false;
+            Active.JailTurnsLeft = 0;
             Active.ConsecutiveDoubles = 0;
             ReleaseMonopolyPlayerProperties(State, Active.PlayerId);
             ++State.CompletedTurns;
@@ -2630,6 +2662,12 @@ namespace CityGames
                 0
             });
         }
-        return BuildEndGameScreen(UiReason, Standings);
+        FEndGameScreenState Screen = BuildEndGameScreen(UiReason, Standings);
+        if (State.bFinished && State.WinnerPlayerId >= 0)
+        {
+            // Keep exact WinnerPlayerId from EvaluateMonopolyGameEnd (respects Teams2v2 and full tie-break order).
+            Screen.WinnerPlayerId = State.WinnerPlayerId;
+        }
+        return Screen;
     }
 }
