@@ -199,6 +199,7 @@ void ACityPlayerController::SetupInputComponent()
     InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ACityPlayerController::ResetCameraFromKeyboard);
     InputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &ACityPlayerController::ZoomCameraInFromWheel);
     InputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &ACityPlayerController::ZoomCameraOutFromWheel);
+    InputComponent->BindKey(EKeys::M, IE_Pressed, this, &ACityPlayerController::ToggleAudioMuteFromKeyboard);
 }
 
 const ACityGameState* ACityPlayerController::GetClassicGameState() const
@@ -507,6 +508,38 @@ void ACityPlayerController::ZoomCameraOutFromWheel()
     {
         Board->AdjustOrbitCamera(0.0, 0.0, 0.08);
     }
+}
+
+bool ACityPlayerController::ToggleAudioMute()
+{
+    if (CachedBoard.IsValid())
+    {
+        bLocalAudioMuted = CachedBoard->ToggleAudioMute();
+    }
+    else
+    {
+        bLocalAudioMuted = !bLocalAudioMuted;
+    }
+    return bLocalAudioMuted;
+}
+
+void ACityPlayerController::SetAudioMuted(bool bMute)
+{
+    bLocalAudioMuted = bMute;
+    if (CachedBoard.IsValid())
+    {
+        CachedBoard->SetAudioMuted(bMute);
+    }
+}
+
+bool ACityPlayerController::IsAudioMuted() const
+{
+    return CachedBoard.IsValid() ? CachedBoard->IsAudioMuted() : bLocalAudioMuted;
+}
+
+void ACityPlayerController::ToggleAudioMuteFromKeyboard()
+{
+    (void)ToggleAudioMute();
 }
 
 void ACityPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
