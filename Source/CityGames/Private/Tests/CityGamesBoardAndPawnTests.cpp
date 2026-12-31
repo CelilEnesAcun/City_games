@@ -78,11 +78,18 @@ bool FCityGamesBoardGeneratorBuildAndResizeTest::RunTest(const FString&)
     const double RestoredWideZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
     TestEqual(TEXT("Camera Z restored on switch back to 1280x720"), RestoredWideZ, WideCamZ, 1e-3);
 
-    // Issue #42 (2): SafeMarginRatio > 0.85 must not hit FMath::Clamp Min > Max on narrow viewports.
+    // Issue #42 (2): SafeMarginRatio > 0.85 or NaN must not hit FMath::Clamp Min > Max or propagate NaN.
     Board->SafeMarginRatio = 0.95;
     Board->UpdateCameraForViewport(720, 960);
     const double ClampedNarrowZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
     TestTrue(TEXT("SafeMarginRatio > 0.85 produces finite positive camera Z"), FMath::IsFinite(ClampedNarrowZ) && ClampedNarrowZ > 0.0);
+    Board->SafeMarginRatio = std::numeric_limits<double>::quiet_NaN();
+    Board->UpdateCameraForViewport(720, 960);
+    const double NanNarrowZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    TestTrue(TEXT("NaN SafeMarginRatio (narrow) falls back to finite positive camera Z"), FMath::IsFinite(NanNarrowZ) && NanNarrowZ > 0.0);
+    Board->UpdateCameraForViewport(1280, 720);
+    const double NanWideZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    TestTrue(TEXT("NaN SafeMarginRatio (wide) falls back to finite positive camera Z"), FMath::IsFinite(NanWideZ) && NanWideZ > 0.0);
     Board->SafeMarginRatio = 0.14;
 
     // Issue #15: invalid BaseThickness must not wipe existing 40 tiles.
