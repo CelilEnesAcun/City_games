@@ -198,7 +198,14 @@ namespace
         using CityGames::EBoardTheme;
         using CityGames::GetBoardThemeName;
         using CityGames::GetBoardTilesForTheme;
+        using CityGames::IsThemePlayableInCurrentRelease;
+        using CityGames::PlayableReleaseThemes;
         using CityGames::WorldTourBoardTiles;
+        using CityGames::EuropeBoardTiles;
+        static_assert(PlayableReleaseThemes.size() == 2);
+        static_assert(IsThemePlayableInCurrentRelease(EBoardTheme::WorldTour));
+        static_assert(IsThemePlayableInCurrentRelease(EBoardTheme::Europe));
+        static_assert(!IsThemePlayableInCurrentRelease(EBoardTheme::Turkey));
         const EBoardTheme Themes[3] = {
             EBoardTheme::WorldTour,
             EBoardTheme::Europe,

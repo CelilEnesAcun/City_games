@@ -216,6 +216,17 @@ namespace CityGames
     inline constexpr const std::array<FTileDefinition, TileCount>& DefaultBoardTiles =
         WorldTourBoardTiles;
 
+    // Türkiye teması oynanabilir ilk sürüm sonrası güncellemeye ertelendi.
+    inline constexpr std::array<EBoardTheme, 2> PlayableReleaseThemes = {{
+        EBoardTheme::WorldTour,
+        EBoardTheme::Europe
+    }};
+
+    [[nodiscard]] constexpr bool IsThemePlayableInCurrentRelease(EBoardTheme Theme) noexcept
+    {
+        return Theme == EBoardTheme::WorldTour || Theme == EBoardTheme::Europe;
+    }
+
     [[nodiscard]] constexpr const std::array<FTileDefinition, TileCount>& GetBoardTilesForTheme(
         EBoardTheme Theme)
     {

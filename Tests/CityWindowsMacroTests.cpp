@@ -19,6 +19,7 @@
 #include "../Shared/CityEconomy.h"
 #include "../Shared/CityGameRules.h"
 #include "../Shared/CityMonopolyEngine.h"
+#include "../Shared/CityMonopolySession.h"
 #include "../Shared/CityNetworkDiff.h"
 #include "../Shared/CityRoute.h"
 #include "../Shared/CityTileData.h"
@@ -81,6 +82,17 @@ int main()
         std::cerr << "CityMonopolyEngine macro compatibility check failed\n";
         return EXIT_FAILURE;
     }
-    std::cout << "PASS: all 8 shared headers compile and pass with Windows min/max macros defined.\n";
+    CityGames::FMonopolySession Session;
+    std::string SessionErr;
+    int SessionP0 = -1;
+    int SessionP1 = -1;
+    if (!Session.RegisterPlayer("Host", true, SessionP0, SessionErr) ||
+        !Session.RegisterPlayer("Guest", false, SessionP1, SessionErr) ||
+        !Session.StartMatch(SessionP0, SessionErr))
+    {
+        std::cerr << "CityMonopolySession macro compatibility check failed\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "PASS: all 9 shared headers compile and pass with Windows min/max macros defined.\n";
     return EXIT_SUCCESS;
 }
