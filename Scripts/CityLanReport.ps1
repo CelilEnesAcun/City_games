@@ -4,7 +4,9 @@ function Assert-CityLanReport {
     if ($Report.Length -gt 0 -and $Report[0] -eq [char]0xFEFF) {
         $Report = $Report.Substring(1)
     }
-    $expected = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Docs\Evidence\cu10-lan-host-log.txt') -Encoding UTF8)
+    $repoRoot = Split-Path $PSScriptRoot -Parent
+    $expectedPath = Join-Path (Join-Path (Join-Path $repoRoot 'Docs') 'Evidence') 'cu10-lan-host-log.txt'
+    $expected = @(Get-Content -LiteralPath $expectedPath -Encoding UTF8)
     $trimmed = $Report -replace '(\r?\n)$', ''
     if ([string]::IsNullOrEmpty($trimmed)) {
         throw "Unexpected CU10 report length. Check $Label"
@@ -23,11 +25,13 @@ function Assert-CityLanReport {
             $reference = $reference -replace '^(P\d+) \[.*\] \| Kare=', '$1 | Kare='
             $line = $line -replace '^(P\d+) \[.*\] \| Kare=', '$1 | Kare='
         } elseif ($reference.StartsWith('SonZar: ')) {
-            if (-not $line.Contains(' | Bilgi: ')) {
+            $refParts = $reference -split ' \| Bilgi: ', 2
+            $lineParts = $line -split ' \| Bilgi: ', 2
+            if ($lineParts.Count -ne 2 -or [string]::IsNullOrWhiteSpace($lineParts[1])) {
                 throw "Unexpected CU10 dice line format on line $($i + 1). Check $Label"
             }
-            $reference = ($reference -split ' \| Bilgi: ', 2)[0]
-            $line = ($line -split ' \| Bilgi: ', 2)[0]
+            $reference = $refParts[0]
+            $line = $lineParts[0]
         } elseif ($reference.StartsWith('Tur ')) {
             # Six structured fields through Owners, followed by non-empty localized text.
             $refParts = $reference -split ' \| ', 7

@@ -9,6 +9,7 @@
 #include "Game/CityPlayerController.h"
 #include "Game/CityPlayerState.h"
 #include "Misc/Paths.h"
+#include "UI/CityHud.h"
 
 namespace
 {
@@ -491,6 +492,101 @@ bool FCityNormalDisconnectCleanupTest::RunTest(const FString&)
         LocalPC->ServerNotifyDisconnect_Implementation();
     }
 
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityNetworkAndTravelFailureCleanupTest,
+    "CityGames.FU5.NetworkAndTravelFailureCleanup",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityNetworkAndTravelFailureCleanupTest::RunTest(const FString&)
+{
+    FCityTestHarness Harness;
+    if (!TestTrue(TEXT("NetFail harness initialized"), Harness.Initialize(TEXT("CityGamesNetFailTest"))))
+    {
+        return false;
+    }
+
+    Harness.World->SetGameState(Harness.GameState);
+
+    UWorld* OtherWorld = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesOtherWorldNetFailTest"));
+    if (!TestNotNull(TEXT("OtherWorld created"), OtherWorld))
+    {
+        return false;
+    }
+
+    const TArray<FString> Names = { TEXT("Host"), TEXT("Guest") };
+    TestTrue(TEXT("Start 2-player match"), Harness.GameMode->StartMatchWithPlayers(Names, 500, 40));
+
+    ACityPlayerController* PC = Harness.World->SpawnActor<ACityPlayerController>();
+    ACityHud* Hud = Harness.World->SpawnActor<ACityHud>();
+    if (PC != nullptr && Hud != nullptr)
+    {
+        PC->MyHUD = Hud;
+        PC->DispatchBeginPlay();
+
+        // Event from an unrelated world or nullptr must be ignored.
+        PC->HandleNetworkFailure(nullptr, nullptr, ENetworkFailure::ConnectionLost, TEXT("Null world error"));
+        TestFalse(TEXT("Null world network failure ignored"), PC->IsInConnectionError());
+        TestEqual(TEXT("Match stays InGame on null world failure"), Harness.GameState->MatchPhase, ECityMatchPhase::InGame);
+
+        PC->HandleNetworkFailure(OtherWorld, nullptr, ENetworkFailure::ConnectionLost, TEXT("Other world error"));
+        TestFalse(TEXT("Unrelated world network failure ignored"), PC->IsInConnectionError());
+        TestEqual(TEXT("Match stays InGame on unrelated world failure"), Harness.GameState->MatchPhase, ECityMatchPhase::InGame);
+
+        // Non-client (NM_Standalone) ConnectionLost must not end an active match.
+        PC->HandleNetworkFailure(Harness.World, nullptr, ENetworkFailure::ConnectionLost, TEXT("Standalone ignore"));
+        TestFalse(TEXT("Standalone ConnectionLost ignored"), PC->IsInConnectionError());
+        TestEqual(TEXT("Match stays InGame on standalone ConnectionLost"), Harness.GameState->MatchPhase, ECityMatchPhase::InGame);
+
+        // Real host network failure transitions InGame -> Finished (HostDisconnected) and opens HUD end screen.
+        PC->HandleHostNetworkFailure(TEXT("Host crashed"));
+        TestTrue(TEXT("Connection error flagged"), PC->IsInConnectionError());
+        TestTrue(TEXT("LastLanError populated"), !PC->GetLastLanError().IsEmpty());
+        TestEqual(TEXT("Match finished on network failure"), Harness.GameState->MatchPhase, ECityMatchPhase::Finished);
+        TestEqual(TEXT("EndReason is HostDisconnected"), Harness.GameState->EndReason, ECityEndReason::HostDisconnected);
+        TestFalse(TEXT("PendingOffer cleared"), Harness.GameState->PendingOffer.bVisible);
+        TestTrue(TEXT("HUD end screen visible"), Hud->bShowEndScreen);
+        TestTrue(TEXT("HUD return-to-menu enabled"), Hud->bReturnToMenuEnabled);
+
+        // Finished match must NOT have its EndReason or HUD overwritten by late failures.
+        Harness.GameState->EndReason = ECityEndReason::LastPlayerStanding;
+        Hud->ApplyEndGameSnapshot(ECityEndReason::LastPlayerStanding, Harness.GameState->PlayerSummaries);
+        PC->HandleHostNetworkFailure(TEXT("Late disconnect after finish"));
+        TestEqual(TEXT("Finished GameState EndReason preserved"), Harness.GameState->EndReason, ECityEndReason::LastPlayerStanding);
+        TestEqual(TEXT("Finished HUD EndReason preserved"), Hud->EndReason, ECityEndReason::LastPlayerStanding);
+
+        // Lobby phase must NOT open HUD end screen on network failure.
+        Harness.GameState->MatchPhase = ECityMatchPhase::Lobby;
+        Harness.GameState->EndReason = ECityEndReason::Ongoing;
+        Hud->bShowEndScreen = false;
+        Hud->EndReason = ECityEndReason::Ongoing;
+        PC->HandleHostNetworkFailure(TEXT("Lobby drop"));
+        TestFalse(TEXT("Lobby does not open HUD end screen"), Hud->bShowEndScreen);
+        TestEqual(TEXT("Lobby EndReason stays Ongoing"), Harness.GameState->EndReason, ECityEndReason::Ongoing);
+
+        // Standalone PendingConnectionFailure / ClientTravelFailure records error without opening end screen.
+        PC->bInConnectionError = false;
+        PC->LastLanError.Reset();
+        PC->HandleNetworkFailure(Harness.World, nullptr, ENetworkFailure::PendingConnectionFailure, TEXT("Connect refused"));
+        TestTrue(TEXT("PendingConnectionFailure records LastLanError"), PC->GetLastLanError().Contains(TEXT("Connect refused")));
+        TestEqual(TEXT("PendingConnectionFailure keeps Lobby phase"), Harness.GameState->MatchPhase, ECityMatchPhase::Lobby);
+        TestFalse(TEXT("PendingConnectionFailure keeps HUD end screen closed"), Hud->bShowEndScreen);
+
+        PC->HandleTravelFailure(Harness.World, ETravelFailure::ClientTravelFailure, TEXT("Travel lost"));
+        TestTrue(TEXT("Connection error stays flagged on travel failure"), PC->IsInConnectionError());
+        TestTrue(TEXT("LastLanError updated on travel failure"), PC->GetLastLanError().Contains(TEXT("Travel lost")));
+        TestFalse(TEXT("TravelFailure keeps HUD end screen closed in Lobby"), Hud->bShowEndScreen);
+
+        PC->EndPlay(EEndPlayReason::Destroyed);
+    }
+    else
+    {
+        TestTrue(TEXT("Spawned PC and Hud"), false);
+    }
+
+    OtherWorld->DestroyWorld(false);
     return true;
 }
 

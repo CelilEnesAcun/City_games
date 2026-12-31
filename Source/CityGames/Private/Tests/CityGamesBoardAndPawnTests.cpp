@@ -78,6 +78,20 @@ bool FCityGamesBoardGeneratorBuildAndResizeTest::RunTest(const FString&)
     const double RestoredWideZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
     TestEqual(TEXT("Camera Z restored on switch back to 1280x720"), RestoredWideZ, WideCamZ, 1e-3);
 
+    // Issue #42 (2): SafeMarginRatio > 0.85 or NaN must not hit FMath::Clamp Min > Max or propagate NaN.
+    Board->SafeMarginRatio = 0.95;
+    Board->UpdateCameraForViewport(720, 960);
+    const double ClampedNarrowZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    TestTrue(TEXT("SafeMarginRatio > 0.85 produces finite positive camera Z"), FMath::IsFinite(ClampedNarrowZ) && ClampedNarrowZ > 0.0);
+    Board->SafeMarginRatio = std::numeric_limits<double>::quiet_NaN();
+    Board->UpdateCameraForViewport(720, 960);
+    const double NanNarrowZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    TestTrue(TEXT("NaN SafeMarginRatio (narrow) falls back to finite positive camera Z"), FMath::IsFinite(NanNarrowZ) && NanNarrowZ > 0.0);
+    Board->UpdateCameraForViewport(1280, 720);
+    const double NanWideZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    TestTrue(TEXT("NaN SafeMarginRatio (wide) falls back to finite positive camera Z"), FMath::IsFinite(NanWideZ) && NanWideZ > 0.0);
+    Board->SafeMarginRatio = 0.14;
+
     // Issue #15: invalid BaseThickness must not wipe existing 40 tiles.
     for (const double BadThickness : { 0.0, -5.0, std::numeric_limits<double>::quiet_NaN() })
     {
@@ -339,7 +353,7 @@ bool FCityGamesWorldTourLandmarksTest::RunTest(const FString&)
         {
             continue;
         }
-        TestNotNull(*FString::Printf(TEXT("Landmark mesh assigned for tile %d"), TileIdx), Comp->GetStaticMesh().Get());
+        TestNotNull(*FString::Printf(TEXT("Landmark mesh assigned for tile %d"), TileIdx), static_cast<UStaticMesh*>(Comp->GetStaticMesh()));
 
         FVector TileCenter = FVector::ZeroVector;
         TestTrue(*FString::Printf(TEXT("Tile %d center valid"), TileIdx), Board->GetTileWorldCenter(TileIdx, TileCenter));
@@ -382,6 +396,7 @@ bool FCityGamesWorldTourLandmarksTest::RunTest(const FString&)
         TestTrue(TEXT("Recreated tile 19 component has unique FName before GC"), RecreatedIstanbulComp->GetFName() != FirstIstanbulName);
     }
 
+    // Issue #42 (3): non-positive TileHeight clears landmarks instead of burying models at Z <= 0.
     Board->TileHeight = 0.0;
     Board->RebuildCityLandmarks();
     TestEqual(TEXT("Non-positive TileHeight clears all 22 landmarks"), Board->GetCityLandmarkCount(), 0);
@@ -418,7 +433,7 @@ bool FCityGamesEuropeLandmarksTest::RunTest(const FString&)
     Board->TileSize = 200.0;
     Board->TileHeight = 20.0;
     Board->RebuildBoard();
-    Board->SetUseEuropeThemeLandmarks(true);
+    Board->SetBoardTheme(ECityBoardTheme::Europe);
 
     TestTrue(TEXT("Board switched to Europe theme"), Board->IsUsingEuropeThemeLandmarks());
     TestEqual(TEXT("All 22 Europe city landmarks spawned (17 new + 5 shared)"), Board->GetCityLandmarkCount(), 22);
@@ -439,7 +454,7 @@ bool FCityGamesEuropeLandmarksTest::RunTest(const FString&)
         {
             continue;
         }
-        TestNotNull(*FString::Printf(TEXT("EU landmark mesh valid for tile %d"), TileIdx), Comp->GetStaticMesh().Get());
+        TestNotNull(*FString::Printf(TEXT("EU landmark mesh valid for tile %d"), TileIdx), static_cast<UStaticMesh*>(Comp->GetStaticMesh()));
         FVector TileCenter = FVector::ZeroVector;
         Board->GetTileWorldCenter(TileIdx, TileCenter);
         const FBox Bounds = Comp->Bounds.GetBox();
@@ -452,24 +467,23 @@ bool FCityGamesEuropeLandmarksTest::RunTest(const FString&)
     }
 
     // Verify shared city mappings (#16 Atina, #19 Roma, #32 Amsterdam, #34 Paris, #39 Londra).
-    UStaticMeshComponent* ParisComp = Board->CityLandmarkComponents.FindRef(34).Get();
-    if (TestNotNull(TEXT("EU #34 component exists"), ParisComp))
+    const auto CheckLandmark = [this, Board](int32 TileIndex, const TCHAR* MeshName)
     {
-        UStaticMesh* ParisMesh = ParisComp->GetStaticMesh().Get();
-        if (TestNotNull(TEXT("EU #34 mesh exists"), ParisMesh))
-        {
-            TestTrue(TEXT("EU #34 uses SM_City_32_Paris"), ParisMesh->GetName().Contains(TEXT("Paris")));
-        }
-    }
-    UStaticMeshComponent* LondraComp = Board->CityLandmarkComponents.FindRef(39).Get();
-    if (TestNotNull(TEXT("EU #39 component exists"), LondraComp))
-    {
-        UStaticMesh* LondraMesh = LondraComp->GetStaticMesh().Get();
-        if (TestNotNull(TEXT("EU #39 mesh exists"), LondraMesh))
-        {
-            TestTrue(TEXT("EU #39 uses SM_City_34_Londra"), LondraMesh->GetName().Contains(TEXT("Londra")));
-        }
-    }
+        const UStaticMeshComponent* Component = Board->CityLandmarkComponents.FindRef(TileIndex).Get();
+        const UStaticMesh* Mesh = Component ? Component->GetStaticMesh() : nullptr;
+        TestTrue(MeshName, Mesh && Mesh->GetName() == MeshName);
+    };
+    CheckLandmark(16, TEXT("SM_City_16_Atina"));
+    CheckLandmark(19, TEXT("SM_City_18_Roma"));
+    CheckLandmark(32, TEXT("SM_City_31_Amsterdam"));
+    CheckLandmark(34, TEXT("SM_City_32_Paris"));
+    CheckLandmark(39, TEXT("SM_City_34_Londra"));
+
+    Board->SetBoardTheme(ECityBoardTheme::WorldTour);
+    TestFalse(TEXT("Board switched back to WorldTour"), Board->IsUsingEuropeThemeLandmarks());
+    TestEqual(TEXT("Switching back restores all 22 WorldTour landmarks"), Board->GetCityLandmarkCount(), 22);
+    CheckLandmark(19, TEXT("SM_City_19_Istanbul"));
+    CheckLandmark(39, TEXT("SM_City_39_Tokyo"));
 
     return true;
 }

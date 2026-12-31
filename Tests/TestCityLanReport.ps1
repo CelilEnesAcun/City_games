@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '..\Scripts\CityLanReport.ps1')
-$source = Join-Path $PSScriptRoot '..\Docs\Evidence'
+$repoRoot = Split-Path $PSScriptRoot -Parent
+. (Join-Path (Join-Path $repoRoot 'Scripts') 'CityLanReport.ps1')
+$source = Join-Path (Join-Path $repoRoot 'Docs') 'Evidence'
 $sample = Get-Content -LiteralPath (Join-Path $source 'cu10-lan-host-log.txt') -Raw -Encoding UTF8
 $client = Get-Content -LiteralPath (Join-Path $source 'cu10-lan-client-log.txt') -Raw -Encoding UTF8
 Assert-CityLanReport $sample 'host'
@@ -21,6 +22,8 @@ $cases = @(
     '',
     $sample.Replace('P0 [LanHost] | Kare=', 'P0 | Kare='),
     $sample.Replace(' | Bilgi: ', ' - Bilgi: '),
+    ($sample -replace '(?m)^(SonZar: .* \| Bilgi: ).*$', '$1'),
+    ($sample -replace '(?m)^(SonZar: .* \| Bilgi: ).*$', '$1   '),
     $sample.Replace(' | Liman Yolu mulku 60 karsiliginda satin alindi.', ''),
     $sample.Replace(' | Liman Yolu mulku 60 karsiliginda satin alindi.', ' |    '),
     $sample.Replace("`nP1 [", "`n`nP1 ["),

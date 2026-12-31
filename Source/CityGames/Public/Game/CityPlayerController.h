@@ -1,11 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineBaseTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "CityPlayerController.generated.h"
 
 class ABoardGenerator;
 class ACityGameState;
+class UNetDriver;
 struct FCityLanClientState;
 
 UCLASS()
@@ -25,8 +27,13 @@ public:
     int32 GetEffectiveCityPlayerId() const;
 
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void PlayerTick(float DeltaTime) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+    void HandleNetworkFailure(UWorld* InWorld, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString);
+    void HandleTravelFailure(UWorld* InWorld, ETravelFailure::Type FailureType, const FString& ErrorString);
+    void HandleHostNetworkFailure(const FString& Reason);
 
     UPROPERTY(BlueprintReadOnly, Category = "CityGames|LAN")
     FString LastLanError;
@@ -76,6 +83,84 @@ public:
     UFUNCTION(Server, Reliable)
     void ServerStartLanMatch(int32 InitialBalance, int32 MaxTurns);
 
+    UFUNCTION(Server, Reliable)
+    void ServerConfigureMonopolyLobby(const FCityMonopolyLobbyConfig& Config);
+
+    UFUNCTION(Server, Reliable)
+    void ServerStartMonopolyMatch();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyRollDice();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyPayJailBail();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyUseFreeJailCard();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyPurchaseDecision(bool bWantsToBuy);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyAuctionBid(int32 Amount);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyAuctionPass();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyBuildProperty(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyDowngradeProperty(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolySellPropertyToBank(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyMortgageProperty(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyUnmortgageProperty(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyTrade(const FCityMonopolyTradeOffer& Offer);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyTransferCashToTeammate(int32 ToPlayerId, int32 Amount);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolySettlePendingDebt();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyDeclareBankruptcy();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyEndTurn();
+
+    UFUNCTION(Exec)
+    void CityMonopolyDemo(int32 PlayerCount = 4, bool bEuropeTheme = false, bool bTeams2v2 = false, bool bAuctions = true);
+
+    UFUNCTION(Exec)
+    void CityMonopolyRoll();
+
+    UFUNCTION(Exec)
+    void CityMonopolyBuy();
+
+    UFUNCTION(Exec)
+    void CityMonopolyPass();
+
+    UFUNCTION(Exec)
+    void CityMonopolyBid(int32 Amount);
+
+    UFUNCTION(Exec)
+    void CityMonopolyAuctionPass();
+
+    UFUNCTION(Exec)
+    void CityMonopolyBuild(int32 TileIndex);
+
+    UFUNCTION(Exec)
+    void CityMonopolyEndTurn();
+
     UFUNCTION(Exec)
     void CityStartMatch(int32 InitialBalance = 1500, int32 MaxTurns = 40);
 
@@ -109,6 +194,8 @@ private:
 
     TUniquePtr<FCityLanClientState> LanClientState;
     TWeakObjectPtr<ABoardGenerator> CachedBoard;
+    FDelegateHandle NetworkFailureHandle;
+    FDelegateHandle TravelFailureHandle;
     bool bShowcasePawnsLocked = false;
     uint32 LastSyncedSummaryHash = 0;
 

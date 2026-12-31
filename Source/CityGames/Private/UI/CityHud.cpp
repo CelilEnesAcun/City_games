@@ -273,6 +273,29 @@ void ACityHud::SyncFromGameState()
         return;
     }
 
+    if (GS->bMonopolyModeActive)
+    {
+        int32 ViewerId = -1;
+        if (const ACityPlayerController* PC = Cast<ACityPlayerController>(GetOwningPlayerController()))
+        {
+            ViewerId = PC->GetEffectiveCityPlayerId();
+        }
+        LocalPlayerId = ViewerId >= 0 ? ViewerId : GS->ActivePlayerId;
+        ApplyMonopolySnapshot(GS->BuildLocalMonopolyHudSnapshot(LocalPlayerId));
+        if (GS->RecentVisualEvents.Num() > 0)
+        {
+            for (int32 i = GS->RecentVisualEvents.Num() - 1; i >= 0; --i)
+            {
+                if (GS->RecentVisualEvents[i].Kind == ECityMonopolyVisualEventKind::CardDrawn)
+                {
+                    LastCardDrawnBanner = GS->RecentVisualEvents[i].Message;
+                    break;
+                }
+            }
+        }
+        return;
+    }
+
     if (GS->MatchPhase == ECityMatchPhase::MainMenu)
     {
         if (bShowEndScreen || bPurchaseModalOpen || bRentModalOpen || EndReason != ECityEndReason::Ongoing || SortedStandings.Num() > 0)
@@ -360,6 +383,68 @@ void ACityHud::SyncFromGameState()
     }
 }
 
+void ACityHud::ApplyMonopolySnapshot(const FCityMonopolyHudSnapshot& Snapshot)
+{
+    ActiveMonopolySnapshot = Snapshot;
+    ActivePlayerId = Snapshot.ActivePlayerId;
+    LastServerDie1 = Snapshot.LastDie1;
+    LastServerDie2 = Snapshot.LastDie2;
+    BannerMessage = Snapshot.LastBanner;
+
+    bRollButtonEnabled = Snapshot.LocalActions.bCanRoll;
+    bPurchaseModalOpen = Snapshot.LocalActions.bCanBuyPendingTile || Snapshot.LocalActions.bCanPassPendingTile;
+
+    SortedStandings.Reset(Snapshot.Players.Num());
+    for (const FCityMonopolyPlayerState& P : Snapshot.Players)
+    {
+        FCityPlayerSummary S;
+        S.PlayerId = P.PlayerId;
+        S.DisplayName = P.DisplayName;
+        S.TileIndex = P.TileIndex;
+        S.Balance = P.Balance;
+        S.OwnedPropertyCount = P.OwnedPropertyCount;
+        S.PropertyValue = static_cast<int32>(FMath::Clamp<int64>(P.NetWorth - static_cast<int64>(P.Balance), 0, MAX_int32));
+        S.NetWorth = P.NetWorth;
+        S.bIsHost = P.bIsHost;
+        S.bBankrupt = P.bBankrupt;
+        S.bDisconnected = P.bDisconnected;
+        S.bIsActiveTurn = P.bIsActiveTurn;
+        SortedStandings.Add(MoveTemp(S));
+    }
+
+    ActiveOffer = FCityPendingOffer{};
+    if (bPurchaseModalOpen && Snapshot.PendingBuyTileIndex >= 0)
+    {
+        ActiveOffer.bVisible = true;
+        ActiveOffer.TileIndex = Snapshot.PendingBuyTileIndex;
+        ActiveOffer.PurchasePrice = Snapshot.PendingBuyPrice;
+        for (const FCityMonopolyTileState& T : Snapshot.Tiles)
+        {
+            if (T.TileIndex == Snapshot.PendingBuyTileIndex)
+            {
+                ActiveOffer.TileName = T.Name;
+                ActiveOffer.RentAmount = T.CurrentRent;
+                break;
+            }
+        }
+    }
+
+    if (Snapshot.Phase == ECityMatchPhase::Finished)
+    {
+        bShowEndScreen = true;
+        bReturnToMenuEnabled = true;
+        WinnerPlayerId = Snapshot.WinnerPlayerId;
+        EndReason = Snapshot.EndReason;
+    }
+    else
+    {
+        bShowEndScreen = false;
+        bReturnToMenuEnabled = false;
+        EndReason = ECityEndReason::Ongoing;
+        WinnerPlayerId = -1;
+    }
+}
+
 void ACityHud::DrawHUD()
 {
     Super::DrawHUD();
@@ -393,11 +478,25 @@ void ACityHud::DrawHUD()
     DrawPanelRect(Canvas, Zones.ActiveTurnPanel, PanelBg, PanelBorder);
     const double TurnMaxW = Zones.ActiveTurnPanel.Width - Pad * 2.0;
     const double TurnMaxY = Zones.ActiveTurnPanel.Y + Zones.ActiveTurnPanel.Height - Pad;
-    DrawPanelText(Canvas, Font, TEXT("AKTIF TUR"), TextAccent, Zones.ActiveTurnPanel.X + Pad, Zones.ActiveTurnPanel.Y + Pad, TurnMaxW, TurnMaxY);
+    const FString ThemeHeader = ActiveMonopolySnapshot.bActive
+        ? FString::Printf(
+            TEXT("MONOPOLY — %s | Tur %d/%d"),
+            ActiveMonopolySnapshot.Theme == ECityBoardTheme::Europe ? TEXT("Avrupa") : (ActiveMonopolySnapshot.Theme == ECityBoardTheme::Turkey ? TEXT("Türkiye") : TEXT("Dünya Turu")),
+            ActiveMonopolySnapshot.RoundNumber,
+            ActiveMonopolySnapshot.MaxRounds)
+        : TEXT("AKTIF TUR");
+    DrawPanelText(Canvas, Font, ThemeHeader, TextAccent, Zones.ActiveTurnPanel.X + Pad, Zones.ActiveTurnPanel.Y + Pad, TurnMaxW, TurnMaxY);
     DrawPanelText(
         Canvas,
         Font,
-        FString::Printf(TEXT("Aktif Oyuncu: %d | Yerel: %d"), ActivePlayerId, LocalPlayerId),
+        ActiveMonopolySnapshot.bActive
+            ? FString::Printf(
+                TEXT("Aktif: P%d | Yerel: P%d | %s | Mez.: %s"),
+                ActivePlayerId,
+                LocalPlayerId,
+                ActiveMonopolySnapshot.PlayMode == ECityMatchPlayMode::Teams2v2 ? TEXT("2v2") : TEXT("Bireysel"),
+                ActiveMonopolySnapshot.bAuctionsEnabled ? TEXT("Açık") : TEXT("Kapalı"))
+            : FString::Printf(TEXT("Aktif Oyuncu: %d | Yerel: %d"), ActivePlayerId, LocalPlayerId),
         TextPrimary,
         Zones.ActiveTurnPanel.X + Pad,
         Zones.ActiveTurnPanel.Y + Pad + LineStep,
@@ -412,6 +511,18 @@ void ACityHud::DrawHUD()
             TextPrimary,
             Zones.ActiveTurnPanel.X + Pad,
             Zones.ActiveTurnPanel.Y + Pad + LineStep * 2.0,
+            TurnMaxW,
+            TurnMaxY);
+    }
+    if (ActiveMonopolySnapshot.bActive && !LastCardDrawnBanner.IsEmpty())
+    {
+        DrawPanelText(
+            Canvas,
+            Font,
+            FString::Printf(TEXT("Son Kart: %s"), *LastCardDrawnBanner),
+            TextAccent,
+            Zones.ActiveTurnPanel.X + Pad,
+            Zones.ActiveTurnPanel.Y + Pad + LineStep * 3.0,
             TurnMaxW,
             TurnMaxY);
     }
@@ -494,13 +605,25 @@ void ACityHud::DrawHUD()
         PlayerRowY += LineStep;
     }
 
-    // Center 9x9 safe area: Purchase / Rent / End-game modal
-    if (bShowEndScreen || bPurchaseModalOpen || bRentModalOpen)
+    // Center 9x9 safe area: Lobby / Monopoly sub-phase / Purchase / Rent / End-game modal
+    const bool bMonopolyLobby = ActiveMonopolySnapshot.bActive && ActiveMonopolySnapshot.Phase == ECityMatchPhase::Lobby;
+    const bool bMonopolyAuction = ActiveMonopolySnapshot.bActive && ActiveMonopolySnapshot.SubPhase == ECityMonopolySubPhase::AwaitingAuctionBids;
+    const bool bMonopolyDebt = ActiveMonopolySnapshot.bActive && ActiveMonopolySnapshot.SubPhase == ECityMonopolySubPhase::AwaitingDebtLiquidation;
+    const bool bMonopolyPostMove = ActiveMonopolySnapshot.bActive && ActiveMonopolySnapshot.SubPhase == ECityMonopolySubPhase::PostMoveManagement;
+    if (bShowEndScreen || bPurchaseModalOpen || bRentModalOpen || bMonopolyLobby || bMonopolyAuction || bMonopolyDebt || bMonopolyPostMove)
     {
-        DrawPanelRect(Canvas, Zones.ModalDialogZone, ModalBg, ModalBorder);
-        const double ModalMaxW = Zones.ModalDialogZone.Width - Pad * 2.0;
-        const double ModalMaxY = Zones.ModalDialogZone.Y + Zones.ModalDialogZone.Height - Pad;
-        double ModalY = Zones.ModalDialogZone.Y + Pad;
+        CityGames::FRect2D ActiveModalRect = Zones.ModalDialogZone;
+        if (!bShowEndScreen && !bPurchaseModalOpen && !bRentModalOpen && !bMonopolyLobby && !bMonopolyAuction && !bMonopolyDebt && bMonopolyPostMove)
+        {
+            // Keep the board and inner city labels unobstructed during post-move management.
+            ActiveModalRect.Width = FMath::Min(ActiveModalRect.Width, 340.0);
+            ActiveModalRect.X = Zones.ModalDialogZone.X + (Zones.ModalDialogZone.Width - ActiveModalRect.Width) * 0.5;
+            ActiveModalRect.Height = LineStep * 2.0 + Pad * 2.5;
+        }
+        DrawPanelRect(Canvas, ActiveModalRect, ModalBg, ModalBorder);
+        const double ModalMaxW = ActiveModalRect.Width - Pad * 2.0;
+        const double ModalMaxY = ActiveModalRect.Y + ActiveModalRect.Height - Pad;
+        double ModalY = ActiveModalRect.Y + Pad;
 
         if (bShowEndScreen)
         {
@@ -576,6 +699,105 @@ void ACityHud::DrawHUD()
                 FString::Printf(TEXT("Fiyat: %d | Kira: %d"), ActiveOffer.PurchasePrice, ActiveOffer.RentAmount),
                 TextPrimary,
                 Zones.ModalDialogZone.X + Pad,
+                ModalY,
+                ModalMaxW,
+                ModalMaxY);
+            if (ActiveMonopolySnapshot.bActive && !ActiveMonopolySnapshot.LocalActions.bCanBuyPendingTile)
+            {
+                ModalY += LineStep;
+                DrawPanelText(
+                    Canvas,
+                    Font,
+                    TEXT("Nakit yetersiz — Pas (CityMonopolyPass)"),
+                    TextAccent,
+                    Zones.ModalDialogZone.X + Pad,
+                    ModalY,
+                    ModalMaxW,
+                    ModalMaxY);
+            }
+        }
+        else if (bMonopolyLobby)
+        {
+            DrawPanelText(Canvas, Font, TEXT("LOBİ AYARLARI"), TextAccent, Zones.ModalDialogZone.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+            ModalY += LineStep;
+            DrawPanelText(
+                Canvas,
+                Font,
+                FString::Printf(TEXT("Tema: %s (Türkiye yakında)"), ActiveMonopolySnapshot.Theme == ECityBoardTheme::Europe ? TEXT("Avrupa") : TEXT("Dünya Turu")),
+                TextPrimary,
+                Zones.ModalDialogZone.X + Pad,
+                ModalY,
+                ModalMaxW,
+                ModalMaxY);
+            ModalY += LineStep;
+            DrawPanelText(
+                Canvas,
+                Font,
+                ActiveMonopolySnapshot.LocalActions.bCanStartMatch ? TEXT("[MAÇI BAŞLAT] Hazır") : TEXT("Kurucu başlatması bekleniyor..."),
+                TextAccent,
+                Zones.ModalDialogZone.X + Pad,
+                ModalY,
+                ModalMaxW,
+                ModalMaxY);
+        }
+        else if (bMonopolyAuction)
+        {
+            DrawPanelText(Canvas, Font, TEXT("AÇIK ARTIRMA"), TextAccent, Zones.ModalDialogZone.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+            ModalY += LineStep;
+            DrawPanelText(
+                Canvas,
+                Font,
+                FString::Printf(TEXT("Kare #%d | En Yüksek: %d (P%d)"), ActiveMonopolySnapshot.ActiveAuction.TileIndex, ActiveMonopolySnapshot.ActiveAuction.HighestBid, ActiveMonopolySnapshot.ActiveAuction.HighestBidderId),
+                TextPrimary,
+                Zones.ModalDialogZone.X + Pad,
+                ModalY,
+                ModalMaxW,
+                ModalMaxY);
+            ModalY += LineStep;
+            DrawPanelText(
+                Canvas,
+                Font,
+                ActiveMonopolySnapshot.LocalActions.bCanBidAuction ? TEXT("[TEKLİF VER] / [ÇEKİL]") : TEXT("Diğer oyuncular teklif veriyor..."),
+                TextAccent,
+                Zones.ModalDialogZone.X + Pad,
+                ModalY,
+                ModalMaxW,
+                ModalMaxY);
+        }
+        else if (bMonopolyDebt)
+        {
+            DrawPanelText(Canvas, Font, TEXT("BORÇ TASFİYESİ"), TextAccent, Zones.ModalDialogZone.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+            ModalY += LineStep;
+            DrawPanelText(
+                Canvas,
+                Font,
+                FString::Printf(TEXT("Borçlu: P%d | Tutar: %d | %s"), ActiveMonopolySnapshot.PendingDebt.DebtorPlayerId, ActiveMonopolySnapshot.PendingDebt.AmountOwed, *ActiveMonopolySnapshot.PendingDebt.Reason),
+                TextPrimary,
+                Zones.ModalDialogZone.X + Pad,
+                ModalY,
+                ModalMaxW,
+                ModalMaxY);
+            ModalY += LineStep;
+            DrawPanelText(
+                Canvas,
+                Font,
+                ActiveMonopolySnapshot.LocalActions.bMustResolveDebt ? TEXT("[YAPI SAT] [İPOTEK] [BANKAYA SAT] [İFLAS]") : TEXT("Borç tasfiyesi bekleniyor..."),
+                TextAccent,
+                Zones.ModalDialogZone.X + Pad,
+                ModalY,
+                ModalMaxW,
+                ModalMaxY);
+        }
+        else if (bMonopolyPostMove)
+        {
+            DrawPanelText(Canvas, Font, TEXT("YÖNETİM AŞAMASI"), TextAccent, ActiveModalRect.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+            ModalY += LineStep;
+            DrawPanelText(
+                Canvas,
+                Font,
+                ActiveMonopolySnapshot.LocalActions.bCanManageAssets ? TEXT("[BİNA KUR] [İPOTEK] [TAKAS] [TURU BİTİR]") : TEXT("Aktif oyuncu turunu yönetiyor..."),
+                TextPrimary,
+                ActiveModalRect.X + Pad,
                 ModalY,
                 ModalMaxW,
                 ModalMaxY);
