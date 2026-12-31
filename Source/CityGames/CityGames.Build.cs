@@ -22,7 +22,11 @@ public class CityGames : ModuleRules
 
         if (target.bBuildEditor)
         {
-            PrivateDependencyModuleNames.Add("UnrealEd");
+            PrivateDependencyModuleNames.AddRange(new[]
+            {
+                "UnrealEd",
+                "AssetTools"
+            });
         }
     }
 }

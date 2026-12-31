@@ -21,6 +21,27 @@ namespace CityGames
         PenaltyZone
     };
 
+    enum class EBoardTheme
+    {
+        WorldTour,
+        Europe,
+        Turkey
+    };
+
+    [[nodiscard]] constexpr std::string_view GetBoardThemeName(EBoardTheme Theme)
+    {
+        switch (Theme)
+        {
+        case EBoardTheme::WorldTour:
+            return "Dünya Turu";
+        case EBoardTheme::Europe:
+            return "Avrupa";
+        case EBoardTheme::Turkey:
+            return "Türkiye";
+        }
+        return "Dünya Turu";
+    }
+
     struct FTileDefinition
     {
         int Index;
@@ -51,52 +72,175 @@ namespace CityGames
         int ProblemIndex;
     };
 
-    // Original temporary tile definitions for the 40-tile clockwise city route.
-    inline constexpr std::array<FTileDefinition, TileCount> DefaultBoardTiles = {{
-        {0,  "Baslangic Meydani",   ETileKind::Start,       0,   0,   0},
-        {1,  "Kiyi Sokagi",         ETileKind::Property,    1,  60,  10},
-        {2,  "Sehir Fonu 1",        ETileKind::Community,   0,   0,   0},
-        {3,  "Liman Yolu",          ETileKind::Property,    1,  60,  12},
-        {4,  "Belediye Vergisi",    ETileKind::Tax,         0,   0,   0},
-        {5,  "Kuzey Istasyonu",     ETileKind::Property,    9, 200,  25},
-        {6,  "Cinarcik Caddesi",    ETileKind::Property,    2, 100,  16},
-        {7,  "Sans Karti 1",        ETileKind::Chance,      0,   0,   0},
-        {8,  "Dereboyu Sokagi",     ETileKind::Property,    2, 100,  16},
-        {9,  "Kemerli Meydan",      ETileKind::Property,    2, 120,  20},
+    // Dünya Turu (varsayılan) — tüm 40 karenin indeks, tür, grup, fiyat ve kira değerleri korunur.
+    inline constexpr std::array<FTileDefinition, TileCount> WorldTourBoardTiles = {{
+        {0,  "Başlangıç",            ETileKind::Start,       0,   0,   0},
+        {1,  "Kahire",               ETileKind::Property,    1,  60,  10},
+        {2,  "Topluluk Kasası 1",    ETileKind::Community,   0,   0,   0},
+        {3,  "Kazablanka",           ETileKind::Property,    1,  60,  12},
+        {4,  "Gelir Vergisi",        ETileKind::Tax,         0,   0,   0},
+        {5,  "İstanbul Havalimanı",  ETileKind::Property,    9, 200,  25},
+        {6,  "Buenos Aires",         ETileKind::Property,    2, 100,  16},
+        {7,  "Şans Kartı 1",         ETileKind::Chance,      0,   0,   0},
+        {8,  "Rio de Janeiro",       ETileKind::Property,    2, 100,  16},
+        {9,  "Santiago",             ETileKind::Property,    2, 120,  20},
 
-        {10, "Bekleme Alani",       ETileKind::PenaltyZone, 0,   0,   0},
-        {11, "Gunesli Bulvari",     ETileKind::Property,    3, 140,  22},
-        {12, "Elektrik Dagitim",    ETileKind::Property,   10, 150,  20},
-        {13, "Zeytinlik Yolu",      ETileKind::Property,    3, 140,  22},
-        {14, "Tepelik Caddesi",     ETileKind::Property,    3, 160,  26},
-        {15, "Dogu Istasyonu",      ETileKind::Property,    9, 200,  25},
-        {16, "Palmiye Sokagi",      ETileKind::Property,    4, 180,  28},
-        {17, "Sehir Fonu 2",        ETileKind::Community,   0,   0,   0},
-        {18, "Sahil Bulvari",       ETileKind::Property,    4, 180,  28},
-        {19, "Fenerli Yokus",       ETileKind::Property,    4, 200,  32},
+        {10, "Hapishane / Ziyaretçi", ETileKind::PenaltyZone, 0,   0,   0},
+        {11, "Bangkok",              ETileKind::Property,    3, 140,  22},
+        {12, "Copacabana Plajı",     ETileKind::Property,   10, 150,  20},
+        {13, "Mumbai",               ETileKind::Property,    3, 140,  22},
+        {14, "Seul",                 ETileKind::Property,    3, 160,  26},
+        {15, "Heathrow Havalimanı",  ETileKind::Property,    9, 200,  25},
+        {16, "Atina",                ETileKind::Property,    4, 180,  28},
+        {17, "Topluluk Kasası 2",    ETileKind::Community,   0,   0,   0},
+        {18, "Roma",                 ETileKind::Property,    4, 180,  28},
+        {19, "İstanbul",             ETileKind::Property,    4, 200,  32},
 
-        {20, "Sehir Parki",         ETileKind::FreeParking, 0,   0,   0},
-        {21, "Kiziltepe Caddesi",   ETileKind::Property,    5, 220,  36},
-        {22, "Sans Karti 2",        ETileKind::Chance,      0,   0,   0},
-        {23, "Ruzgarli Sokak",      ETileKind::Property,    5, 220,  36},
-        {24, "Kale Meydani",        ETileKind::Property,    5, 240,  40},
-        {25, "Guney Istasyonu",     ETileKind::Property,    9, 200,  25},
-        {26, "Lalezar Bulvari",     ETileKind::Property,    6, 260,  44},
-        {27, "Cicekci Yolu",        ETileKind::Property,    6, 260,  44},
-        {28, "Su Isleri",           ETileKind::Property,   10, 150,  20},
-        {29, "Koru Caddesi",        ETileKind::Property,    6, 280,  48},
+        {20, "Ücretsiz Park",        ETileKind::FreeParking, 0,   0,   0},
+        {21, "Sidney",               ETileKind::Property,    5, 220,  36},
+        {22, "Şans Kartı 2",         ETileKind::Chance,      0,   0,   0},
+        {23, "Auckland",             ETileKind::Property,    5, 220,  36},
+        {24, "Singapur",             ETileKind::Property,    5, 240,  40},
+        {25, "JFK Havalimanı",       ETileKind::Property,    9, 200,  25},
+        {26, "Toronto",              ETileKind::Property,    6, 260,  44},
+        {27, "Chicago",              ETileKind::Property,    6, 260,  44},
+        {28, "Waikiki Sahili",       ETileKind::Property,   10, 150,  20},
+        {29, "New York",             ETileKind::Property,    6, 280,  48},
 
-        {30, "Trafik Cezasi",       ETileKind::GoToPenalty, 0,   0,   0},
-        {31, "Atolyeler Caddesi",   ETileKind::Property,    7, 300,  52},
-        {32, "Tasarim Sokagi",      ETileKind::Property,    7, 300,  52},
-        {33, "Sehir Fonu 3",        ETileKind::Community,   0,   0,   0},
-        {34, "Merkez Bulvari",      ETileKind::Property,    7, 320,  56},
-        {35, "Bati Istasyonu",      ETileKind::Property,    9, 200,  25},
-        {36, "Sans Karti 3",        ETileKind::Chance,      0,   0,   0},
-        {37, "Kule Meydani",        ETileKind::Property,    8, 350,  64},
-        {38, "Hizmet Vergisi",      ETileKind::Tax,         0,   0,   0},
-        {39, "Panorama Tepesi",     ETileKind::Property,    8, 400,  80}
+        {30, "Hapishaneye Git",      ETileKind::GoToPenalty, 0,   0,   0},
+        {31, "Amsterdam",            ETileKind::Property,    7, 300,  52},
+        {32, "Paris",                ETileKind::Property,    7, 300,  52},
+        {33, "Topluluk Kasası 3",    ETileKind::Community,   0,   0,   0},
+        {34, "Londra",               ETileKind::Property,    7, 320,  56},
+        {35, "Haneda Havalimanı",    ETileKind::Property,    9, 200,  25},
+        {36, "Şans Kartı 3",         ETileKind::Chance,      0,   0,   0},
+        {37, "Dubai",                ETileKind::Property,    8, 350,  64},
+        {38, "Lüks Vergisi",         ETileKind::Tax,         0,   0,   0},
+        {39, "Tokyo",                ETileKind::Property,    8, 400,  80}
     }};
+
+    // Avrupa teması — aynı indeks, tür, grup, fiyat ve kira yapısı.
+    inline constexpr std::array<FTileDefinition, TileCount> EuropeBoardTiles = {{
+        {0,  "Başlangıç",                    ETileKind::Start,       0,   0,   0},
+        {1,  "Belgrad",                      ETileKind::Property,    1,  60,  10},
+        {2,  "Topluluk Kasası 1",            ETileKind::Community,   0,   0,   0},
+        {3,  "Sofya",                        ETileKind::Property,    1,  60,  12},
+        {4,  "Gelir Vergisi",                ETileKind::Tax,         0,   0,   0},
+        {5,  "Frankfurt Havalimanı",         ETileKind::Property,    9, 200,  25},
+        {6,  "Varşova",                      ETileKind::Property,    2, 100,  16},
+        {7,  "Şans Kartı 1",                 ETileKind::Chance,      0,   0,   0},
+        {8,  "Budapeşte",                    ETileKind::Property,    2, 100,  16},
+        {9,  "Prag",                         ETileKind::Property,    2, 120,  20},
+
+        {10, "Hapishane / Ziyaretçi",        ETileKind::PenaltyZone, 0,   0,   0},
+        {11, "Lizbon",                       ETileKind::Property,    3, 140,  22},
+        {12, "Amalfi Sahili",                ETileKind::Property,   10, 150,  20},
+        {13, "Barselona",                    ETileKind::Property,    3, 140,  22},
+        {14, "Madrid",                       ETileKind::Property,    3, 160,  26},
+        {15, "Charles de Gaulle Havalimanı", ETileKind::Property,    9, 200,  25},
+        {16, "Atina",                        ETileKind::Property,    4, 180,  28},
+        {17, "Topluluk Kasası 2",            ETileKind::Community,   0,   0,   0},
+        {18, "Milano",                       ETileKind::Property,    4, 180,  28},
+        {19, "Roma",                         ETileKind::Property,    4, 200,  32},
+
+        {20, "Ücretsiz Park",                ETileKind::FreeParking, 0,   0,   0},
+        {21, "Kopenhag",                     ETileKind::Property,    5, 220,  36},
+        {22, "Şans Kartı 2",                 ETileKind::Chance,      0,   0,   0},
+        {23, "Stockholm",                    ETileKind::Property,    5, 220,  36},
+        {24, "Oslo",                         ETileKind::Property,    5, 240,  40},
+        {25, "Schiphol Havalimanı",          ETileKind::Property,    9, 200,  25},
+        {26, "Viyana",                       ETileKind::Property,    6, 260,  44},
+        {27, "Münih",                        ETileKind::Property,    6, 260,  44},
+        {28, "Costa del Sol Plajı",          ETileKind::Property,   10, 150,  20},
+        {29, "Berlin",                       ETileKind::Property,    6, 280,  48},
+
+        {30, "Hapishaneye Git",              ETileKind::GoToPenalty, 0,   0,   0},
+        {31, "Brüksel",                      ETileKind::Property,    7, 300,  52},
+        {32, "Amsterdam",                    ETileKind::Property,    7, 300,  52},
+        {33, "Topluluk Kasası 3",            ETileKind::Community,   0,   0,   0},
+        {34, "Paris",                        ETileKind::Property,    7, 320,  56},
+        {35, "Fiumicino Havalimanı",         ETileKind::Property,    9, 200,  25},
+        {36, "Şans Kartı 3",                 ETileKind::Chance,      0,   0,   0},
+        {37, "Zürih",                        ETileKind::Property,    8, 350,  64},
+        {38, "Lüks Vergisi",                 ETileKind::Tax,         0,   0,   0},
+        {39, "Londra",                       ETileKind::Property,    8, 400,  80}
+    }};
+
+    // Türkiye teması — aynı indeks, tür, grup, fiyat ve kira yapısı.
+    inline constexpr std::array<FTileDefinition, TileCount> TurkeyBoardTiles = {{
+        {0,  "Başlangıç",                 ETileKind::Start,       0,   0,   0},
+        {1,  "Rize",                      ETileKind::Property,    1,  60,  10},
+        {2,  "Topluluk Kasası 1",         ETileKind::Community,   0,   0,   0},
+        {3,  "Trabzon",                   ETileKind::Property,    1,  60,  12},
+        {4,  "Gelir Vergisi",             ETileKind::Tax,         0,   0,   0},
+        {5,  "İstanbul Havalimanı",       ETileKind::Property,    9, 200,  25},
+        {6,  "Erzurum",                   ETileKind::Property,    2, 100,  16},
+        {7,  "Şans Kartı 1",              ETileKind::Chance,      0,   0,   0},
+        {8,  "Mardin",                    ETileKind::Property,    2, 100,  16},
+        {9,  "Gaziantep",                 ETileKind::Property,    2, 120,  20},
+
+        {10, "Hapishane / Ziyaretçi",     ETileKind::PenaltyZone, 0,   0,   0},
+        {11, "Kapadokya",                 ETileKind::Property,    3, 140,  22},
+        {12, "Ölüdeniz Plajı",            ETileKind::Property,   10, 150,  20},
+        {13, "Konya",                     ETileKind::Property,    3, 140,  22},
+        {14, "Eskişehir",                 ETileKind::Property,    3, 160,  26},
+        {15, "Esenboğa Havalimanı",       ETileKind::Property,    9, 200,  25},
+        {16, "Çanakkale",                 ETileKind::Property,    4, 180,  28},
+        {17, "Topluluk Kasası 2",         ETileKind::Community,   0,   0,   0},
+        {18, "Edirne",                    ETileKind::Property,    4, 180,  28},
+        {19, "Bursa",                     ETileKind::Property,    4, 200,  32},
+
+        {20, "Ücretsiz Park",             ETileKind::FreeParking, 0,   0,   0},
+        {21, "Kaş",                       ETileKind::Property,    5, 220,  36},
+        {22, "Şans Kartı 2",              ETileKind::Chance,      0,   0,   0},
+        {23, "Fethiye",                   ETileKind::Property,    5, 220,  36},
+        {24, "Antalya",                   ETileKind::Property,    5, 240,  40},
+        {25, "Adnan Menderes Havalimanı", ETileKind::Property,    9, 200,  25},
+        {26, "Çeşme",                     ETileKind::Property,    6, 260,  44},
+        {27, "Bodrum",                    ETileKind::Property,    6, 260,  44},
+        {28, "Konyaaltı Sahili",          ETileKind::Property,   10, 150,  20},
+        {29, "İzmir",                     ETileKind::Property,    6, 280,  48},
+
+        {30, "Hapishaneye Git",           ETileKind::GoToPenalty, 0,   0,   0},
+        {31, "Ankara",                    ETileKind::Property,    7, 300,  52},
+        {32, "Kadıköy",                   ETileKind::Property,    7, 300,  52},
+        {33, "Topluluk Kasası 3",         ETileKind::Community,   0,   0,   0},
+        {34, "Beşiktaş",                  ETileKind::Property,    7, 320,  56},
+        {35, "Antalya Havalimanı",        ETileKind::Property,    9, 200,  25},
+        {36, "Şans Kartı 3",              ETileKind::Chance,      0,   0,   0},
+        {37, "Beyoğlu",                   ETileKind::Property,    8, 350,  64},
+        {38, "Lüks Vergisi",              ETileKind::Tax,         0,   0,   0},
+        {39, "İstanbul",                  ETileKind::Property,    8, 400,  80}
+    }};
+
+    inline constexpr const std::array<FTileDefinition, TileCount>& DefaultBoardTiles =
+        WorldTourBoardTiles;
+
+    // Türkiye teması oynanabilir ilk sürüm sonrası güncellemeye ertelendi.
+    inline constexpr std::array<EBoardTheme, 2> PlayableReleaseThemes = {{
+        EBoardTheme::WorldTour,
+        EBoardTheme::Europe
+    }};
+
+    [[nodiscard]] constexpr bool IsThemePlayableInCurrentRelease(EBoardTheme Theme) noexcept
+    {
+        return Theme == EBoardTheme::WorldTour || Theme == EBoardTheme::Europe;
+    }
+
+    [[nodiscard]] constexpr const std::array<FTileDefinition, TileCount>& GetBoardTilesForTheme(
+        EBoardTheme Theme)
+    {
+        switch (Theme)
+        {
+        case EBoardTheme::WorldTour:
+            return WorldTourBoardTiles;
+        case EBoardTheme::Europe:
+            return EuropeBoardTiles;
+        case EBoardTheme::Turkey:
+            return TurkeyBoardTiles;
+        }
+        return WorldTourBoardTiles;
+    }
 
     [[nodiscard]] constexpr bool HasNonWhitespace(std::string_view Text)
     {

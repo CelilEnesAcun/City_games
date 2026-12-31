@@ -2,20 +2,29 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "AssetImportTask.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
 #include "Board/BoardGenerator.h"
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Factories/FbxImportUI.h"
+#include "Factories/FbxStaticMeshImportData.h"
 #include "FileHelpers.h"
 #include "Game/CityGameMode.h"
 #include "Game/CityGameState.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/FileManager.h"
+#include "IAssetTools.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Pawn/CityPawn.h"
 #include "UI/CityHud.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
     FCityGamesCreateBoardMapToolTest,
@@ -252,6 +261,88 @@ bool FCityGamesExportCu10ReportsToolTest::RunTest(const FString&)
         TEXT("Saved cu10-5player-endgame-log.txt"),
         FFileHelper::SaveStringToFile(FString::Join(EndLines, TEXT("\n")), *MatchReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
 
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesImportWorldTourCitiesToolTest,
+    "CityGamesTools.ImportWorldTourCities",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesImportWorldTourCitiesToolTest::RunTest(const FString&)
+{
+    const FString SourceDir = FPaths::Combine(FPaths::ProjectDir(), TEXT("Art"), TEXT("WorldTour"), TEXT("Cities"));
+    const FString DestContentPath = TEXT("/Game/Art/WorldTour/Cities");
+    const TArray<FString> AssetNames = {
+        TEXT("SM_City_19_Istanbul"),
+        TEXT("SM_City_32_Paris"),
+        TEXT("SM_City_34_Londra")
+    };
+
+    TArray<UAssetImportTask*> Tasks;
+    for (const FString& AssetName : AssetNames)
+    {
+        const FString FbxPath = FPaths::Combine(SourceDir, AssetName + TEXT(".fbx"));
+        if (!TestTrue(*FString::Printf(TEXT("FBX exists: %s"), *FbxPath), FPaths::FileExists(FbxPath)))
+        {
+            return false;
+        }
+
+        UAssetImportTask* Task = NewObject<UAssetImportTask>();
+        Task->Filename = FbxPath;
+        Task->DestinationPath = DestContentPath;
+        Task->DestinationName = AssetName;
+        Task->bAutomated = true;
+        Task->bReplaceExisting = true;
+        Task->bReplaceExistingSettings = true;
+        Task->bSave = true;
+
+        UFbxImportUI* ImportUI = NewObject<UFbxImportUI>();
+        ImportUI->bAutomatedImportShouldDetectType = false;
+        ImportUI->MeshTypeToImport = FBXIT_StaticMesh;
+        ImportUI->bImportMesh = true;
+        ImportUI->bImportMaterials = true;
+        ImportUI->bImportTextures = false;
+        ImportUI->bImportAnimations = false;
+        ImportUI->bImportAsSkeletal = false;
+        if (ImportUI->StaticMeshImportData)
+        {
+            ImportUI->StaticMeshImportData->bCombineMeshes = true;
+            ImportUI->StaticMeshImportData->bAutoGenerateCollision = false;
+            ImportUI->StaticMeshImportData->bConvertScene = true;
+            ImportUI->StaticMeshImportData->bConvertSceneUnit = true;
+            ImportUI->StaticMeshImportData->ImportUniformScale = 1.0f;
+            ImportUI->StaticMeshImportData->bTransformVertexToAbsolute = true;
+        }
+        Task->Options = ImportUI;
+        Tasks.Add(Task);
+    }
+
+    IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+    AssetTools.ImportAssetTasks(Tasks);
+
+    for (const FString& AssetName : AssetNames)
+    {
+        const FString ObjectPath = FString::Printf(TEXT("%s/%s.%s"), *DestContentPath, *AssetName, *AssetName);
+        UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *ObjectPath);
+        if (!TestNotNull(*FString::Printf(TEXT("Imported StaticMesh loads: %s"), *ObjectPath), Mesh))
+        {
+            return false;
+        }
+
+        const FBoxSphereBounds Bounds = Mesh->GetBounds();
+        const FVector Size = Bounds.BoxExtent * 2.0;
+        const int32 NumTris = Mesh->GetNumTriangles(0);
+        const int32 NumMats = Mesh->GetStaticMaterials().Num();
+        UE_LOG(LogTemp, Log, TEXT("[IMPORTED_UE] %s | Tris=%d | Mats=%d | SizeCm=(%.1f, %.1f, %.1f) | Origin=(%.1f, %.1f, %.1f)"),
+            *AssetName, NumTris, NumMats, Size.X, Size.Y, Size.Z, Bounds.Origin.X, Bounds.Origin.Y, Bounds.Origin.Z);
+
+        TestTrue(*FString::Printf(TEXT("%s has triangles > 0"), *AssetName), NumTris > 0);
+        TestTrue(*FString::Printf(TEXT("%s has materials > 0"), *AssetName), NumMats > 0);
+    }
+
+    const bool bSavedDirty = FEditorFileUtils::SaveDirtyPackages(/*bPromptUserToSave=*/false, /*bSaveMapPackages=*/false, /*bSaveContentPackages=*/true);
+    TestTrue(TEXT("Saved imported WorldTour city packages"), bSavedDirty);
     return true;
 }
 
