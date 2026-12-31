@@ -956,6 +956,20 @@ namespace CityGames
             return sqlite3_step(Guard.Get()) == SQLITE_DONE;
         }
 
+        [[nodiscard]] bool TableExists(const char* TableName) const
+        {
+            static constexpr const char* Sql =
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1 LIMIT 1;";
+            sqlite3_stmt* Raw = nullptr;
+            if (sqlite3_prepare_v2(Db, Sql, -1, &Raw, nullptr) != SQLITE_OK)
+            {
+                return false;
+            }
+            MatchDbDetail::FStmtGuard Guard(Raw);
+            sqlite3_bind_text(Guard.Get(), 1, TableName, -1, SQLITE_STATIC);
+            return sqlite3_step(Guard.Get()) == SQLITE_ROW;
+        }
+
         [[nodiscard]] bool RunMigrations()
         {
             static constexpr const char* CreateMigrations =
@@ -1029,7 +1043,8 @@ namespace CityGames
                 CurrentVersion = 1;
             }
 
-            if (CurrentVersion < 2)
+            const bool bHasMatches = TableExists("matches");
+            if (CurrentVersion < 2 || !bHasMatches)
             {
                 static constexpr const char* CreateV2 =
                     "CREATE TABLE IF NOT EXISTS matches ("

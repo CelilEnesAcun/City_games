@@ -8,11 +8,13 @@
 
 #include "CityProfileStore.h"
 
+#include <algorithm>
 #include <chrono>
-#include <filesystem>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <string>
+#include <vector>
 
 using namespace CityGames;
 
@@ -34,127 +36,100 @@ int main()
     const auto DatabaseFile = TestDirectory / "test.sqlite3";
     const std::string DbPath = DatabaseFile.u8string();
 
-    std::int64_t Account1Id = 0;
-    std::int64_t Account2Id = 0;
+    std::int64_t P1Id = 0;
+    std::int64_t P2Id = 0;
 
-    // 1. Open DB, verify schema migration v1, register 2 accounts (with Turkish display names, no password).
+    // 1. Single-step name-only entry (no account creation, no handle, no password).
     {
         FCityProfileStore Store;
         Expect(Store.Open(DbPath).IsOk(), "Open new SQLite DB");
-        Expect(Store.IsOpen(), "Store is open");
-        Expect(Store.GetSchemaVersion() == 1, "Schema version is 1");
+        Expect(Store.GetSchemaVersion() == ProfileSchemaVersion, "Schema version is v3");
 
-        const auto R1 = Store.RegisterProfile("cuneyt_01", "Cüneyt Şahin", 0);
-        Expect(R1.IsOk() && R1.Profile.has_value(), "Register profile 1");
+        const auto R1 = Store.EnterWithDisplayName("Cüneyt Şahin");
+        Expect(R1.IsOk() && R1.Profile.has_value(), "Enter with Turkish name 1");
         Expect(R1.Profile->DisplayName == "Cüneyt Şahin", "Turkish display name 1 preserved");
-        Expect(R1.Profile->PreferredMatchPlayerId == 0, "Preferred seat 0 stored");
-        Account1Id = R1.Profile->AccountId;
+        P1Id = R1.Profile->ProfileId;
 
-        const auto R2 = Store.RegisterProfile("irem-tr", "İrem Özğü", 2);
-        Expect(R2.IsOk() && R2.Profile.has_value(), "Register profile 2");
-        Expect(R2.Profile->DisplayName == "İrem Özğü", "Turkish display name 2 preserved");
-        Account2Id = R2.Profile->AccountId;
+        const auto R2 = Store.EnterWithDisplayName("İrem Özğü");
+        Expect(R2.IsOk() && R2.Profile.has_value(), "Enter with Turkish name 2");
+        P2Id = R2.Profile->ProfileId;
 
-        // Duplicate handle (case-insensitive)
-        const auto Dup = Store.RegisterProfile("CUNEYT_01", "Başka Ad");
-        Expect(Dup.Status == EProfileStatus::DuplicateHandle, "Case-insensitive duplicate handle rejected");
-
-        // Invalid handles & display names
-        Expect(Store.RegisterProfile("ab", "Kısa").Status == EProfileStatus::InvalidHandle, "Short handle rejected");
-        Expect(Store.RegisterProfile("bad space", "Boşluk").Status == EProfileStatus::InvalidHandle, "Space in handle rejected");
-        Expect(Store.RegisterProfile("valid_id", "   ").Status == EProfileStatus::InvalidDisplayName, "Blank display name rejected");
-        Expect(Store.RegisterProfile("valid_id", std::string(33, 'a')).Status == EProfileStatus::InvalidDisplayName, "Over-32 display name rejected");
-        Expect(Store.RegisterProfile("valid_id", "\xE0\x80\x80").Status == EProfileStatus::InvalidDisplayName, "3-byte overlong UTF-8 rejected");
-        Expect(Store.RegisterProfile("valid_id", "\xED\xA0\x80").Status == EProfileStatus::InvalidDisplayName, "UTF-16 surrogate rejected");
-        Expect(Store.RegisterProfile("valid_id", "\xF0\x80\x80\x80").Status == EProfileStatus::InvalidDisplayName, "4-byte overlong UTF-8 rejected");
-        Expect(Store.RegisterProfile("valid_id", "\xF4\x90\x80\x80").Status == EProfileStatus::InvalidDisplayName, ">U+10FFFF UTF-8 rejected");
-        Expect(Store.RegisterProfile("valid_id", "Valid Name", 5).Status == EProfileStatus::InvalidSeat, "Out-of-range seat rejected");
-        Expect(Store.FindProfileByAccountId(0).Status == EProfileStatus::NotFound, "Zero AccountId rejected");
-        Expect(Store.UpdateDisplayName(-1, "Test").Status == EProfileStatus::NotFound, "Negative AccountId rejected");
+        // Invalid UTF-8 & edge cases
+        Expect(Store.EnterWithDisplayName("   ").Status == EProfileStatus::InvalidDisplayName, "Blank name rejected");
+        Expect(Store.EnterWithDisplayName(std::string(33, 'a')).Status == EProfileStatus::InvalidDisplayName, "Over-32 name rejected");
+        Expect(Store.EnterWithDisplayName("\xE0\x80\x80").Status == EProfileStatus::InvalidDisplayName, "3-byte overlong UTF-8 rejected");
+        Expect(Store.EnterWithDisplayName("\xED\xA0\x80").Status == EProfileStatus::InvalidDisplayName, "UTF-16 surrogate rejected");
+        Expect(Store.EnterWithDisplayName("\xF0\x80\x80\x80").Status == EProfileStatus::InvalidDisplayName, "4-byte overlong UTF-8 rejected");
+        Expect(Store.EnterWithDisplayName("\xF4\x90\x80\x80").Status == EProfileStatus::InvalidDisplayName, ">U+10FFFF UTF-8 rejected");
+        Expect(Store.FindProfileById(0).Status == EProfileStatus::NotFound, "Zero ProfileId rejected");
+        Expect(Store.UpdateDisplayName(-1, "Test").Status == EProfileStatus::NotFound, "Negative ProfileId rejected");
     }
 
-    // 2. Simulate restart: reopen DB, verify idempotent migration and passwordless login persistence.
+    // 2. Restart persistence + name-only re-entry + rename.
     {
         FCityProfileStore Store;
         Expect(Store.Open(DbPath).IsOk(), "Reopen SQLite DB after restart");
-        Expect(Store.GetSchemaVersion() == 1, "Idempotent migration keeps schema v1");
+        const auto Re1 = Store.EnterWithDisplayName("Cüneyt Şahin");
+        Expect(Re1.IsOk() && Re1.Profile->ProfileId == P1Id, "Same profile returned on re-entry");
 
-        const auto L1 = Store.LoginProfile("CUNEYT_01");
-        Expect(L1.IsOk() && L1.Profile.has_value(), "Passwordless login 1 (case-insensitive)");
-        Expect(L1.Profile->AccountId == Account1Id, "Account 1 ID persisted");
-        Expect(L1.Profile->DisplayName == "Cüneyt Şahin", "Display name 1 persisted across restart");
+        const auto Ren = Store.UpdateDisplayName(P1Id, "Cüneyt");
+        Expect(Ren.IsOk() && Ren.Profile->DisplayName == "Cüneyt", "DisplayName updated");
+        Expect(Store.UpdateDisplayName(P1Id, "İrem Özğü").Status == EProfileStatus::DuplicateDisplayName,
+               "Duplicate DisplayName rejected");
 
-        const auto L2 = Store.LoginProfile("irem-tr");
-        Expect(L2.IsOk() && L2.Profile.has_value(), "Passwordless login 2");
-        Expect(L2.Profile->AccountId == Account2Id, "Account 2 ID persisted");
-        Expect(L2.Profile->DisplayName == "İrem Özğü", "Display name 2 persisted across restart");
+        const auto P3 = Store.EnterWithDisplayName("Furkan");
+        const auto P4 = Store.EnterWithDisplayName("Celil");
+        const auto P5 = Store.EnterWithDisplayName("Ece");
+        Expect(P3.IsOk() && P4.IsOk() && P5.IsOk(), "Create 3 more local players");
 
-        Expect(Store.LoginProfile("nonexistent_user").Status == EProfileStatus::NotFound, "Unknown handle returns NotFound");
-
-        // 3. Change user-facing ProfileHandle (Player ID) and DisplayName
-        Expect(Store.UpdateProfileHandle(Account1Id, "irem-tr").Status == EProfileStatus::DuplicateHandle,
-               "Cannot rename handle to existing user's handle");
-        const auto Renamed = Store.UpdateProfileHandle(Account1Id, "cuneyt_pro");
-        Expect(Renamed.IsOk() && Renamed.Profile->ProfileHandle == "cuneyt_pro", "ProfileHandle updated");
-        Expect(Store.LoginProfile("cuneyt_01").Status == EProfileStatus::NotFound, "Old handle no longer logs in");
-        Expect(Store.LoginProfile("cuneyt_pro").IsOk(), "New handle logs in without password");
-
-        const auto RenamedDisplay = Store.UpdateDisplayName(Account1Id, "Cüneyt Çağrı");
-        Expect(RenamedDisplay.IsOk() && RenamedDisplay.Profile->DisplayName == "Cüneyt Çağrı",
-               "DisplayName updated with Turkish chars");
-        Expect(Store.UpdatePreferredMatchPlayerId(Account1Id, 3).IsOk(), "Preferred MatchPlayerId updated to 3");
-    }
-
-    // 4. Verify persistence after handle/name/seat change + lobby binding & seat change rules.
-    {
-        FCityProfileStore Store;
-        Expect(Store.Open(DbPath).IsOk(), "Reopen SQLite DB third time");
-        const auto P1 = Store.LoginProfile("cuneyt_pro");
-        const auto P2 = Store.LoginProfile("irem-tr");
-        Expect(P1.IsOk() && P2.IsOk(), "Updated profiles loaded after restart");
-        Expect(P1.Profile->DisplayName == "Cüneyt Çağrı", "Updated Turkish display name persisted");
-        Expect(P1.Profile->PreferredMatchPlayerId == 3, "Preferred MatchPlayerId 3 persisted");
-
+        // 3. FreeForAll lobby: 1-based numbering (1..5), min 2 players, no teams, random order shuffle.
         FProfileLobbyRegistry Lobby;
-        FPlayerProfileRecord InvalidRec{};
-        Expect(Lobby.AttachProfile(InvalidRec) == EProfileStatus::NotFound, "Default AccountId=0 rejected in lobby");
-        int Seat1 = -1;
-        int Seat2 = -1;
-        Expect(Lobby.AttachProfile(*P1.Profile, -1, &Seat1) == EProfileStatus::Ok && Seat1 == 3,
-               "Preferred seat 3 honored");
-        Expect(Lobby.AttachProfile(*P2.Profile, -1, &Seat2) == EProfileStatus::Ok && Seat2 == 2,
-               "Preferred seat 2 honored");
-        Expect(Lobby.AttachProfile(*P1.Profile, 1) == EProfileStatus::ProfileAlreadyInLobby,
-               "Duplicate attach rejected");
+        int Num = 0;
+        Expect(Lobby.JoinLobby(*Ren.Profile, &Num) == EProfileStatus::Ok && Num == 1, "First player is Player 1");
+        Expect(!Lobby.CanStartMatch(), "Cannot start with 1 player");
+        Expect(Lobby.SwitchTeam(1, TeamTwo) == EProfileStatus::TeamsDisabled, "Team switch disabled in FreeForAll");
 
-        // Player changes seat (MatchPlayerId) in lobby
-        Expect(Lobby.ChangeMatchPlayerId(P1.Profile->AccountId, 2) == EProfileStatus::SeatOccupied,
-               "Cannot move onto occupied seat");
-        Expect(Lobby.ChangeMatchPlayerId(P1.Profile->AccountId, 5) == EProfileStatus::InvalidSeat,
-               "Cannot move to out-of-range seat");
-        Expect(Lobby.ChangeMatchPlayerId(P1.Profile->AccountId, 1) == EProfileStatus::Ok,
-               "Change MatchPlayerId in lobby from 3 to 1");
+        Expect(Lobby.JoinLobby(*Store.FindProfileById(P2Id).Profile, &Num) == EProfileStatus::Ok && Num == 2,
+               "Second player is Player 2");
+        Expect(Lobby.CanStartMatch(), "Can start with just 2 players (room not full)");
 
-        // Replicated summary & safe log omit private fields (AccountId / ProfileHandle)
-        const auto Summary = Lobby.BuildReplicatedSummary(1);
-        Expect(Summary.has_value() && Summary->MatchPlayerId == 1 && Summary->DisplayName == "Cüneyt Çağrı",
-               "Replicated summary exposes only MatchPlayerId and DisplayName");
-        const std::string LogLine = Lobby.FormatSafeLogSummary(1);
-        Expect(LogLine.find("cuneyt_pro") == std::string::npos, "Safe log excludes ProfileHandle");
-        Expect(LogLine.find("Cüneyt Çağrı") != std::string::npos, "Safe log includes DisplayName");
+        std::vector<int> ShuffledOrder;
+        Expect(Lobby.StartMatchAndShuffleOrder(12345u, &ShuffledOrder) == EProfileStatus::Ok, "Start & shuffle 2 players");
+        Expect(ShuffledOrder.size() == 2 &&
+                   std::find(ShuffledOrder.begin(), ShuffledOrder.end(), 1) != ShuffledOrder.end() &&
+                   std::find(ShuffledOrder.begin(), ShuffledOrder.end(), 2) != ShuffledOrder.end(),
+               "Shuffled order is valid 1-based permutation");
+        Expect(Lobby.BuildReplicatedSummary(1)->TurnOrder >= 1, "1-based TurnOrder assigned");
+        Expect(Lobby.FormatSafeLogSummary(1) == "Oyuncu 1 (Cüneyt)", "1-based safe log format");
 
-        // Lock seat changes after match starts
-        Lobby.SetMatchStarted(true);
-        Expect(Lobby.ChangeMatchPlayerId(P1.Profile->AccountId, 4) == EProfileStatus::MatchAlreadyStarted,
-               "Seat change locked after match starts");
-        Expect(Lobby.BuildAllReplicatedSummaries().size() == 2, "All replicated summaries count == 2");
+        // 4. Teams2v2 lobby: team switching allowed, 2v2 required to start.
+        Lobby.Clear();
+        Expect(Lobby.SetPlayMode(ELobbyPlayMode::Teams2v2) == EProfileStatus::Ok, "Enable Teams2v2");
+        int N1 = 0, N2 = 0, N3 = 0, N4 = 0;
+        Expect(Lobby.JoinLobby(*Ren.Profile, &N1) == EProfileStatus::Ok && N1 == 1, "Team lobby P1");
+        Expect(Lobby.JoinLobby(*Store.FindProfileById(P2Id).Profile, &N2) == EProfileStatus::Ok && N2 == 2, "Team lobby P2");
+        Expect(Lobby.JoinLobby(*P3.Profile, &N3) == EProfileStatus::Ok && N3 == 3, "Team lobby P3");
+        Expect(!Lobby.CanStartMatch(), "Cannot start Teams2v2 with 3 players");
+        Expect(Lobby.StartMatchAndShuffleOrder(7u) == EProfileStatus::UnbalancedTeams, "Start rejects 3-player Teams2v2");
+
+        Expect(Lobby.JoinLobby(*P4.Profile, &N4) == EProfileStatus::Ok && N4 == 4, "Team lobby P4");
+        Expect(Lobby.CanStartMatch(), "Can start balanced 2v2 match");
+
+        // Team 1 has {1,3}, Team 2 has {2,4}; target team is full (2/2) until someone switches.
+        Expect(Lobby.SwitchTeam(1, TeamTwo) == EProfileStatus::TeamFull, "Cannot switch into full team");
+        Lobby.LeaveLobbyByPlayerNumber(4);
+        Expect(Lobby.SwitchTeam(1, TeamTwo) == EProfileStatus::Ok, "Switch Player 1 to Team 2 when slot open");
+        Expect(Lobby.BuildReplicatedSummary(1)->TeamId == TeamTwo, "Player 1 is now Team 2");
+
+        // Switching back to FreeForAll clears TeamId to 0.
+        Expect(Lobby.SetPlayMode(ELobbyPlayMode::FreeForAll) == EProfileStatus::Ok, "Switch back to FreeForAll");
+        Expect(Lobby.BuildReplicatedSummary(1)->TeamId == TeamNone, "TeamId cleared in FreeForAll");
     }
 
-    std::filesystem::remove(TestDirectory / "test.sqlite3-wal");
-    std::filesystem::remove(TestDirectory / "test.sqlite3-shm");
-    std::filesystem::remove(DatabaseFile);
-    std::filesystem::remove(TestDirectory);
+    std::error_code CleanupError;
+    std::filesystem::remove_all(TestDirectory, CleanupError);
+    Expect(!CleanupError, "Remove temporary test directory");
 
-    std::cout << "PASS: Issue #54 passwordless SQLite profile store, Turkish names, handle/seat changes, and lobby replication safety verified.\n";
+    std::cout << "PASS: Name-only SQLite store, 1..5 numbering, min-2 start, random order, and Teams2v2 switching verified.\n";
     return 0;
 }
