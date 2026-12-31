@@ -893,7 +893,6 @@ void ACityHud::ResetTransientHudObservers()
     TradeTileCursor[0] = TradeTileCursor[1] = INDEX_NONE;
     bOwnedAssetsOpen = false;
     ManagedTileIndex = INDEX_NONE;
-    InspectedTileIndex = INDEX_NONE;
     bShowMatchAnalytics = false;
     FMemory::Memzero(DiceHistogram);
     ObservedRent = ObservedTax = ObservedTiles = 0;
@@ -2441,39 +2440,9 @@ void ACityHud::DrawHUD()
     {
         double MouseX = 0.0;
         double MouseY = 0.0;
-        const auto* Board = Cast<ABoardGenerator>(Controller->GetViewTarget());
-        FVector RayOrigin;
-        FVector RayDirection;
-        FVector TilePlane;
-        const FCityMonopolyTileState* HoveredTile = nullptr;
-        if (Board && Controller->GetMousePosition(MouseX, MouseY) &&
-            Controller->DeprojectMousePositionToWorld(RayOrigin, RayDirection) && Board->GetTileWorldCenter(0, TilePlane) &&
-            !FMath::IsNearlyZero(RayDirection.Z))
-        {
-            const double Distance = (TilePlane.Z + Board->GetTileHeight() * 0.5 - RayOrigin.Z) / RayDirection.Z;
-            const FTransform& BoardTransform = Board->GetActorTransform();
-            const FVector LocalHit = BoardTransform.InverseTransformPosition(RayOrigin + RayDirection * Distance);
-            double BestDistance = TNumericLimits<double>::Max();
-            if (Distance > 0.0)
-            {
-                for (const auto& Tile : Snapshot.Tiles)
-                {
-                    FVector Center;
-                    if (!Board->GetTileWorldCenter(Tile.TileIndex, Center))
-                    {
-                        continue;
-                    }
-                    const FVector Delta = LocalHit - BoardTransform.InverseTransformPosition(Center);
-                    const double Radius = Board->GetTileSize() * 0.53;
-                    if (FMath::Abs(Delta.X) <= Radius && FMath::Abs(Delta.Y) <= Radius && Delta.SizeSquared2D() < BestDistance)
-                    {
-                        BestDistance = Delta.SizeSquared2D();
-                        HoveredTile = &Tile;
-                    }
-                }
-            }
-        }
-        const auto* Inspected = FindTile(InspectedTileIndex);
+        Controller->GetMousePosition(MouseX, MouseY);
+        const auto* HoveredTile = FindTile(Controller->GetHoveredTileIndex());
+        const auto* Inspected = FindTile(Controller->GetSelectedTileIndex());
         const auto* Tile = Inspected ? Inspected : HoveredTile;
         if (Tile)
         {
@@ -2507,16 +2476,7 @@ void ACityHud::DrawHUD()
                         Ink, Rect.X + 9.0, Y, Width - 18.0, Rect.Y + 150.0);
                 }
                 ContextButton(TEXT("CityHud_CloseDeed"), {Rect.X + 9.0, Rect.Y + 156.0, Width - 18.0, 28}, TEXT("Kapat"), true,
-                    [this](ACityPlayerController&) { InspectedTileIndex = INDEX_NONE; });
-            }
-            else
-            {
-                const float W = static_cast<float>(Board->GetTileSize() * 0.5);
-                // Keep the click target at the tile; the tooltip is intentionally offset from the pointer.
-                const double HitW = FMath::Clamp(static_cast<double>(W), 12.0, 28.0);
-                const FName Name(TEXT("CityHud_InspectTile"));
-                ContextActions.Add(Name, [this, TileId = Tile->TileIndex](ACityPlayerController&) { InspectedTileIndex = TileId; });
-                AddHitBox(FVector2D(MouseX - HitW * 0.5, MouseY - HitW * 0.5), FVector2D(HitW, HitW), Name, false, -1);
+                    [](ACityPlayerController& PC) { PC.ClearSelectedTile(); });
             }
         }
     }
@@ -2529,12 +2489,14 @@ void ACityHud::DrawHUD()
         const ABoardGenerator* BoardActor = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass()));
         const bool bOrbit = BoardActor && BoardActor->GetCameraMode() == ECityCameraMode::FreeOrbit;
         const FString CamLabel = bOrbit ? TEXT("Serbest [C]") : TEXT("İzometrik [C]");
+        const CityGames::FRect2D CameraToggle = FromBox2D(ComputeCameraToggleRect(VW, VH));
+        const CityGames::FRect2D CameraReset = FromBox2D(ComputeCameraResetRect(VW, VH));
         DrawButton(
             this,
             Canvas,
             Font,
             HitBoxCameraToggle,
-            FromBox2D(ComputeCameraToggleRect(VW, VH)),
+            CameraToggle,
             CamLabel,
             true,
             HoveredHitBoxName == HitBoxCameraToggle,
@@ -2545,12 +2507,22 @@ void ACityHud::DrawHUD()
             Canvas,
             Font,
             HitBoxCameraReset,
-            FromBox2D(ComputeCameraResetRect(VW, VH)),
+            CameraReset,
             TEXT("Sıfırla [R]"),
             true,
             HoveredHitBoxName == HitBoxCameraReset,
             SrgbLinear(36, 52, 74, 224),
             SrgbLinear(132, 186, 232, 235));
+        const double SettingsY = CameraToggle.Y + CameraToggle.Height + 5.0;
+        if (Controller)
+        {
+            ContextButton(TEXT("CityHud_AudioMute"), {CameraToggle.X, SettingsY, CameraToggle.Width, 24},
+                Controller->IsAudioMuted() ? TEXT("Sesi Aç") : TEXT("Sesi Kapat"), true,
+                [](ACityPlayerController& PC) { PC.ToggleAudioMute(); });
+            ContextButton(TEXT("CityHud_AnimationSpeed"), {CameraReset.X, SettingsY, CameraReset.Width, 24},
+                Controller->GetAnimationSpeedMultiplier() >= 1.5f ? TEXT("2×") : TEXT("1×"), BoardActor != nullptr,
+                [](ACityPlayerController& PC) { PC.ToggleAnimationSpeed(); });
+        }
     }
 
     // Top-center stacked event toast notifications (using CityGames::MaxToastNotifications + 512x512 PNG icons; hidden on end screen)

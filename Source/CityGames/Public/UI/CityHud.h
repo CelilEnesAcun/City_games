@@ -348,7 +348,6 @@ private:
     int32 TradeTileCursor[2]{INDEX_NONE, INDEX_NONE};
     bool bOwnedAssetsOpen = false;
     int32 ManagedTileIndex = INDEX_NONE;
-    int32 InspectedTileIndex = INDEX_NONE;
     bool bShowMatchAnalytics = false;
     int32 DiceHistogram[13]{};
     int64 ObservedRent = 0;
