@@ -14,6 +14,7 @@
 #include "Pawn/CityPawn.h"
 
 #include "CityBoardView.h"
+#include "CityPawnVisual.h"
 
 namespace
 {
@@ -406,6 +407,30 @@ void ABoardGenerator::ClearVisualPawns()
 
 void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries)
 {
+    // Include disconnected players so a departure in-game never recolors the survivors.
+    std::vector<int> Roster;
+    for (const FCityPlayerSummary& Summary : Summaries)
+    {
+        if (Summary.PlayerId >= 0)
+        {
+            Roster.push_back(Summary.PlayerId);
+        }
+    }
+    const auto Owners = CityGames::AssignPawnProfiles(MoveTemp(Roster));
+    if (!Owners)
+    {
+        return;
+    }
+    TMap<int32, int32> ProfileById;
+    for (int32 Index = 0; Index < CityGames::MaxPawnPlayers; ++Index)
+    {
+        const int32 Id = (*Owners)[static_cast<std::size_t>(Index)];
+        if (Id >= 0)
+        {
+            ProfileById.Add(Id, Index);
+        }
+    }
+
     LastSyncedSummaries = Summaries;
     bHasShowcasePawns = false;
 
@@ -481,12 +506,13 @@ void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSumma
                 {
                     continue;
                 }
-                const int32 ProfileId = (PlayerId >= 0 && PlayerId < 5) ? PlayerId : (PlayerId % 5);
-                Pawn->ConfigureForPlayer(ProfileId);
                 bNewlySpawned = true;
             }
 
-            if (!Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile))
+            const int32 ProfileId = ProfileById.FindChecked(PlayerId);
+            const bool bNeedsProfile = bNewlySpawned || Pawn->PlayerId != PlayerId || Pawn->GetVisualProfileId() != ProfileId;
+            if ((bNeedsProfile && !Pawn->ConfigureForRosterPlayer(PlayerId, ProfileId)) ||
+                !Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile))
             {
                 UE_LOG(LogTemp, Warning, TEXT("ABoardGenerator::SyncVisualPawnsFromSummaries failed to place player %d on tile %d."), PlayerId, TileIndex);
                 Pawn->Destroy();

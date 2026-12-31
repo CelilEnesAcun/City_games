@@ -59,6 +59,23 @@ namespace
         return true;
     }
 
+    bool CheckReplacementProfiles()
+    {
+        using CityGames::AssignPawnProfiles;
+        const auto Expected = CityGames::FPawnProfileOwners{0, 5, 2, 3, 4};
+        if (AssignPawnProfiles({0, 2, 3, 4, 5}) != Expected ||
+            AssignPawnProfiles({5, 4, 0, 3, 2}) != Expected ||
+            AssignPawnProfiles({52, 15, 20, 11, 7}) != CityGames::FPawnProfileOwners{7, 11, 15, 20, 52} ||
+            AssignPawnProfiles({1, 6}) != CityGames::FPawnProfileOwners{6, 1, -1, -1, -1} ||
+            AssignPawnProfiles({0, 0}) || AssignPawnProfiles({-1, 2}) ||
+            AssignPawnProfiles({0, 1, 2, 3, 4, 5}))
+        {
+            std::cerr << "Incorrect profile assignment after lobby turnover\n";
+            return false;
+        }
+        return true;
+    }
+
     bool CheckPlayerProfilesUnique()
     {
         constexpr std::string_view ExpectedTags[MaxPawnPlayers] = {"P1", "P2", "P3", "P4", "P5"};
@@ -194,6 +211,7 @@ int main()
 {
     if (!CheckSinglePawnCenters() ||
         !CheckPlayerProfilesUnique() ||
+        !CheckReplacementProfiles() ||
         !CheckMultiPawnSeparation() ||
         !CheckInvalidInputs())
     {

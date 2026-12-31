@@ -2,14 +2,51 @@
 
 #include "CityBoardView.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace CityGames
 {
     inline constexpr int MinPawnPlayers = 2;
     inline constexpr int MaxPawnPlayers = 5;
+
+    // Network IDs keep increasing after lobby departures. Reserve the original
+    // profiles first, then give replacement players the unused slots in ID order.
+    using FPawnProfileOwners = std::array<int, MaxPawnPlayers>;
+
+    [[nodiscard]] inline std::optional<FPawnProfileOwners> AssignPawnProfiles(std::vector<int> Ids)
+    {
+        if (Ids.size() > MaxPawnPlayers)
+        {
+            return std::nullopt;
+        }
+        std::sort(Ids.begin(), Ids.end());
+        FPawnProfileOwners Owners;
+        Owners.fill(-1);
+        int Previous = -1;
+        for (const int Id : Ids)
+        {
+            if (Id < 0 || Id == Previous)
+            {
+                return std::nullopt;
+            }
+            Previous = Id;
+            if (Id < MaxPawnPlayers)
+            {
+                Owners[static_cast<std::size_t>(Id)] = Id;
+            }
+            else
+            {
+                // At most five distinct IDs, so there is always a free slot.
+                *std::find(Owners.begin(), Owners.end(), -1) = Id;
+            }
+        }
+        return Owners;
+    }
 
     enum class EPawnShape
     {

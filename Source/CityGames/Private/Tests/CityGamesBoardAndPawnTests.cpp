@@ -227,6 +227,38 @@ bool FCityGamesPawnPlacementAndMultiPawnTest::RunTest(const FString&)
     Board->TileSize = 200.0;
     Board->ClearVisualPawns();
 
+    // Lobby player 1 left, so the replacement has ID 5 while ID 0 is still connected.
+    TArray<FCityPlayerSummary> Rejoined;
+    for (const int32 Id : { 5, 0, 4, 2, 3 })
+    {
+        FCityPlayerSummary Member;
+        Member.PlayerId = Id;
+        Member.TileIndex = 10;
+        Rejoined.Add(Member);
+    }
+    Board->SyncVisualPawnsFromSummaries(Rejoined);
+    TestEqual(TEXT("Five pawns after replacement"), Board->VisualPawns.Num(), 5);
+    TSet<FString> RosterTags;
+    for (const auto& Pair : Board->VisualPawns)
+    {
+        if (TestNotNull(TEXT("Roster pawn exists"), Pair.Value.Get()))
+        {
+            TestEqual(TEXT("Network ID preserved"), Pair.Value->PlayerId, Pair.Key);
+            RosterTags.Add(Pair.Value->ShortTag);
+        }
+    }
+    TestEqual(TEXT("Distinct tags after replacement"), RosterTags.Num(), 5);
+    Rejoined[1].bDisconnected = true;
+    Rejoined.Swap(0, 4);
+    Board->SyncVisualPawnsFromSummaries(Rejoined);
+    TestEqual(TEXT("Disconnected pawn removed"), Board->VisualPawns.Num(), 4);
+    ACityPawn* Replacement = Board->VisualPawns.FindRef(5).Get();
+    if (TestNotNull(TEXT("Replacement remains visible"), Replacement))
+    {
+        TestEqual(TEXT("Replacement still owns vacated profile"), Replacement->ShortTag, FString(TEXT("P2")));
+    }
+    Board->ClearVisualPawns();
+
     // Issue #20: invalid TileIndex must not leave orphan pawns at (0,0,0).
     TArray<FCityPlayerSummary> InvalidList;
     FCityPlayerSummary BadTileHigh;

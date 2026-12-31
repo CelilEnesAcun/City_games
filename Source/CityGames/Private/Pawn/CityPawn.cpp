@@ -64,13 +64,23 @@ ACityPawn::ACityPawn()
 
 bool ACityPawn::ConfigureForPlayer(int32 InPlayerId)
 {
-    const auto Profile = CityGames::GetPawnVisualProfile(InPlayerId);
+    return ConfigureForRosterPlayer(InPlayerId, InPlayerId);
+}
+
+bool ACityPawn::ConfigureForRosterPlayer(int32 NetworkId, int32 ProfileId)
+{
+    if (NetworkId < 0)
+    {
+        return false;
+    }
+    const auto Profile = CityGames::GetPawnVisualProfile(ProfileId);
     if (!Profile.has_value())
     {
         return false;
     }
 
-    PlayerId = Profile->PlayerId;
+    PlayerId = NetworkId;
+    VisualProfileId = ProfileId;
     const std::string TagUtf8(Profile->ShortTag);
     ShortTag = FString(UTF8_TO_TCHAR(TagUtf8.c_str()));
 
@@ -135,7 +145,7 @@ bool ACityPawn::PlaceOnBoardTile(
     Config.TileHeight = Board->GetTileHeight();
 
     const auto Placement = CityGames::ComputePawnPlacement(
-        PlayerId,
+        VisualProfileId,
         TileIndex,
         SlotInTile,
         TotalOnTile,
