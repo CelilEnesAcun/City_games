@@ -83,6 +83,15 @@ Oyuncular maça başlamadan önce **tema (`Dünya Turu` / `Avrupa` / `Türkiye`)
 - **Deste / sıra karıştırma ve adil eşitlik:** İsteğe bağlı `DeckShuffleSeed` ve `TurnOrderSeed` ile çapraz platform deterministik karıştırma (`xorshift32`) yapılır; `MaxRoundsReached` eşitliğinde sırasıyla **Net Değer → Nakit → Mülk Sayısı → Düşük `PlayerId`** kullanılır.
 - **Bankaya satış / tasfiye (`%50` iade):** Oyuncular `TryDowngradeProperty` ile bina kademesini (`%50` iade, ters dengeli yapılaşma kuralıyla), `TrySellPropertyToBank` ile yapısız `Arsa` mülkünü (`%50` iade) bankaya satabilir.
 - **İflas/ayrılma:** Oyuncunun mülkleri serbest kalır ve yapı kademeleri `Arsa` seviyesine sıfırlanır. Hapishanedeki mal sahibi kira almaya devam eder.
+- **İpotek / İpotek Kaldırma (`TryMortgageProperty` / `TryUnmortgageProperty`):** Yapısız mülk `%50` değerine ipotek edilir (ipotekliyken kira `0` ve net değerde `%50` sayılır; gruptaki herhangi bir arsa ipotekliyken o gruba bina kurulamaz ve `2x` tekel kirası devre dışı kalır). `%55` bedelle ipotek kaldırılır.
+- **Takas (`TryExecuteTrade`):** İki aktif oyuncu nakit, yapısız mülk ve ücretsiz çıkış kartı takas edebilir (ipotekli mülk ipoteğiyle devredilir).
+- **Açık Artırma (`ResolvePropertyAuction`):** Sahipsiz bir mülk reddedildiğinde en yüksek geçerli teklifi veren oyuncu mülkü satın alır.
+- **2v2 Takım Modu (`EMatchPlayMode::Teams2v2`):** Tam 4 oyuncu gerektirir (`P0 & P2 = Takım A`, `P1 & P3 = Takım B`, sıra `A → B → A → B`). Takım arkadaşları birbirine kira ödemez; aynı renk grubundaki veya Havalimanı/Plaj karelerindeki sahiplikler takımca birleşir (`2x` tekel kirası ve `Apartman`/`Site`/`Gökdelen` inşası açılır). `TryTeamCashTransfer` ile aktif oyuncu takım arkadaşına nakit desteği verebilir.
+
+### Sürekli Ekonomi Denge Testi
+```bash
+g++ -std=c++17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -O2 Tests/CityMonopolyBalanceTests.cpp -o /tmp/CityMonopolyBalanceTests && /tmp/CityMonopolyBalanceTests
+```
 
 ---
 

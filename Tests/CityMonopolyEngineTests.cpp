@@ -299,6 +299,116 @@ namespace
         EvaluateMonopolyGameEnd(Tie);
         assert(Tie.bFinished && Tie.WinnerPlayerId == 1);
     }
+
+    void TestMortgageTradeAndAuction()
+    {
+        auto State = *MakeInitialMonopolyState(3, EBoardTheme::WorldTour);
+        State.Owners[1] = 0; // Kahire (price 60, rent 10)
+        State.Owners[3] = 0; // Kazablanka (price 60, rent 12) -> full group 2x rent!
+        assert(ComputeTileRent(State, 1) == 20);
+
+        // Mortgage tile 1: +30 payout, 0 rent on tile 1, blocks 2x bonus on sibling tile 3, blocks build in group!
+        const int Bal0 = State.Players[0].Balance;
+        const auto Mort = TryMortgageProperty(State, 0, 1);
+        assert(Mort.Status == EMortgageStatus::Success && Mort.Amount == 30 && State.Players[0].Balance == Bal0 + 30);
+        assert(ComputeTileRent(State, 1) == 0);
+        assert(ComputeTileRent(State, 3) == 12); // monopoly 2x disabled while sibling mortgaged
+        assert(TryUpgradeProperty(State, 0, 3, EBuildingTier::House).Status == EBuildStatus::GroupHasMortgagedTile);
+        assert(TrySellPropertyToBank(State, 0, 1).Status == ELiquidationStatus::TileIsMortgaged);
+        // Mortgaged land counts at 50% (30) in NetWorth, NOT 100% (60).
+        assert(ComputeMonopolyNetWorth64(State, 0) == static_cast<std::int64_t>(Bal0 + 30 + 30 + 60));
+
+        // Unmortgage tile 1: 55% cost (30 + 3 = 33).
+        const auto Unmort = TryUnmortgageProperty(State, 0, 1);
+        assert(Unmort.Status == EMortgageStatus::Success && Unmort.Amount == 33 && !State.Mortgaged[1]);
+        assert(ComputeTileRent(State, 1) == 20);
+
+        // Trade: P0 trades tile 1 + 40 cash to P1 for tile 5 (Airport) + 1 jail card.
+        State.Owners[5] = 1;
+        State.Players[1].FreeJailCards = 1;
+        FTradeOffer Offer{};
+        Offer.FromPlayerId = 0;
+        Offer.ToPlayerId = 1;
+        Offer.OfferCash = 40;
+        Offer.RequestFreeJailCards = 1;
+        Offer.OfferTiles = {1};
+        Offer.RequestTiles = {5};
+        const auto Trade = TryExecuteTrade(State, Offer);
+        assert(Trade.Status == ETradeStatus::Success);
+        assert(State.Owners[1] == 1 && State.Owners[5] == 0 && State.Players[0].FreeJailCards == 1);
+
+        // Auction on unowned tile 12 (Copacabana Plaji): invalid/over-balance bid skipped, tie breaks to first bidder.
+        State.Players[2].Balance = 50;
+        const std::vector<FAuctionBid> Bids = {
+            {2, 900}, // over balance -> ignored
+            {1, 120}, // wins tie
+            {0, 120}
+        };
+        const auto Auc = ResolvePropertyAuction(State, 12, Bids, 10);
+        assert(Auc.Status == EAuctionStatus::Success && Auc.WinnerPlayerId == 1 && Auc.WinningBid == 120);
+        assert(State.Owners[12] == 1);
+    }
+
+    void TestTeams2v2Mode()
+    {
+        auto Bad = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 3, EMonopolyEconomyPreset::Classic);
+        Bad.PlayMode = EMatchPlayMode::Teams2v2;
+        assert(!ValidatePreGameSetup(Bad).bValid);
+
+        auto Setup = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 4, EMonopolyEconomyPreset::Classic);
+        Setup.PlayMode = EMatchPlayMode::Teams2v2;
+        Setup.TurnOrderSeed = 12345u;
+        assert(ValidatePreGameSetup(Setup).bValid);
+        auto State = *MakeInitialMonopolyStateFromSetup(Setup);
+        assert(IsTeams2v2(State));
+        // Even after TurnOrderSeed shuffle, turns alternate A->B->A->B.
+        assert(State.Players[0].TeamId != State.Players[1].TeamId);
+        assert(State.Players[0].TeamId == State.Players[2].TeamId);
+        assert(State.Players[1].TeamId == State.Players[3].TeamId);
+
+        // Combined team monopoly (P0 owns 1, P2 teammate owns 3) -> 2x rent vs opponent, 0 rent vs teammate!
+        State.Owners[1] = 0;
+        State.Owners[3] = 2;
+        assert(AreTeammates(State, 0, 2));
+        assert(ComputeTileRent(State, 1, DefaultBoardTiles, 2) == 0);
+        assert(ComputeTileRent(State, 1, DefaultBoardTiles, 1) == 20);
+        // Combined team Airport scaling (P0 owns 5, P2 owns 15 -> 50 rent vs opponent).
+        State.Owners[5] = 0;
+        State.Owners[15] = 2;
+        assert(ComputeTileRent(State, 5, DefaultBoardTiles, 1) == 50);
+
+        // Teammate building synergy + even-building across teammates.
+        State.Players[0].CompletedLaps = 1;
+        State.Players[2].CompletedLaps = 1;
+        State.RoundNumber = 2;
+        assert(TryUpgradeProperty(State, 0, 1, EBuildingTier::House).Status == EBuildStatus::Success);
+        assert(TryUpgradeProperty(State, 0, 1, EBuildingTier::Apartment).Status == EBuildStatus::ViolatesEvenBuildingRule);
+        assert(TryUpgradeProperty(State, 2, 3, EBuildingTier::House).Status == EBuildStatus::Success);
+        assert(TryUpgradeProperty(State, 0, 1, EBuildingTier::Apartment).Status == EBuildStatus::Success);
+
+        // Teammate cash aid (active turn player only).
+        const int ActiveId = State.Players[static_cast<std::size_t>(State.ActivePlayerSlot)].PlayerId;
+        const int AllyId = (ActiveId + 2) % 4;
+        const auto Aid = TryTeamCashTransfer(State, ActiveId, AllyId, 100);
+        assert(Aid.Status == ETeamTransferStatus::Success && Aid.AmountTransferred == 100);
+        assert(TryTeamCashTransfer(State, ActiveId, (ActiveId + 1) % 4, 100).Status == ETeamTransferStatus::NotTeammates);
+
+        // Eliminating 1 player in a team does NOT end the game.
+        State.Players[0].bBankrupt = true;
+        EvaluateMonopolyGameEnd(State);
+        assert(!State.bFinished);
+
+        // Eliminating both players of Team 0 ends the game with WinningTeamId == 1.
+        for (auto& P : State.Players)
+        {
+            if (P.TeamId == 0)
+            {
+                P.bBankrupt = true;
+            }
+        }
+        EvaluateMonopolyGameEnd(State);
+        assert(State.bFinished && State.WinningTeamId == 1 && State.EndReason == EGameEndReason::LastPlayerStanding);
+    }
 }
 
 int main()
@@ -311,6 +421,8 @@ int main()
     TestMaintenanceCardAndBankruptcy();
     TestAuditRegressions();
     TestPreGameSetupLiquidationAndRoundWrap();
+    TestMortgageTradeAndAuction();
+    TestTeams2v2Mode();
     std::cout << "PASS: CityMonopolyEngine themes, 5-tier buildings, Round-1 lock, cards, jail, and bankruptcy verified.\n";
     return EXIT_SUCCESS;
 }
