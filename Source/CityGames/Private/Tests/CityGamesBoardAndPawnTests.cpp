@@ -488,4 +488,219 @@ bool FCityGamesEuropeLandmarksTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue68IsometricCameraAndOrbitTest,
+    "CityGames.Issue68.IsometricCameraAndOrbit",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue68IsometricCameraAndOrbitTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue68CameraWorld"));
+    if (!TestNotNull(TEXT("Issue68 world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+    Board->RebuildBoard();
+
+    // Default FixedIsometric camera matches Shared/CityCardUiModel.h FCameraViewState (Yaw=45 deg, Pitch=40 deg, Zoom=1.0).
+    TestTrue(TEXT("Default camera mode is FixedIsometric"), Board->GetCameraMode() == ECityCameraMode::FixedIsometric);
+    TestEqual(TEXT("Default isometric yaw is 45 deg"), Board->GetOrbitYawDeg(), 45.0, 1e-3);
+    TestEqual(TEXT("Default isometric pitch is 40 deg"), Board->GetOrbitPitchDeg(), 40.0, 1e-3);
+    TestTrue(TEXT("Studio backdrop floor and walls configured"), Board->HasStudioBackdrop());
+
+    // Orbit inputs ignored while in FixedIsometric.
+    Board->AdjustOrbitCamera(30.0, 5.0, -0.2);
+    TestEqual(TEXT("Yaw unchanged in FixedIsometric"), Board->GetOrbitYawDeg(), 45.0, 1e-3);
+    TestEqual(TEXT("Zoom unchanged in FixedIsometric"), Board->GetOrbitZoomScale(), 1.0, 1e-3);
+
+    // Toggle to FreeOrbit, verify yaw wrap, pitch clamp [20, 75], zoom clamp [0.6, 1.8].
+    TestTrue(TEXT("Toggle enters FreeOrbit"), Board->ToggleCameraMode() == ECityCameraMode::FreeOrbit);
+    Board->AdjustOrbitCamera(120.0, -10.0, -0.3);
+    TestEqual(TEXT("Orbit yaw advanced to 165 deg"), Board->GetOrbitYawDeg(), 165.0, 1e-3);
+    TestEqual(TEXT("Orbit pitch adjusted to 30 deg"), Board->GetOrbitPitchDeg(), 30.0, 1e-3);
+    TestEqual(TEXT("Orbit zoom adjusted to 0.70"), Board->GetOrbitZoomScale(), 0.70, 1e-3);
+
+    Board->AdjustOrbitCamera(0.0, -200.0, -5.0);
+    TestEqual(TEXT("Orbit pitch clamped at min 20 deg"), Board->GetOrbitPitchDeg(), 20.0, 1e-3);
+    TestEqual(TEXT("Orbit zoom clamped at min 0.60"), Board->GetOrbitZoomScale(), 0.60, 1e-3);
+
+    Board->AdjustOrbitCamera(0.0, 200.0, 5.0);
+    TestEqual(TEXT("Orbit pitch clamped at max 75 deg"), Board->GetOrbitPitchDeg(), 75.0, 1e-3);
+    TestEqual(TEXT("Orbit zoom clamped at max 1.80"), Board->GetOrbitZoomScale(), 1.80, 1e-3);
+
+    // Reset returns cleanly to FixedIsometric.
+    Board->ResetCameraToIsometric();
+    TestTrue(TEXT("Reset restores FixedIsometric"), Board->GetCameraMode() == ECityCameraMode::FixedIsometric);
+    TestEqual(TEXT("Reset restores yaw 45 deg"), Board->GetOrbitYawDeg(), 45.0, 1e-3);
+    TestEqual(TEXT("Reset restores pitch 40 deg"), Board->GetOrbitPitchDeg(), 40.0, 1e-3);
+    TestEqual(TEXT("Reset restores zoom 1.0"), Board->GetOrbitZoomScale(), 1.0, 1e-3);
+
+    // Verify finite positive framing at wide 1280x720 and narrow 720x960.
+    Board->UpdateCameraForViewport(1280, 720);
+    const FVector WideLoc = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation() : FVector::ZeroVector;
+    Board->UpdateCameraForViewport(720, 960);
+    const FVector NarrowLoc = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation() : FVector::ZeroVector;
+    TestTrue(TEXT("Wide camera location finite"), FMath::IsFinite(WideLoc.X) && FMath::IsFinite(WideLoc.Y) && WideLoc.Z > 0.0);
+    TestTrue(TEXT("Narrow camera pulls back farther than wide"), NarrowLoc.Z > WideLoc.Z);
+
+    // PR #73 Bug Hunter #5: FreeOrbit camera at narrow 720x1280, pitch=20, zoom=1.8 must stay strictly inside studio walls.
+    Board->ToggleCameraMode();
+    Board->AdjustOrbitCamera(0.0, -200.0, 5.0);
+    Board->UpdateCameraForViewport(720, 1280);
+    const FVector OrbitLoc = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation() : FVector::ZeroVector;
+    const double WallDist = FMath::Max(44000.0, static_cast<double>(11) * Board->TileSize * 18.0) * 0.46;
+    TestTrue(TEXT("Narrow max FreeOrbit X stays inside studio walls"), FMath::Abs(OrbitLoc.X) < WallDist);
+    TestTrue(TEXT("Narrow max FreeOrbit Y stays inside studio walls"), FMath::Abs(OrbitLoc.Y) < WallDist);
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue69DiceHopAndBuildingAnimsTest,
+    "CityGames.Issue69.DiceHopAndBuildingAnimations",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue69DiceHopAndBuildingAnimsTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue69AnimWorld"));
+    if (!TestNotNull(TEXT("Issue69 world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+    Board->RebuildBoard();
+
+    // 1. Verify all 6 die face-up rotations put the exact face normal pointing UP (+Z).
+    const FVector LocalNormals[6] = {
+        FVector(0, 0, 1),   // 1
+        FVector(1, 0, 0),   // 2
+        FVector(0, 1, 0),   // 3
+        FVector(0, -1, 0),  // 4
+        FVector(-1, 0, 0),  // 5
+        FVector(0, 0, -1)   // 6
+    };
+    for (int32 Face = 1; Face <= 6; ++Face)
+    {
+        const FRotator Rot = ABoardGenerator::GetDieFaceUpRotation(Face);
+        const FVector UpVec = Rot.RotateVector(LocalNormals[Face - 1]);
+        TestTrue(
+            *FString::Printf(TEXT("Die face %d normal rotates to +Z (got %.2f, %.2f, %.2f)"), Face, UpVec.X, UpVec.Y, UpVec.Z),
+            UpVec.Equals(FVector(0, 0, 1), 1e-3));
+    }
+
+    // 2. Dice roll animation tumbles and settles onto exact server values (3, 5).
+    Board->TriggerDiceRollAnimation(3, 5, 0.60);
+    TestTrue(TEXT("Dice animation active right after trigger"), Board->IsDiceAnimating());
+    TestEqual(TEXT("Settled die 1 matches server value 3"), Board->GetSettledDie1(), 3);
+    TestEqual(TEXT("Settled die 2 matches server value 5"), Board->GetSettledDie2(), 5);
+    Board->AdvanceVisualAnimationsForTest(0.25);
+    TestTrue(TEXT("Dice still animating at 0.25s"), Board->IsDiceAnimating());
+    Board->AdvanceVisualAnimationsForTest(0.50);
+    TestFalse(TEXT("Dice finished animating after 0.75s"), Board->IsDiceAnimating());
+    if (TestNotNull(TEXT("DiceRoot1 exists"), Board->DiceRoot1.Get()))
+    {
+        TestTrue(TEXT("Die1 settled rotation matches face 3"), Board->DiceRoot1->GetRelativeRotation().Equals(ABoardGenerator::GetDieFaceUpRotation(3), 1e-2));
+    }
+    if (TestNotNull(TEXT("DiceRoot2 exists"), Board->DiceRoot2.Get()))
+    {
+        TestTrue(TEXT("Die2 settled rotation matches face 5"), Board->DiceRoot2->GetRelativeRotation().Equals(ABoardGenerator::GetDieFaceUpRotation(5), 1e-2));
+    }
+
+    // 3. Hop-by-hop parabolic pawn movement across START (39 -> 2) triggers flash and returns cleanly to TileHeight.
+    ACityPawn* Pawn = World->SpawnActor<ACityPawn>();
+    if (!TestNotNull(TEXT("Pawn spawned"), Pawn))
+    {
+        return false;
+    }
+    Pawn->ConfigureForPlayer(0);
+    Pawn->PlaceOnBoardTile(Board, 39, 0, 1);
+    Pawn->MoveStepDurationSec = 0.20;
+    TestTrue(TEXT("Start hop 39 -> 2 succeeded"), Pawn->StartHopMoveToTile(Board, 2, 0, 1));
+    TestTrue(TEXT("Pawn reports hopping"), Pawn->IsHopping());
+    TestTrue(TEXT("Hop 39 -> 2 flags DidLastMovePassStart"), Pawn->DidLastMovePassStart());
+
+    Pawn->AdvanceHopAnimation(0.10); // mid-first hop
+    TestTrue(TEXT("Mid-hop Z offset is positive (parabolic arc)"), Pawn->GetHopCurrentZOffset() > 10.0);
+
+    Pawn->AdvanceHopAnimation(1.0); // finish all hops
+    TestFalse(TEXT("Pawn settled after hop finishes"), Pawn->IsHopping());
+    TestEqual(TEXT("Hop Z offset back to 0 at settle"), Pawn->GetHopCurrentZOffset(), 0.0, 1e-3);
+    TestTrue(TEXT("Start-pass flash triggered after crossing tile 0"), Board->IsStartPassFlashing());
+    Board->AdvanceVisualAnimationsForTest(1.0);
+    TestFalse(TEXT("Start-pass flash expires cleanly"), Board->IsStartPassFlashing());
+
+    // 4. Building pop-in and sell shrink-out animations complete cleanly without leaking.
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::House, true);
+    TestTrue(TEXT("Pop-in building animation queued"), Board->GetActiveBuildingAnimCount() >= 1);
+    Board->AdvanceVisualAnimationsForTest(0.6);
+    TestEqual(TEXT("Pop-in animation completed"), Board->GetActiveBuildingAnimCount(), 0);
+    TestEqual(TEXT("Tile 3 building tier is House"), Board->GetTileBuildingTier(3), ECityBuildingTier::House);
+
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::Land, true);
+    TestEqual(TEXT("Tile 3 tier immediately Land on sell"), Board->GetTileBuildingTier(3), ECityBuildingTier::Land);
+    TestTrue(TEXT("Shrink-out animation queued"), Board->GetActiveBuildingAnimCount() >= 1);
+    // PR #73 Bug Hunter #4/#5: NaN delta does not lock animation; rapid rebuild destroys old shrinking component cleanly.
+    Board->AdvanceVisualAnimationsForTest(std::numeric_limits<double>::quiet_NaN());
+    TestTrue(TEXT("NaN delta ignored safely"), Board->GetActiveBuildingAnimCount() >= 1);
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::House, true);
+    Board->AdvanceVisualAnimationsForTest(0.6);
+    TestEqual(TEXT("Rebuilt pop-in animation completed cleanly"), Board->GetActiveBuildingAnimCount(), 0);
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::Land, true);
+    Board->ApplyMonopolyVisualEvents({ []() { FCityMonopolyVisualEvent Ev; Ev.Kind = ECityMonopolyVisualEventKind::MatchStarted; Ev.Seq = 9999; return Ev; }() });
+    TestEqual(TEXT("MatchStarted cleans shrinking building anims immediately"), Board->GetActiveBuildingAnimCount(), 0);
+
+    // PR #73 Bug Hunter #6 + Low #3/#4: single-step 39->0 returns true, resets ShadowDisc scale, active hop not cancelled by sync, jail snap doesn't flash.
+    Pawn->PlaceOnBoardTile(Board, 39, 0, 1);
+    Pawn->MoveStepDurationSec = 0.20;
+    TestTrue(TEXT("Start 1-step hop 39->0"), Pawn->StartHopMoveToTile(Board, 0, 0, 1));
+    TestTrue(TEXT("1-step hop 39->0 returns passed-start true"), Pawn->AdvanceHopAnimation(0.5));
+    TestFalse(TEXT("1-step hop finished"), Pawn->IsHopping());
+    if (Pawn->ShadowDisc)
+    {
+        const double ExpectedShadowScale = (Pawn->PawnRadius * 2.15) / 100.0;
+        TestEqual(TEXT("ShadowDisc X scale reset on land"), Pawn->ShadowDisc->GetRelativeScale3D().X, ExpectedShadowScale, 1e-3);
+    }
+
+    Board->AdvanceVisualAnimationsForTest(1.5);
+    FCityPlayerSummary S0; S0.PlayerId = 0; S0.DisplayName = TEXT("P0"); S0.TileIndex = 30;
+    Board->SyncVisualPawnsFromSummaries({ S0 });
+    S0.TileIndex = 34;
+    Board->SyncVisualPawnsFromSummaries({ S0 });
+    if (TObjectPtr<ACityPawn>* P0 = Board->VisualPawns.Find(0); P0 && *P0)
+    {
+        TestTrue(TEXT("Active 4-step hop started"), (*P0)->IsHopping());
+        Board->SyncVisualPawnsFromSummaries({ S0 });
+        TestTrue(TEXT("Active hop NOT cancelled by repeated sync"), (*P0)->IsHopping());
+        Board->AdvanceVisualAnimationsForTest(2.0);
+    }
+    S0.TileIndex = 10; // 34 -> 10 = 16 clockwise steps (> 12) => jail snap, no start flash
+    Board->SyncVisualPawnsFromSummaries({ S0 });
+    if (TObjectPtr<ACityPawn>* P0 = Board->VisualPawns.Find(0); P0 && *P0)
+    {
+        TestFalse(TEXT("Long jail jump (>12 steps) snaps instead of hopping"), (*P0)->IsHopping());
+    }
+    TestFalse(TEXT("Jail snap does not trigger StartPassFlash"), Board->IsStartPassFlashing());
+
+    return true;
+}
+
 #endif

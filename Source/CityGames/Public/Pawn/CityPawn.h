@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
+#include "CityCardUiModel.h"
 #include "CityPawn.generated.h"
 
 class ABoardGenerator;
@@ -23,6 +24,8 @@ private:
 public:
     ACityPawn();
 
+    virtual void Tick(float DeltaTime) override;
+
     UFUNCTION(BlueprintCallable, Category = "Pawn")
     bool ConfigureForPlayer(int32 InPlayerId);
 
@@ -36,6 +39,27 @@ public:
     TArray<int32> StartClockwiseMoveToTile(const ABoardGenerator* Board, int32 TargetTileIndex);
 
     UFUNCTION(BlueprintCallable, Category = "Pawn")
+    bool StartHopMoveToTile(ABoardGenerator* Board, int32 TargetTileIndex, int32 SlotInTile = 0, int32 TotalOnTile = 1);
+
+    UFUNCTION(BlueprintCallable, Category = "Pawn")
+    bool UpdateActiveHopFinalSlot(const ABoardGenerator* Board, int32 TileIndex, int32 SlotInTile, int32 TotalOnTile);
+
+    UFUNCTION(BlueprintCallable, Category = "Pawn")
+    bool AdvanceHopAnimation(double DeltaTime);
+
+    UFUNCTION(BlueprintPure, Category = "Pawn")
+    bool IsHopping() const { return bHopping; }
+
+    UFUNCTION(BlueprintPure, Category = "Pawn")
+    bool DidLastMovePassStart() const { return bLastMovePassedStart; }
+
+    UFUNCTION(BlueprintPure, Category = "Pawn")
+    double GetHopCurrentZOffset() const { return CurrentHopZOffset; }
+
+    UFUNCTION(BlueprintCallable, Category = "Pawn")
+    void OrientLabelTowardYaw(double CameraYawDeg);
+
+    UFUNCTION(BlueprintCallable, Category = "Pawn")
     bool SnapToTargetTile(const ABoardGenerator* Board, int32 TileIndex, int32 SlotInTile = 0, int32 TotalOnTile = 1);
 
 public:
@@ -46,10 +70,16 @@ public:
     TObjectPtr<UStaticMeshComponent> PawnMesh;
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pawn")
+    TObjectPtr<UStaticMeshComponent> ShadowDisc;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pawn")
     TObjectPtr<UTextRenderComponent> LabelComponent;
 
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> PawnMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> ShadowMaterial;
 
     UPROPERTY(BlueprintReadOnly, Category = "Pawn")
     int32 PlayerId = 0;
@@ -87,4 +117,21 @@ private:
 
     UPROPERTY()
     TObjectPtr<UMaterialInterface> CachedBaseShapeMaterial;
+
+    bool bHopping = false;
+    bool bLastMovePassedStart = false;
+    CityGames::FPawnHopAnimState SharedHopState;
+    TArray<FVector> HopTargets;
+    FVector HopStartPos = FVector::ZeroVector;
+    int32 HopTargetSlot = 0;
+    int32 HopTargetTotal = 1;
+    int32 HopFinalTileIndex = 0;
+    int32 HopStepIndex = 0;
+    double HopElapsedSec = 0.0;
+    double HopHeightCm = 95.0;
+    double CurrentHopZOffset = 0.0;
+    double GroundTileHeight = 20.0;
+    FVector BasePawnScale = FVector::OneVector;
+    double BaseMeshRelZ = 0.0;
+    TWeakObjectPtr<ABoardGenerator> HopOwnerBoard;
 };

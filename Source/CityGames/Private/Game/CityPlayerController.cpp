@@ -5,6 +5,7 @@
 #include "Game/CityGameState.h"
 #include "Game/CityLanDiscovery.h"
 #include "Game/CityPlayerState.h"
+#include "Pawn/CityPawn.h"
 #include "UI/CityHud.h"
 #include "UI/CityProfileSubsystem.h"
 #include "UI/SCityMenuOverlay.h"
@@ -14,6 +15,7 @@
 
 #include "Camera/CameraActor.h"
 #include "Components/InputComponent.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -192,6 +194,10 @@ void ACityPlayerController::SetupInputComponent()
     InputComponent->BindKey(EKeys::B, IE_Pressed, this, &ACityPlayerController::BuyFromKeyboard);
     InputComponent->BindKey(EKeys::P, IE_Pressed, this, &ACityPlayerController::PassFromKeyboard);
     InputComponent->BindKey(EKeys::BackSpace, IE_Pressed, this, &ACityPlayerController::ReturnToLobbyFromKeyboard);
+    InputComponent->BindKey(EKeys::C, IE_Pressed, this, &ACityPlayerController::ToggleCameraModeFromKeyboard);
+    InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ACityPlayerController::ResetCameraFromKeyboard);
+    InputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &ACityPlayerController::ZoomCameraInFromWheel);
+    InputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &ACityPlayerController::ZoomCameraOutFromWheel);
 }
 
 const ACityGameState* ACityPlayerController::GetClassicGameState() const
@@ -335,6 +341,98 @@ void ACityPlayerController::BuyFromKeyboard() { TriggerBuyAction(); }
 void ACityPlayerController::PassFromKeyboard() { TriggerPassAction(); }
 void ACityPlayerController::ReturnToLobbyFromKeyboard() { TriggerReturnToLobbyAction(); }
 
+bool ACityPlayerController::CanUseBoardCameraInput() const
+{
+    if (!IsLocalController())
+    {
+        return false;
+    }
+    const UWorld* World = GetWorld();
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (!GS || GS->MatchPhase != ECityMatchPhase::InGame)
+    {
+        return false;
+    }
+    if (FSlateApplication::IsInitialized())
+    {
+        if (const TSharedPtr<SWidget> Focused = FSlateApplication::Get().GetKeyboardFocusedWidget(); Focused.IsValid())
+        {
+            const FName TypeName = Focused->GetType();
+            if (TypeName == TEXT("SEditableText") || TypeName == TEXT("SEditableTextBox") || TypeName == TEXT("SMultiLineEditableText"))
+            {
+                return false;
+            }
+        }
+    }
+    if (const ACityHud* Hud = Cast<ACityHud>(GetHUD()))
+    {
+        if (Hud->IsEndScreenVisible() || Hud->IsAnyCardModalOpen() || Hud->IsCursorOverHudHitBox())
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void ACityPlayerController::ToggleCameraModeFromKeyboard()
+{
+    if (!CanUseBoardCameraInput())
+    {
+        return;
+    }
+    if (ABoardGenerator* Board = CachedBoard.IsValid() ? CachedBoard.Get() : Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass())))
+    {
+        const ECityCameraMode Mode = Board->ToggleCameraMode();
+        if (ACityHud* Hud = Cast<ACityHud>(GetHUD()))
+        {
+            Hud->PushToastNotification(
+                Mode == ECityCameraMode::FreeOrbit ? TEXT("Kamera: Serbest Döndürme (Sağ tık sürükle / Tekerlek)") : TEXT("Kamera: Sabit İzometrik"),
+                ECityToastKind::Info,
+                2.8);
+        }
+    }
+}
+
+void ACityPlayerController::ResetCameraFromKeyboard()
+{
+    if (!CanUseBoardCameraInput())
+    {
+        return;
+    }
+    if (ABoardGenerator* Board = CachedBoard.IsValid() ? CachedBoard.Get() : Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass())))
+    {
+        Board->ResetCameraToIsometric();
+        if (ACityHud* Hud = Cast<ACityHud>(GetHUD()))
+        {
+            Hud->PushToastNotification(TEXT("Kamera sıfırlandı: Sabit İzometrik"), ECityToastKind::Info, 2.2);
+        }
+    }
+}
+
+void ACityPlayerController::ZoomCameraInFromWheel()
+{
+    if (!CanUseBoardCameraInput())
+    {
+        return;
+    }
+    if (ABoardGenerator* Board = CachedBoard.IsValid() ? CachedBoard.Get() : nullptr)
+    {
+        Board->AdjustOrbitCamera(0.0, 0.0, -0.08);
+    }
+}
+
+void ACityPlayerController::ZoomCameraOutFromWheel()
+{
+    if (!CanUseBoardCameraInput())
+    {
+        return;
+    }
+    if (ABoardGenerator* Board = CachedBoard.IsValid() ? CachedBoard.Get() : nullptr)
+    {
+        Board->AdjustOrbitCamera(0.0, 0.0, 0.08);
+    }
+}
+
 void ACityPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     RemoveMenuOverlay();
@@ -467,8 +565,40 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
         }
     }
 
+    if (!bCaptureActive && CanUseBoardCameraInput() && CachedBoard.IsValid() && CachedBoard->GetCameraMode() == ECityCameraMode::FreeOrbit &&
+        IsInputKeyDown(EKeys::RightMouseButton))
+    {
+        float MouseDX = 0.0f;
+        float MouseDY = 0.0f;
+        GetInputMouseDelta(MouseDX, MouseDY);
+        if (FMath::Abs(MouseDX) > KINDA_SMALL_NUMBER || FMath::Abs(MouseDY) > KINDA_SMALL_NUMBER)
+        {
+            CachedBoard->AdjustOrbitCamera(static_cast<double>(MouseDX) * 2.2, static_cast<double>(-MouseDY) * 1.4, 0.0);
+        }
+    }
+
     ACityGameState* TickGS = World ? World->GetGameState<ACityGameState>() : nullptr;
     SyncActionGuards(TickGS);
+
+    if (!bCaptureActive && TickGS && CachedBoard.IsValid() && TickGS->MatchPhase == ECityMatchPhase::InGame)
+    {
+        if (TickGS->LastDie1 >= 1 && TickGS->LastDie1 <= 6 && TickGS->LastDie2 >= 1 && TickGS->LastDie2 <= 6 &&
+            (TickGS->CompletedTurns != LastAnimDiceTurn || TickGS->LastDie1 != LastAnimDie1 || TickGS->LastDie2 != LastAnimDie2))
+        {
+            LastAnimDiceTurn = TickGS->CompletedTurns;
+            LastAnimDie1 = TickGS->LastDie1;
+            LastAnimDie2 = TickGS->LastDie2;
+            CachedBoard->TriggerDiceRollAnimation(TickGS->LastDie1, TickGS->LastDie2, 0.65);
+        }
+        if (!TickGS->LastStatusBanner.IsEmpty() && TickGS->LastStatusBanner != LastAnimBanner)
+        {
+            LastAnimBanner = TickGS->LastStatusBanner;
+            if (TickGS->LastStatusBanner.Contains(TEXT("+200")) || TickGS->LastStatusBanner.Contains(TEXT("Başlangıç"), ESearchCase::IgnoreCase) || TickGS->LastStatusBanner.Contains(TEXT("Baslangic"), ESearchCase::IgnoreCase))
+            {
+                CachedBoard->TriggerStartPassFlash(0.85);
+            }
+        }
+    }
     int32 DiscoveryGamePort = 0;
     if (GetNetMode() == NM_ListenServer && TickGS && TickGS->MatchPhase == ECityMatchPhase::Lobby &&
         TickGS->PlayerSummaries.Num() < CityGames::MaxLanPlayers && !bLanAutoActive && !bCaptureActive)
@@ -738,6 +868,138 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                     MenuOverlayWidget->RefreshState();
                 }
             }
+            else if (CaptureMode.Equals(TEXT("issue68_isometric"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue68_orbit"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue68_narrow"), ESearchCase::IgnoreCase))
+            {
+                Board->RebuildCityLandmarks();
+                if (GM)
+                {
+                    const TArray<FString> DisplayNames = { TEXT("Furkan"), TEXT("Cüneyt"), TEXT("Celil"), TEXT("Ayşe"), TEXT("Mehmet") };
+                    GM->StartMatchWithPlayers(DisplayNames, 1500, 40);
+                    GM->HandleRollDiceRequest(0, 1, 2);
+                    GM->HandlePurchaseDecision(0, true);
+                    GM->HandleRollDiceRequest(1, 2, 3);
+                    GM->HandlePurchaseDecision(1, true);
+                }
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+                Board->NotifyBuildingVisualAction(19, ECityBuildingTier::Skyscraper, false);
+                Board->NotifyBuildingVisualAction(3, ECityBuildingTier::Apartment, false);
+                Board->NotifyBuildingVisualAction(5, ECityBuildingTier::House, false);
+                if (CaptureMode.Equals(TEXT("issue68_orbit"), ESearchCase::IgnoreCase))
+                {
+                    Board->SetCameraMode(ECityCameraMode::FreeOrbit);
+                    Board->AdjustOrbitCamera(115.0, -7.0, -0.18);
+                }
+                else
+                {
+                    Board->ResetCameraToIsometric();
+                }
+                if (Hud)
+                {
+                    Hud->bShowHUD = true;
+                    Hud->PushToastNotification(
+                        CaptureMode.Equals(TEXT("issue68_orbit"), ESearchCase::IgnoreCase)
+                            ? TEXT("Serbest Döndürme Modu (360° orbit + zoom)")
+                            : TEXT("Sabit İzometrik Kamera (45° / 41° stüdyo ışığı)"),
+                        ECityToastKind::Info,
+                        10.0);
+                }
+            }
+            else if (CaptureMode.Equals(TEXT("issue69_dice_hop"), ESearchCase::IgnoreCase))
+            {
+                Board->RebuildCityLandmarks();
+                if (GM)
+                {
+                    const TArray<FString> DisplayNames = { TEXT("Furkan"), TEXT("Cüneyt"), TEXT("Celil"), TEXT("Ayşe"), TEXT("Mehmet") };
+                    GM->StartMatchWithPlayers(DisplayNames, 1500, 40);
+                    GM->SetPlayerTileIndexForTest(0, 39);
+                    GM->SetPlayerTileIndexForTest(1, 10);
+                    GM->SetPlayerTileIndexForTest(2, 20);
+                }
+                Board->ResetCameraToIsometric();
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+                Board->NotifyBuildingVisualAction(3, ECityBuildingTier::Complex, true);
+                Board->TriggerDiceRollAnimation(3, 5, 10.0);
+                Board->TriggerStartPassFlash(10.0);
+                if (TObjectPtr<ACityPawn>* P0 = Board->VisualPawns.Find(0); P0 && *P0)
+                {
+                    (*P0)->MoveStepDurationSec = 10.0;
+                    (*P0)->StartHopMoveToTile(Board, 2, 0, 1);
+                    (*P0)->AdvanceHopAnimation(5.0); // peak parabolic mid-air jump
+                }
+                if (Hud)
+                {
+                    Hud->bShowHUD = true;
+                    Hud->PushToastNotification(TEXT("Başlangıçtan geçildi: +200 TL"), ECityToastKind::StartBonus, 10.0);
+                    Hud->PushToastNotification(TEXT("Zar atıldı: 3 + 5 = 8"), ECityToastKind::Dice, 10.0);
+                }
+            }
+            else if (CaptureMode.Equals(TEXT("issue70_purchase_card"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue70_upgrade_card"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue70_sell_card"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue70_chance_toast"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue70_endgame_640x420"), ESearchCase::IgnoreCase))
+            {
+                Board->RebuildCityLandmarks();
+                Board->ResetCameraToIsometric();
+                if (GM)
+                {
+                    const TArray<FString> DisplayNames = { TEXT("Furkan"), TEXT("Cüneyt"), TEXT("Celil"), TEXT("Ayşe"), TEXT("Mehmet") };
+                    GM->StartMatchWithPlayers(DisplayNames, 1500, CaptureMode.Equals(TEXT("issue70_endgame_640x420"), ESearchCase::IgnoreCase) ? 2 : 40);
+                    GM->HandleRollDiceRequest(0, 1, 2);
+                }
+                if (ACityPlayerState* CityPS = GetPlayerState<ACityPlayerState>())
+                {
+                    CityPS->CityPlayerId = 0;
+                    CityPS->bIsHost = true;
+                }
+                LocalCityPlayerId = 0;
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+                if (Hud)
+                {
+                    Hud->bShowHUD = true;
+                    if (CaptureMode.Equals(TEXT("issue70_purchase_card"), ESearchCase::IgnoreCase))
+                    {
+                        GS->PendingOffer.bVisible = true;
+                        GS->PendingOffer.TileIndex = 32;
+                        GS->PendingOffer.TileName = TEXT("Paris");
+                        GS->PendingOffer.PurchasePrice = 300;
+                        GS->PendingOffer.RentAmount = 26;
+                        GS->LastStatusBanner = TEXT("Oyuncu 0, Paris karesine geldi (Fiyat: 300 TL, Kira: 26 TL).");
+                        Hud->OpenPurchaseModal(GS->PendingOffer);
+                    }
+                    else if (CaptureMode.Equals(TEXT("issue70_upgrade_card"), ESearchCase::IgnoreCase))
+                    {
+                        GS->PendingOffer.bVisible = false;
+                        GS->LastStatusBanner = TEXT("İstanbul geliştirme aşamasında (Ev -> Apartman).");
+                        Hud->OpenUpgradeModal(19, TEXT("İstanbul"), ECityBuildingTier::House, 150, 50, 110, 180, true);
+                    }
+                    else if (CaptureMode.Equals(TEXT("issue70_sell_card"), ESearchCase::IgnoreCase))
+                    {
+                        GS->PendingOffer.bVisible = false;
+                        GS->LastStatusBanner = TEXT("Londra satış / ipotek işlemi.");
+                        Hud->OpenSellMortgageModal(34, TEXT("Londra"), ECityBuildingTier::Apartment, 260, 160, false, true, true);
+                    }
+                    else if (CaptureMode.Equals(TEXT("issue70_chance_toast"), ESearchCase::IgnoreCase))
+                    {
+                        GS->PendingOffer.bVisible = false;
+                        GS->LastStatusBanner = TEXT("Şans kartı çekildi.");
+                        Hud->OpenChanceCardModal(TEXT("Tebrikler!"), TEXT("Uluslararası şehir fuarı gelir payı olarak kasadan +150 TL kazandınız."), false);
+                        Hud->PushToastNotification(TEXT("Hapis uyarısı: Zar çift gelmezse bekle"), ECityToastKind::Jail, 10.0);
+                        Hud->PushToastNotification(TEXT("Başlangıçtan geçildi: +200 TL"), ECityToastKind::StartBonus, 10.0);
+                        Hud->PushToastNotification(TEXT("Kira ödendi: -45 TL (Roma)"), ECityToastKind::Rent, 10.0);
+                    }
+                    else if (CaptureMode.Equals(TEXT("issue70_endgame_640x420"), ESearchCase::IgnoreCase))
+                    {
+                        GS->PendingOffer.bVisible = false;
+                        Hud->ApplyEndGameSnapshot(ECityEndReason::MaxRoundsReached, GS->PlayerSummaries);
+                        GS->MatchPhase = ECityMatchPhase::Finished;
+                        GS->EndReason = ECityEndReason::MaxRoundsReached;
+                        GS->WinnerPlayerId = Hud->WinnerPlayerId;
+                    }
+                }
+            }
             else if (CaptureMode.Equals(TEXT("worldtour_monopoly_hud"), ESearchCase::IgnoreCase))
             {
                 Board->RebuildCityLandmarks();
@@ -874,6 +1136,24 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
         const float MinWaitSec = CaptureMode.StartsWith(TEXT("worldtour_"), ESearchCase::IgnoreCase) ? 3.0f : 1.2f;
         if (!bCaptureRequested && CaptureTimerSec >= MinWaitSec)
         {
+            if (CaptureMode.Equals(TEXT("issue69_dice_hop"), ESearchCase::IgnoreCase))
+            {
+                if (ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass())))
+                {
+                    // Settle dice cleanly right at 0.65s so zero TAA motion blur smears the crisp pips in the screenshot!
+                    Board->TriggerDiceRollAnimation(3, 5, 0.65);
+                    Board->AdvanceVisualAnimationsForTest(0.65);
+                    Board->TriggerStartPassFlash(10.0);
+                    Board->AdvanceVisualAnimationsForTest(0.25);
+                    if (TObjectPtr<ACityPawn>* P0 = Board->VisualPawns.Find(0); P0 && *P0)
+                    {
+                        (*P0)->PlaceOnBoardTile(Board, 39, 0, 1);
+                        (*P0)->MoveStepDurationSec = 10.0;
+                        (*P0)->StartHopMoveToTile(Board, 2, 0, 1);
+                        (*P0)->AdvanceHopAnimation(5.0);
+                    }
+                }
+            }
             FPaths::MakeStandardFilename(CaptureOutPath);
             FScreenshotRequest::RequestScreenshot(CaptureOutPath, /*bShowUI=*/true, /*bAddFilenameSuffix=*/false);
             bCaptureRequested = true;

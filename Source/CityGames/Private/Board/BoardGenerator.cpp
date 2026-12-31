@@ -49,7 +49,7 @@ namespace
 
 ABoardGenerator::ABoardGenerator()
 {
-    PrimaryActorTick.bCanEverTick = false;
+    PrimaryActorTick.bCanEverTick = true;
 
     SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
     RootComponent = SceneRoot;
@@ -57,6 +57,49 @@ ABoardGenerator::ABoardGenerator()
     BaseMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BaseMeshComponent"));
     BaseMeshComponent->SetupAttachment(SceneRoot);
     BaseMeshComponent->SetMobility(EComponentMobility::Movable);
+
+    BoardRimTrim = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BoardRimTrim"));
+    BoardRimTrim->SetupAttachment(SceneRoot);
+    BoardRimTrim->SetMobility(EComponentMobility::Movable);
+    BoardRimTrim->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+    StudioFloorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StudioFloorMesh"));
+    StudioFloorMesh->SetupAttachment(SceneRoot);
+    StudioFloorMesh->SetMobility(EComponentMobility::Movable);
+    StudioFloorMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    StudioFloorMesh->SetCastShadow(false);
+
+    auto InitStudioWall = [this](const TCHAR* Name) -> TObjectPtr<UStaticMeshComponent>
+    {
+        UStaticMeshComponent* Wall = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+        Wall->SetupAttachment(SceneRoot);
+        Wall->SetMobility(EComponentMobility::Movable);
+        Wall->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Wall->SetCastShadow(false);
+        return Wall;
+    };
+    StudioBackdropWallN = InitStudioWall(TEXT("StudioBackdropWallN"));
+    StudioBackdropWallS = InitStudioWall(TEXT("StudioBackdropWallS"));
+    StudioBackdropWallE = InitStudioWall(TEXT("StudioBackdropWallE"));
+    StudioBackdropWallW = InitStudioWall(TEXT("StudioBackdropWallW"));
+
+    DiceRoot1 = CreateDefaultSubobject<USceneComponent>(TEXT("DiceRoot1"));
+    DiceRoot1->SetupAttachment(SceneRoot);
+    DiceRoot1->SetMobility(EComponentMobility::Movable);
+    DieMesh1 = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DieMesh1"));
+    DieMesh1->SetupAttachment(DiceRoot1);
+    DieMesh1->SetMobility(EComponentMobility::Movable);
+    DieMesh1->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    DiceRoot1->SetVisibility(false, true);
+
+    DiceRoot2 = CreateDefaultSubobject<USceneComponent>(TEXT("DiceRoot2"));
+    DiceRoot2->SetupAttachment(SceneRoot);
+    DiceRoot2->SetMobility(EComponentMobility::Movable);
+    DieMesh2 = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DieMesh2"));
+    DieMesh2->SetupAttachment(DiceRoot2);
+    DieMesh2->SetMobility(EComponentMobility::Movable);
+    DieMesh2->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    DiceRoot2->SetVisibility(false, true);
 
     NormalTilesISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("NormalTilesISM"));
     NormalTilesISM->SetupAttachment(SceneRoot);
@@ -87,8 +130,11 @@ ABoardGenerator::ABoardGenerator()
     BounceFillLight->SetMobility(EComponentMobility::Movable);
     BounceFillLight->SetCastShadows(false);
     BounceFillLight->SetForwardShadingPriority(0);
-    BounceFillLight->SetLightColor(FLinearColor(0.84f, 0.90f, 1.0f));
-    BounceFillLight->SetIntensity(1.65f);
+    BounceFillLight->SetLightColor(FLinearColor(0.82f, 0.90f, 1.0f));
+    BounceFillLight->SetIntensity(1.85f);
+
+    KeyLight->SetLightColor(FLinearColor(1.0f, 0.96f, 0.89f));
+    FillLight->SetLightColor(FLinearColor(0.76f, 0.88f, 1.0f));
 
     auto InitCornerLabel = [this](const TCHAR* Name, const FColor& TextColor) -> TObjectPtr<UTextRenderComponent>
     {
@@ -112,6 +158,12 @@ ABoardGenerator::ABoardGenerator()
     if (CubeMeshFinder.Succeeded())
     {
         CachedCubeMesh = CubeMeshFinder.Object;
+    }
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMeshFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+    if (SphereMeshFinder.Succeeded())
+    {
+        CachedSphereMesh = SphereMeshFinder.Object;
     }
 
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> BaseMatFinder(BasicMaterialPath);
@@ -264,6 +316,33 @@ void ABoardGenerator::BeginPlay()
     RebuildBoard();
 }
 
+void ABoardGenerator::Tick(float DeltaTime)
+{
+    Super::Tick(DeltaTime);
+    const double Dt = static_cast<double>(DeltaTime);
+    TickDiceAnimation(Dt);
+    TickBuildingAnimations(Dt);
+    TickStartPassFlash(Dt);
+}
+
+void ABoardGenerator::AdvanceVisualAnimationsForTest(double DeltaTime)
+{
+    if (!FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
+    {
+        return;
+    }
+    TickDiceAnimation(DeltaTime);
+    TickBuildingAnimations(DeltaTime);
+    TickStartPassFlash(DeltaTime);
+    for (auto& Pair : VisualPawns)
+    {
+        if (Pair.Value && IsValid(Pair.Value) && Pair.Value->IsHopping())
+        {
+            Pair.Value->AdvanceHopAnimation(DeltaTime);
+        }
+    }
+}
+
 void ABoardGenerator::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     ClearTileBuildingsAndMarkers();
@@ -362,6 +441,8 @@ void ABoardGenerator::RebuildBoard()
             BaseThickness / BasicCubeSizeCm));
     }
 
+    SetupStudioEnvironment();
+
     auto ConfigureISM = [CubeMesh](UInstancedStaticMeshComponent* ISM, UMaterialInstanceDynamic* Mat)
     {
         if (!ISM)
@@ -417,43 +498,33 @@ void ABoardGenerator::RebuildBoard()
 
     if (TopDownCamera)
     {
+        bCameraDirty = true;
         LastCameraViewportWidth = 0;
         LastCameraViewportHeight = 0;
-        const CityGames::FCameraFrameSetup Frame = CityGames::ComputeTopDownCameraFrame(Config);
-        if (Frame.VerticalFovDeg > 0.0 && Frame.VerticalFovDeg < 180.0 && Config.AspectRatio > 0.0)
-        {
-            const FVector CamLocation(Frame.Location.X, Frame.Location.Y, Frame.Location.Z);
-            const FRotator CamRotation(-Frame.PitchDeg, -90.0, 0.0);
-
-            TopDownCamera->SetRelativeLocation(CamLocation);
-            TopDownCamera->SetRelativeRotation(CamRotation);
-
-            const double HalfVFovRad = FMath::DegreesToRadians(Frame.VerticalFovDeg * 0.5);
-            const double TanHalfHFov = FMath::Tan(HalfVFovRad) * Config.AspectRatio;
-            const double HorizontalFovDeg = FMath::RadiansToDegrees(2.0 * FMath::Atan(TanHalfHFov));
-            TopDownCamera->SetFieldOfView(static_cast<float>(FMath::Clamp(HorizontalFovDeg, 5.0, 170.0)));
-            TopDownCamera->SetAspectRatio(static_cast<float>(Config.AspectRatio));
-            TopDownCamera->SetConstraintAspectRatio(false);
-        }
+        const int32 InitW = (AspectRatio > 0.0 && std::isfinite(AspectRatio)) ? FMath::RoundToInt(720.0 * AspectRatio) : 1280;
+        ApplyBoardCameraTransform(InitW, 720);
     }
 
     const CityGames::FLightingPreset Lighting = CityGames::GetDefaultBoardLighting();
     if (KeyLight)
     {
-        KeyLight->SetRelativeRotation(FRotator(-Lighting.KeyLightPitchDeg, Lighting.KeyLightYawDeg, 0.0));
-        KeyLight->SetIntensity(static_cast<float>(Lighting.KeyIntensity));
+        KeyLight->SetRelativeRotation(FRotator(-48.0, -35.0, 0.0));
+        KeyLight->SetLightColor(FLinearColor(1.0f, 0.96f, 0.89f));
+        KeyLight->SetIntensity(3.2f);
         KeyLight->SetCastShadows(Lighting.bSoftShadows);
     }
 
     if (FillLight)
     {
-        FillLight->SetIntensity(static_cast<float>(Lighting.FillIntensity));
+        FillLight->SetLightColor(FLinearColor(0.76f, 0.88f, 1.0f));
+        FillLight->SetIntensity(1.15f);
     }
 
     if (BounceFillLight)
     {
-        BounceFillLight->SetRelativeRotation(FRotator(-34.0, Lighting.KeyLightYawDeg + 180.0, 0.0));
-        BounceFillLight->SetIntensity(1.65f);
+        BounceFillLight->SetRelativeRotation(FRotator(-30.0, 145.0, 0.0));
+        BounceFillLight->SetLightColor(FLinearColor(0.82f, 0.90f, 1.0f));
+        BounceFillLight->SetIntensity(1.85f);
         BounceFillLight->SetCastShadows(false);
     }
 
@@ -477,6 +548,8 @@ void ABoardGenerator::RebuildBoard()
     UpdateCornerLabel(CornerLabel30, 30, TEXT("30"));
 
     RebuildCityLandmarks();
+    UpdateLabelsForCamera();
+    UpdateDiceRestingTransform();
 
     UE_LOG(LogTemp, Log, TEXT("ABoardGenerator rebuilt: %d normal tiles, %d corners, %d city landmarks."),
         GetNormalTileInstanceCount(),
@@ -491,7 +564,7 @@ void ABoardGenerator::RebuildBoard()
         }
         else if (LastSyncedSummaries.Num() > 0)
         {
-            SyncVisualPawnsFromSummaries(LastSyncedSummaries);
+            SyncVisualPawnsFromSummaries(LastSyncedSummaries, /*bSnapImmediate=*/true);
         }
         else
         {
@@ -576,45 +649,615 @@ void ABoardGenerator::UpdateCameraForViewport(int32 ViewportWidth, int32 Viewpor
         return;
     }
 
-    if (ViewportWidth == LastCameraViewportWidth && ViewportHeight == LastCameraViewportHeight)
+    if (!bCameraDirty && ViewportWidth == LastCameraViewportWidth && ViewportHeight == LastCameraViewportHeight)
+    {
+        return;
+    }
+
+    ApplyBoardCameraTransform(ViewportWidth, ViewportHeight);
+}
+
+void ABoardGenerator::SetCameraMode(ECityCameraMode NewMode)
+{
+    if (CameraMode == NewMode)
+    {
+        return;
+    }
+    CameraMode = NewMode;
+    SharedCameraState.Mode = (NewMode == ECityCameraMode::FreeOrbit)
+        ? CityGames::ECameraViewMode::FreeOrbit
+        : CityGames::ECameraViewMode::FixedIsometric;
+    bCameraDirty = true;
+    const int32 W = LastCameraViewportWidth > 0 ? LastCameraViewportWidth : 1280;
+    const int32 H = LastCameraViewportHeight > 0 ? LastCameraViewportHeight : 720;
+    ApplyBoardCameraTransform(W, H);
+    UpdateLabelsForCamera();
+}
+
+ECityCameraMode ABoardGenerator::ToggleCameraMode()
+{
+    SharedCameraState.ToggleMode();
+    CameraMode = (SharedCameraState.Mode == CityGames::ECameraViewMode::FreeOrbit)
+        ? ECityCameraMode::FreeOrbit
+        : ECityCameraMode::FixedIsometric;
+    bCameraDirty = true;
+    const int32 W = LastCameraViewportWidth > 0 ? LastCameraViewportWidth : 1280;
+    const int32 H = LastCameraViewportHeight > 0 ? LastCameraViewportHeight : 720;
+    ApplyBoardCameraTransform(W, H);
+    UpdateLabelsForCamera();
+    return CameraMode;
+}
+
+void ABoardGenerator::AdjustOrbitCamera(double DeltaYawDeg, double DeltaPitchDeg, double DeltaZoom)
+{
+    if (SharedCameraState.Mode != CityGames::ECameraViewMode::FreeOrbit)
+    {
+        return;
+    }
+
+    const float DY = FMath::IsFinite(DeltaYawDeg) ? static_cast<float>(DeltaYawDeg) : 0.0f;
+    // SharedCameraState stores negative pitch ([-75, -20]); caller passes positive-up delta matching BoardGenerator API.
+    const float DP = FMath::IsFinite(DeltaPitchDeg) ? static_cast<float>(-DeltaPitchDeg) : 0.0f;
+    const float DZ = FMath::IsFinite(DeltaZoom) ? static_cast<float>(DeltaZoom) : 0.0f;
+    SharedCameraState.ApplyOrbitDelta(DY, DP, DZ);
+
+    OrbitYawDeg = static_cast<double>(SharedCameraState.YawDeg);
+    OrbitPitchDeg = static_cast<double>(-SharedCameraState.PitchDeg);
+    OrbitZoomScale = static_cast<double>(SharedCameraState.Zoom);
+
+    bCameraDirty = true;
+    const int32 W = LastCameraViewportWidth > 0 ? LastCameraViewportWidth : 1280;
+    const int32 H = LastCameraViewportHeight > 0 ? LastCameraViewportHeight : 720;
+    ApplyBoardCameraTransform(W, H);
+    UpdateLabelsForCamera();
+}
+
+void ABoardGenerator::ResetCameraToIsometric()
+{
+    SharedCameraState.ResetToIsometric();
+    CameraMode = ECityCameraMode::FixedIsometric;
+    IsometricYawDeg = static_cast<double>(SharedCameraState.YawDeg);
+    IsometricPitchDeg = static_cast<double>(-SharedCameraState.PitchDeg);
+    OrbitYawDeg = IsometricYawDeg;
+    OrbitPitchDeg = IsometricPitchDeg;
+    OrbitZoomScale = static_cast<double>(SharedCameraState.Zoom);
+    bCameraDirty = true;
+    const int32 W = LastCameraViewportWidth > 0 ? LastCameraViewportWidth : 1280;
+    const int32 H = LastCameraViewportHeight > 0 ? LastCameraViewportHeight : 720;
+    ApplyBoardCameraTransform(W, H);
+    UpdateLabelsForCamera();
+}
+
+bool ABoardGenerator::HasStudioBackdrop() const
+{
+    return StudioFloorMesh && StudioFloorMesh->GetStaticMesh() != nullptr &&
+           StudioBackdropWallN && StudioBackdropWallN->GetStaticMesh() != nullptr;
+}
+
+void ABoardGenerator::ApplyBoardCameraTransform(int32 ViewportWidth, int32 ViewportHeight)
+{
+    if (!TopDownCamera || ViewportWidth <= 0 || ViewportHeight <= 0)
     {
         return;
     }
 
     const double ViewportAspect = static_cast<double>(ViewportWidth) / static_cast<double>(ViewportHeight);
-    const double FiniteBaseMargin = FMath::IsFinite(SafeMarginRatio) ? FMath::Clamp(SafeMarginRatio, 0.0, 0.85) : 0.14;
-    CityGames::FBoardLayoutConfig Config;
-    Config.TileSize = TileSize;
-    Config.TileHeight = TileHeight;
-    Config.BaseThickness = BaseThickness;
-    Config.CameraPitchDeg = CameraPitchDeg;
-    Config.VerticalFovDeg = VerticalFovDeg;
-    Config.SafeMarginRatio = FiniteBaseMargin;
-    Config.AspectRatio = ViewportAspect;
+    if (!FMath::IsFinite(ViewportAspect) || ViewportAspect <= 0.0)
+    {
+        return;
+    }
 
+    const double SafeTileSize = (TileSize > 0.0 && FMath::IsFinite(TileSize)) ? TileSize : 200.0;
+    const double SafeTileHeight = (TileHeight > 0.0 && FMath::IsFinite(TileHeight)) ? TileHeight : 20.0;
+    const double FiniteBaseMargin = FMath::IsFinite(SafeMarginRatio) ? FMath::Clamp(SafeMarginRatio, 0.0, 0.85) : 0.14;
+    double EffectiveMargin = FiniteBaseMargin;
     if (static_cast<double>(ViewportWidth) <= 0.90 * static_cast<double>(ViewportHeight))
     {
-        // Keep the full 40-tile board inside the unobstructed middle band between top/bottom HUD panels.
-        const double MaxNdc = FMath::Min(1.0 - FiniteBaseMargin, 0.52 / FMath::Max(ViewportAspect, 0.1));
-        Config.SafeMarginRatio = FMath::Clamp(FMath::Max(FiniteBaseMargin, 1.0 - MaxNdc), 0.0, 0.85);
+        const double MaxNdcNarrow = FMath::Min(1.0 - FiniteBaseMargin, 0.52 / FMath::Max(ViewportAspect, 0.1));
+        EffectiveMargin = FMath::Clamp(FMath::Max(FiniteBaseMargin, 1.0 - MaxNdcNarrow), 0.0, 0.85);
     }
 
-    const CityGames::FCameraFrameSetup Frame = CityGames::ComputeTopDownCameraFrame(Config);
-    if (Frame.VerticalFovDeg > 0.0 && Frame.VerticalFovDeg < 180.0 && Config.AspectRatio > 0.0)
+    const double MaxNdc = FMath::Max(0.10, 1.0 - EffectiveMargin);
+    const double SafeVFov = (VerticalFovDeg > 1.0 && VerticalFovDeg < 170.0 && FMath::IsFinite(VerticalFovDeg)) ? VerticalFovDeg : 50.0;
+    const double HalfVFovRad = FMath::DegreesToRadians(SafeVFov * 0.5);
+    const double TanHalfVFov = FMath::Tan(HalfVFovRad);
+    const double TanHalfHFov = TanHalfVFov * ViewportAspect;
+
+    // SharedCameraState uses 45 deg diagonal; add 180 deg offset so green 0 START sits in the bottom foreground.
+    const double LogicalYawDeg = (SharedCameraState.Mode == CityGames::ECameraViewMode::FreeOrbit)
+        ? static_cast<double>(SharedCameraState.YawDeg)
+        : static_cast<double>(CityGames::FCameraViewState::DefaultIsometricYawDeg);
+    const double ActiveYawDeg = LogicalYawDeg + 180.0;
+    const double ActivePitchDeg = (SharedCameraState.Mode == CityGames::ECameraViewMode::FreeOrbit)
+        ? FMath::Clamp(static_cast<double>(-SharedCameraState.PitchDeg), 20.0, 75.0)
+        : static_cast<double>(-CityGames::FCameraViewState::DefaultIsometricPitchDeg);
+    const double ActiveZoom = (SharedCameraState.Mode == CityGames::ECameraViewMode::FreeOrbit)
+        ? FMath::Clamp(static_cast<double>(SharedCameraState.Zoom), static_cast<double>(CityGames::FCameraViewState::MinZoom), static_cast<double>(CityGames::FCameraViewState::MaxZoom))
+        : static_cast<double>(CityGames::FCameraViewState::DefaultZoom);
+
+    const double YawRad = FMath::DegreesToRadians(ActiveYawDeg);
+    const double PitchRad = FMath::DegreesToRadians(ActivePitchDeg);
+    const double CosPitch = FMath::Cos(PitchRad);
+    const double SinPitch = FMath::Sin(PitchRad);
+
+    // Direction from look-at target toward camera (offset from +Y so Yaw=0 matches legacy top-down orientation).
+    const FVector DirToCam(
+        FMath::Sin(YawRad) * CosPitch,
+        FMath::Cos(YawRad) * CosPitch,
+        SinPitch);
+    const FVector Forward = (-DirToCam).GetSafeNormal();
+    const FVector WorldUp(0.0, 0.0, 1.0);
+    const FVector Right = FVector::CrossProduct(WorldUp, Forward).GetSafeNormal();
+    const FVector Up = FVector::CrossProduct(Forward, Right).GetSafeNormal();
+
+    const FVector Target(0.0, 0.0, SafeTileHeight);
+    const double HalfExtent = 5.5 * SafeTileSize;
+    const double MaxZ = SafeTileHeight + 0.35 * SafeTileSize;
+    double RequiredDistance = HalfExtent * 1.5;
+
+    for (int32 sx = -1; sx <= 1; sx += 2)
     {
-        TopDownCamera->SetRelativeLocation(FVector(Frame.Location.X, Frame.Location.Y, Frame.Location.Z));
-        TopDownCamera->SetRelativeRotation(FRotator(-Frame.PitchDeg, -90.0, 0.0));
-
-        const double HalfVFovRad = FMath::DegreesToRadians(Frame.VerticalFovDeg * 0.5);
-        const double TanHalfHFov = FMath::Tan(HalfVFovRad) * Config.AspectRatio;
-        const double HorizontalFovDeg = FMath::RadiansToDegrees(2.0 * FMath::Atan(TanHalfHFov));
-        TopDownCamera->SetFieldOfView(static_cast<float>(FMath::Clamp(HorizontalFovDeg, 5.0, 170.0)));
-        TopDownCamera->SetAspectRatio(static_cast<float>(Config.AspectRatio));
-        TopDownCamera->SetConstraintAspectRatio(false);
-
-        LastCameraViewportWidth = ViewportWidth;
-        LastCameraViewportHeight = ViewportHeight;
+        for (int32 sy = -1; sy <= 1; sy += 2)
+        {
+            for (int32 iz = 0; iz <= 1; ++iz)
+            {
+                const FVector Corner(sx * HalfExtent, sy * HalfExtent, iz == 0 ? 0.0 : MaxZ);
+                const FVector Rel = Corner - Target;
+                const double CamX = FMath::Abs(FVector::DotProduct(Rel, Right));
+                const double CamY = FMath::Abs(FVector::DotProduct(Rel, Up));
+                const double DepthOffset = FVector::DotProduct(Rel, Forward);
+                const double NeedX = CamX / FMath::Max(1e-4, MaxNdc * TanHalfHFov);
+                const double NeedY = CamY / FMath::Max(1e-4, MaxNdc * TanHalfVFov);
+                RequiredDistance = FMath::Max(RequiredDistance, -DepthOffset + FMath::Max(NeedX, NeedY));
+            }
+        }
     }
+
+    double FinalDistance = RequiredDistance * 1.04 * ActiveZoom;
+    const double BoardSpan = static_cast<double>(CityGames::GridWidth) * SafeTileSize;
+    const double WallDist = FMath::Max(44000.0, BoardSpan * 18.0) * 0.46;
+    const double MaxAllowedXY = FMath::Max(500.0, WallDist - 800.0);
+    const double HorizDirMax = FMath::Max(FMath::Abs(Forward.X), FMath::Abs(Forward.Y));
+    if (HorizDirMax > KINDA_SMALL_NUMBER && FinalDistance * HorizDirMax > MaxAllowedXY)
+    {
+        FinalDistance = MaxAllowedXY / HorizDirMax;
+    }
+    const FVector CamLocation = Target - Forward * FinalDistance;
+    const FRotator CamRotation = Forward.Rotation();
+
+    TopDownCamera->SetRelativeLocation(CamLocation);
+    TopDownCamera->SetRelativeRotation(CamRotation);
+
+    const double HorizontalFovDeg = FMath::RadiansToDegrees(2.0 * FMath::Atan(TanHalfHFov));
+    TopDownCamera->SetFieldOfView(static_cast<float>(FMath::Clamp(HorizontalFovDeg, 5.0, 170.0)));
+    TopDownCamera->SetAspectRatio(static_cast<float>(ViewportAspect));
+    TopDownCamera->SetConstraintAspectRatio(false);
+
+    LastCameraViewportWidth = ViewportWidth;
+    LastCameraViewportHeight = ViewportHeight;
+    bCameraDirty = false;
+}
+
+void ABoardGenerator::SetupStudioEnvironment()
+{
+    UStaticMesh* CubeMesh = CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
+    UMaterialInterface* BaseShapeMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+    if (!CubeMesh)
+    {
+        return;
+    }
+
+    const double BoardSpan = static_cast<double>(CityGames::GridWidth) * TileSize;
+    const double SafeThickness = FMath::Max(4.0, BaseThickness);
+
+    if (BoardRimTrim)
+    {
+        BoardRimTrim->SetStaticMesh(CubeMesh);
+        UMaterialInstanceDynamic* RimMat = EnsureDynamicMaterial(
+            this, RimTrimMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.14f, 0.21f, 0.28f });
+        if (RimMat)
+        {
+            BoardRimTrim->SetMaterial(0, RimMat);
+        }
+        const double RimSpan = BoardSpan + TileSize * 0.45;
+        BoardRimTrim->SetRelativeLocation(FVector(0.0, 0.0, -SafeThickness - 8.0));
+        BoardRimTrim->SetRelativeRotation(FRotator::ZeroRotator);
+        BoardRimTrim->SetRelativeScale3D(FVector(RimSpan / BasicCubeSizeCm, RimSpan / BasicCubeSizeCm, 0.16));
+    }
+
+    const double FloorExtent = FMath::Max(44000.0, BoardSpan * 18.0);
+    if (StudioFloorMesh)
+    {
+        StudioFloorMesh->SetStaticMesh(CubeMesh);
+        UMaterialInstanceDynamic* FloorMat = EnsureDynamicMaterial(
+            this, StudioFloorMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.42f, 0.56f, 0.67f });
+        if (FloorMat)
+        {
+            StudioFloorMesh->SetMaterial(0, FloorMat);
+        }
+        StudioFloorMesh->SetRelativeLocation(FVector(0.0, 0.0, -SafeThickness - 22.0));
+        StudioFloorMesh->SetRelativeRotation(FRotator::ZeroRotator);
+        StudioFloorMesh->SetRelativeScale3D(FVector(FloorExtent / BasicCubeSizeCm, FloorExtent / BasicCubeSizeCm, 0.12));
+    }
+
+    UMaterialInstanceDynamic* WallMat = EnsureDynamicMaterial(
+        this, StudioWallMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.52f, 0.66f, 0.78f });
+    const double WallDist = FloorExtent * 0.46;
+    const double WallH = FMath::Max(16000.0, BoardSpan * 7.5);
+    const double WallZ = WallH * 0.42;
+    auto ConfigureWall = [CubeMesh, WallMat, FloorExtent, WallH, WallZ](UStaticMeshComponent* Wall, const FVector& Loc, const FRotator& Rot)
+    {
+        if (!Wall)
+        {
+            return;
+        }
+        Wall->SetStaticMesh(CubeMesh);
+        if (WallMat)
+        {
+            Wall->SetMaterial(0, WallMat);
+        }
+        Wall->SetRelativeLocation(Loc);
+        Wall->SetRelativeRotation(Rot);
+        Wall->SetRelativeScale3D(FVector(FloorExtent / BasicCubeSizeCm, 1.0, WallH / BasicCubeSizeCm));
+    };
+
+    ConfigureWall(StudioBackdropWallN, FVector(0.0, -WallDist, WallZ), FRotator::ZeroRotator);
+    ConfigureWall(StudioBackdropWallS, FVector(0.0,  WallDist, WallZ), FRotator::ZeroRotator);
+    ConfigureWall(StudioBackdropWallE, FVector( WallDist, 0.0, WallZ), FRotator(0.0f, 90.0f, 0.0f));
+    ConfigureWall(StudioBackdropWallW, FVector(-WallDist, 0.0, WallZ), FRotator(0.0f, 90.0f, 0.0f));
+}
+
+void ABoardGenerator::UpdateLabelsForCamera()
+{
+    const double ActiveYaw = (CameraMode == ECityCameraMode::FreeOrbit) ? OrbitYawDeg : IsometricYawDeg;
+    const double TextYaw = (TopDownCamera ? TopDownCamera->GetRelativeRotation().Yaw : (ActiveYaw - 180.0)) + 180.0;
+    const FRotator BillboardRot(48.0, TextYaw, 0.0);
+
+    for (auto& Pair : CityLabelComponents)
+    {
+        if (Pair.Value && IsValid(Pair.Value))
+        {
+            Pair.Value->SetRelativeRotation(FRotator(90.0, TextYaw, 0.0));
+        }
+    }
+
+    auto OrientCorner = [TextYaw](UTextRenderComponent* Label)
+    {
+        if (Label)
+        {
+            Label->SetRelativeRotation(FRotator(90.0, TextYaw, 0.0));
+        }
+    };
+    OrientCorner(CornerLabel0);
+    OrientCorner(CornerLabel10);
+    OrientCorner(CornerLabel20);
+    OrientCorner(CornerLabel30);
+
+    for (auto& Pair : VisualPawns)
+    {
+        if (Pair.Value && IsValid(Pair.Value))
+        {
+            Pair.Value->OrientLabelTowardYaw(TextYaw);
+        }
+    }
+    (void)BillboardRot;
+}
+
+FRotator ABoardGenerator::GetDieFaceUpRotation(int32 FaceValue)
+{
+    switch (FaceValue)
+    {
+    case 1:  return FRotator(0.0, 0.0, 0.0);     // +Z up
+    case 2:  return FRotator(90.0, 0.0, 0.0);    // +X up
+    case 3:  return FRotator(0.0, 0.0, -90.0);   // +Y up
+    case 4:  return FRotator(0.0, 0.0, 90.0);    // -Y up
+    case 5:  return FRotator(-90.0, 0.0, 0.0);   // -X up
+    case 6:  return FRotator(180.0, 0.0, 0.0);   // -Z up
+    default: return FRotator(0.0, 0.0, 0.0);
+    }
+}
+
+void ABoardGenerator::BuildDicePips(UStaticMeshComponent* DieMesh, const TCHAR* Prefix)
+{
+    if (!DieMesh)
+    {
+        return;
+    }
+
+    const FString CheckTag = FString::Printf(TEXT("%s_Pip_0"), Prefix);
+    for (const TObjectPtr<UStaticMeshComponent>& Existing : DiePipComponents)
+    {
+        if (Existing && IsValid(Existing) && Existing->GetName().StartsWith(Prefix))
+        {
+            return;
+        }
+    }
+
+    UStaticMesh* SphereMesh = CachedSphereMesh ? CachedSphereMesh.Get() : LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+    UMaterialInterface* BaseShapeMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+    if (!SphereMesh)
+    {
+        return;
+    }
+
+    UMaterialInstanceDynamic* PipMat = EnsureDynamicMaterial(
+        this, DiePipMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.08f, 0.10f, 0.14f });
+
+    // Local coordinates on unit cube of size 100 (half-extent = 50), slight protrude so pips render crisply.
+    constexpr double H = 50.5;
+    constexpr double O = 24.0;
+    const auto AddPip = [this, DieMesh, SphereMesh, PipMat, Prefix](int32 Index, const FVector& LocalPos)
+    {
+        const FName BaseName(*FString::Printf(TEXT("%s_Pip_%d"), Prefix, Index));
+        UStaticMeshComponent* Pip = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), BaseName));
+        if (!Pip)
+        {
+            return;
+        }
+        Pip->SetupAttachment(DieMesh);
+        Pip->SetMobility(EComponentMobility::Movable);
+        Pip->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Pip->SetCastShadow(false);
+        Pip->SetStaticMesh(SphereMesh);
+        if (PipMat)
+        {
+            Pip->SetMaterial(0, PipMat);
+        }
+        Pip->SetRelativeLocation(LocalPos);
+        Pip->SetRelativeScale3D(FVector(0.18, 0.18, 0.18));
+        Pip->RegisterComponent();
+        DiePipComponents.Add(Pip);
+    };
+
+    int32 PIdx = 0;
+    // Face 1 (+Z)
+    AddPip(PIdx++, FVector(0, 0, H));
+    // Face 6 (-Z)
+    for (double x : { -O, O }) { for (double y : { -O, 0.0, O }) { AddPip(PIdx++, FVector(x, y, -H)); } }
+    // Face 2 (+X)
+    AddPip(PIdx++, FVector(H, -O, -O)); AddPip(PIdx++, FVector(H, O, O));
+    // Face 5 (-X)
+    AddPip(PIdx++, FVector(-H, 0, 0));
+    for (double y : { -O, O }) { for (double z : { -O, O }) { AddPip(PIdx++, FVector(-H, y, z)); } }
+    // Face 3 (+Y)
+    AddPip(PIdx++, FVector(-O, H, -O)); AddPip(PIdx++, FVector(0, H, 0)); AddPip(PIdx++, FVector(O, H, O));
+    // Face 4 (-Y)
+    for (double x : { -O, O }) { for (double z : { -O, O }) { AddPip(PIdx++, FVector(x, -H, z)); } }
+}
+
+void ABoardGenerator::UpdateDiceRestingTransform()
+{
+    UStaticMesh* CubeMesh = CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
+    UMaterialInterface* BaseShapeMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+    if (!CubeMesh)
+    {
+        return;
+    }
+
+    UMaterialInstanceDynamic* BodyMat = EnsureDynamicMaterial(
+        this, DieBodyMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.98f, 0.96f, 0.91f });
+    const double DieScale = FMath::Max(0.55, 0.96 * (TileSize / 200.0));
+    const double DieHalfH = 50.0 * DieScale;
+
+    auto SetupDie = [this, CubeMesh, BodyMat, DieScale](USceneComponent* Root, UStaticMeshComponent* Mesh, const TCHAR* Prefix)
+    {
+        if (!Root || !Mesh)
+        {
+            return;
+        }
+        Mesh->SetStaticMesh(CubeMesh);
+        if (BodyMat)
+        {
+            Mesh->SetMaterial(0, BodyMat);
+        }
+        Mesh->SetRelativeScale3D(FVector(DieScale));
+        BuildDicePips(Mesh, Prefix);
+        Root->SetVisibility(bDiceVisible, true);
+    };
+
+    SetupDie(DiceRoot1, DieMesh1, TEXT("Die1"));
+    SetupDie(DiceRoot2, DieMesh2, TEXT("Die2"));
+
+    const double Offset = TileSize * 0.72;
+    if (DiceRoot1)
+    {
+        DiceRoot1->SetRelativeLocation(FVector(-Offset * 0.75, Offset * 0.45, TileHeight + DieHalfH + 6.0));
+        if (!bDiceAnimating && TargetDie1 >= 1 && TargetDie1 <= 6)
+        {
+            DiceRoot1->SetRelativeRotation(GetDieFaceUpRotation(TargetDie1));
+        }
+    }
+    if (DiceRoot2)
+    {
+        DiceRoot2->SetRelativeLocation(FVector(Offset * 0.75, Offset * 0.15, TileHeight + DieHalfH + 6.0));
+        if (!bDiceAnimating && TargetDie2 >= 1 && TargetDie2 <= 6)
+        {
+            DiceRoot2->SetRelativeRotation(GetDieFaceUpRotation(TargetDie2));
+        }
+    }
+}
+
+void ABoardGenerator::TriggerDiceRollAnimation(int32 FinalDie1, int32 FinalDie2, double DurationSec)
+{
+    if (FinalDie1 < 1 || FinalDie1 > 6 || FinalDie2 < 1 || FinalDie2 > 6)
+    {
+        return;
+    }
+
+    const float SafeDur = FMath::IsFinite(DurationSec) ? static_cast<float>(FMath::Clamp(DurationSec, 0.25, 2.0)) : 0.65f;
+    SharedDiceState.Start(FinalDie1, FinalDie2, SafeDur);
+    TargetDie1 = SharedDiceState.FinalDie1;
+    TargetDie2 = SharedDiceState.FinalDie2;
+    DiceAnimDurationSec = static_cast<double>(SharedDiceState.Duration);
+    DiceAnimElapsedSec = 0.0;
+    bDiceAnimating = SharedDiceState.bPlaying;
+    bDiceVisible = true;
+
+    DiceTargetRot1 = GetDieFaceUpRotation(TargetDie1);
+    DiceTargetRot2 = GetDieFaceUpRotation(TargetDie2);
+    DiceStartRot1 = DiceTargetRot1 + FRotator(540.0, 360.0, 720.0);
+    DiceStartRot2 = DiceTargetRot2 + FRotator(-720.0, 540.0, 360.0);
+
+    UpdateDiceRestingTransform();
+    TickDiceAnimation(0.0);
+}
+
+double ABoardGenerator::GetDiceAnimProgress() const
+{
+    if (!bDiceAnimating && !bDiceVisible)
+    {
+        return 0.0;
+    }
+    return static_cast<double>(SharedDiceState.GetNormalizedProgress());
+}
+
+void ABoardGenerator::TickDiceAnimation(double DeltaTime)
+{
+    if ((!bDiceAnimating && !SharedDiceState.bPlaying) || !FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
+    {
+        return;
+    }
+
+    SharedDiceState.Tick(static_cast<float>(FMath::Max(0.0, DeltaTime)));
+    DiceAnimElapsedSec = static_cast<double>(SharedDiceState.Elapsed);
+    bDiceAnimating = SharedDiceState.bPlaying;
+    const double RawT = static_cast<double>(SharedDiceState.GetNormalizedProgress());
+    // Ease-out cubic so tumbling slows naturally into final server value
+    const double EaseT = 1.0 - FMath::Pow(1.0 - RawT, 3.0);
+    const double BounceZ = FMath::Abs(FMath::Sin(RawT * PI * 2.0)) * (1.0 - RawT) * (TileSize * 1.15);
+
+    const double DieScale = FMath::Max(0.55, 0.96 * (TileSize / 200.0));
+    const double DieHalfH = 50.0 * DieScale;
+    const double Offset = TileSize * 0.72;
+    const double BaseZ = TileHeight + DieHalfH + 6.0;
+
+    if (DiceRoot1)
+    {
+        const FVector Pos1(-Offset * 0.75 + (1.0 - EaseT) * (-TileSize * 0.8), Offset * 0.45 + (1.0 - EaseT) * (TileSize * 0.6), BaseZ + BounceZ);
+        DiceRoot1->SetRelativeLocation(Pos1);
+        DiceRoot1->SetRelativeRotation(FMath::Lerp(DiceStartRot1, DiceTargetRot1, EaseT));
+        DiceRoot1->SetVisibility(true, true);
+    }
+    if (DiceRoot2)
+    {
+        const FVector Pos2(Offset * 0.75 + (1.0 - EaseT) * (TileSize * 0.7), Offset * 0.15 + (1.0 - EaseT) * (TileSize * 0.8), BaseZ + BounceZ * 0.85);
+        DiceRoot2->SetRelativeLocation(Pos2);
+        DiceRoot2->SetRelativeRotation(FMath::Lerp(DiceStartRot2, DiceTargetRot2, EaseT));
+        DiceRoot2->SetVisibility(true, true);
+    }
+
+    if (!SharedDiceState.bPlaying)
+    {
+        bDiceAnimating = false;
+        if (DiceRoot1)
+        {
+            DiceRoot1->SetRelativeLocation(FVector(-Offset * 0.75, Offset * 0.45, BaseZ));
+            DiceRoot1->SetRelativeRotation(DiceTargetRot1);
+        }
+        if (DiceRoot2)
+        {
+            DiceRoot2->SetRelativeLocation(FVector(Offset * 0.75, Offset * 0.15, BaseZ));
+            DiceRoot2->SetRelativeRotation(DiceTargetRot2);
+        }
+    }
+}
+
+void ABoardGenerator::TriggerStartPassFlash(double DurationSec)
+{
+    const double SafeDur = FMath::IsFinite(DurationSec) ? DurationSec : 0.75;
+    StartFlashDurationSec = FMath::Clamp(SafeDur, 0.2, 2.5);
+    StartFlashRemainingSec = StartFlashDurationSec;
+    TickStartPassFlash(0.0);
+}
+
+void ABoardGenerator::TickStartPassFlash(double DeltaTime)
+{
+    if (StartFlashRemainingSec <= 0.0 || !FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
+    {
+        return;
+    }
+
+    StartFlashRemainingSec = FMath::Max(0.0, StartFlashRemainingSec - FMath::Max(0.0, DeltaTime));
+    if (StartCornerMaterial)
+    {
+        const CityGames::FColorRgb BaseCol = CityGames::GetMaterialColor(CityGames::EBoardSurfaceMaterial::StartCorner);
+        const FLinearColor BaseLin(BaseCol.R, BaseCol.G, BaseCol.B);
+        const FLinearColor GoldLin(1.0f, 0.86f, 0.22f);
+        const double Alpha = StartFlashRemainingSec / FMath::Max(0.01, StartFlashDurationSec);
+        const float Pulse = static_cast<float>(FMath::Sin(Alpha * PI * 3.0) * 0.5 + 0.5) * static_cast<float>(Alpha);
+        StartCornerMaterial->SetVectorParameterValue(TEXT("Color"), FMath::Lerp(BaseLin, GoldLin, FMath::Clamp(Pulse, 0.0f, 1.0f)));
+    }
+}
+
+void ABoardGenerator::TickBuildingAnimations(double DeltaTime)
+{
+    if (!FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
+    {
+        return;
+    }
+    TArray<int32> FinishedKeys;
+    for (auto& Pair : BuildingAnims)
+    {
+        FCityBuildingAnimState& Anim = Pair.Value;
+        if (!Anim.Component || !IsValid(Anim.Component))
+        {
+            FinishedKeys.Add(Pair.Key);
+            continue;
+        }
+
+        Anim.ElapsedSec += FMath::Max(0.0, DeltaTime);
+        const double T = FMath::Clamp(Anim.ElapsedSec / FMath::Max(0.01, Anim.DurationSec), 0.0, 1.0);
+
+        if (Anim.bShrinkingToDestroy)
+        {
+            const double ScaleFactor = FMath::Max(0.0, 1.0 - T * T);
+            Anim.Component->SetRelativeScale3D(Anim.TargetScale * ScaleFactor);
+            if (T >= 1.0)
+            {
+                Anim.Component->DestroyComponent();
+                FinishedKeys.Add(Pair.Key);
+            }
+        }
+        else
+        {
+            // Pop-in with subtle elastic overshoot (0.2 -> 1.18 -> 1.0)
+            double ScaleFactor = 1.0;
+            if (T < 0.65)
+            {
+                const double U = T / 0.65;
+                ScaleFactor = 0.2 + 0.98 * (1.0 - FMath::Pow(1.0 - U, 2.0));
+            }
+            else
+            {
+                const double U = (T - 0.65) / 0.35;
+                ScaleFactor = 1.18 - 0.18 * U;
+            }
+            Anim.Component->SetRelativeScale3D(Anim.TargetScale * ScaleFactor);
+            if (Anim.Material && Anim.bHasBaseColor)
+            {
+                const float Flash = static_cast<float>(FMath::Max(0.0, 1.0 - T * 1.6));
+                Anim.Material->SetVectorParameterValue(TEXT("Color"), FMath::Lerp(Anim.BaseColor, FLinearColor(1.0f, 0.95f, 0.55f), Flash * 0.65f));
+            }
+            if (T >= 1.0)
+            {
+                Anim.Component->SetRelativeScale3D(Anim.TargetScale);
+                if (Anim.Material && Anim.bHasBaseColor)
+                {
+                    Anim.Material->SetVectorParameterValue(TEXT("Color"), Anim.BaseColor);
+                }
+                FinishedKeys.Add(Pair.Key);
+            }
+        }
+    }
+    for (const int32 Key : FinishedKeys)
+    {
+        BuildingAnims.Remove(Key);
+    }
+}
+
+void ABoardGenerator::NotifyBuildingVisualAction(int32 TileIndex, ECityBuildingTier NewTier, bool bAnimate)
+{
+    UpdateTileBuildingVisual(TileIndex, NewTier, bAnimate);
 }
 
 void ABoardGenerator::ClearVisualPawns()
@@ -895,6 +1538,14 @@ void ABoardGenerator::RebuildCityLandmarks()
 
 void ABoardGenerator::ClearTileBuildingsAndMarkers()
 {
+    for (auto& Pair : BuildingAnims)
+    {
+        if (Pair.Value.bShrinkingToDestroy && Pair.Value.Component && IsValid(Pair.Value.Component))
+        {
+            Pair.Value.Component->DestroyComponent();
+        }
+    }
+    BuildingAnims.Empty();
     for (auto& Pair : TileBuildingComponents)
     {
         if (Pair.Value && IsValid(Pair.Value))
@@ -969,20 +1620,48 @@ bool ABoardGenerator::IsTileMortgaged(int32 TileIndex) const
     return MortgagedTiles.Contains(TileIndex);
 }
 
-void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTier NewTier)
+void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTier NewTier, bool bAnimate)
 {
     TileBuildingTiers.Add(TileIndex, NewTier);
     if (NewTier == ECityBuildingTier::Land)
     {
         if (TObjectPtr<UStaticMeshComponent>* Existing = TileBuildingComponents.Find(TileIndex))
         {
-            if (*Existing && IsValid(*Existing))
-            {
-                (*Existing)->DestroyComponent();
-            }
+            UStaticMeshComponent* OldComp = Existing->Get();
             TileBuildingComponents.Remove(TileIndex);
+            TileBuildingMaterials.Remove(TileIndex);
+            if (OldComp && IsValid(OldComp))
+            {
+                if (bAnimate)
+                {
+                    if (FCityBuildingAnimState* Prev = BuildingAnims.Find(TileIndex))
+                    {
+                        if (Prev->bShrinkingToDestroy && Prev->Component && IsValid(Prev->Component) && Prev->Component != OldComp)
+                        {
+                            Prev->Component->DestroyComponent();
+                        }
+                        BuildingAnims.Remove(TileIndex);
+                    }
+                    FCityBuildingAnimState Shrink;
+                    Shrink.Component = OldComp;
+                    Shrink.BaseLocation = OldComp->GetRelativeLocation();
+                    Shrink.TargetScale = OldComp->GetRelativeScale3D();
+                    Shrink.ElapsedSec = 0.0;
+                    Shrink.DurationSec = 0.30;
+                    Shrink.bShrinkingToDestroy = true;
+                    BuildingAnims.Add(TileIndex, Shrink);
+                }
+                else
+                {
+                    BuildingAnims.Remove(TileIndex);
+                    OldComp->DestroyComponent();
+                }
+            }
         }
-        TileBuildingMaterials.Remove(TileIndex);
+        else
+        {
+            TileBuildingMaterials.Remove(TileIndex);
+        }
         if (TObjectPtr<UStaticMeshComponent>* BaseLandmark = CityLandmarkComponents.Find(TileIndex); BaseLandmark && *BaseLandmark && IsValid(*BaseLandmark))
         {
             (*BaseLandmark)->SetVisibility(true);
@@ -1113,6 +1792,37 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
             }
         }
     }
+
+    if (bAnimate && Comp)
+    {
+        if (FCityBuildingAnimState* Prev = BuildingAnims.Find(TileIndex))
+        {
+            if (Prev->bShrinkingToDestroy && Prev->Component && IsValid(Prev->Component) && Prev->Component != Comp)
+            {
+                Prev->Component->DestroyComponent();
+            }
+            BuildingAnims.Remove(TileIndex);
+        }
+        FCityBuildingAnimState PopIn;
+        PopIn.Component = Comp;
+        PopIn.Material = TileBuildingMaterials.FindRef(TileIndex).Get();
+        PopIn.BaseLocation = Comp->GetRelativeLocation();
+        PopIn.TargetScale = Comp->GetRelativeScale3D();
+        PopIn.ElapsedSec = 0.0;
+        PopIn.DurationSec = 0.42;
+        PopIn.bShrinkingToDestroy = false;
+        if (PopIn.Material)
+        {
+            FLinearColor ReadCol = FLinearColor::White;
+            if (PopIn.Material->GetVectorParameterValue(TEXT("Color"), ReadCol))
+            {
+                PopIn.BaseColor = ReadCol;
+                PopIn.bHasBaseColor = true;
+            }
+        }
+        Comp->SetRelativeScale3D(PopIn.TargetScale * 0.2);
+        BuildingAnims.Add(TileIndex, PopIn);
+    }
 }
 
 void ABoardGenerator::UpdateTileMortgageVisual(int32 TileIndex, bool bMortgaged)
@@ -1226,11 +1936,45 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
             LastDrawnCardId = Ev.CardId;
             UE_LOG(LogTemp, Log, TEXT("ABoardGenerator CardDrawn id=%d msg=%s"), Ev.CardId, *Ev.Message);
             break;
+        case ECityMonopolyVisualEventKind::PassedStart:
+            TriggerStartPassFlash();
+            break;
         case ECityMonopolyVisualEventKind::PawnMoved:
         case ECityMonopolyVisualEventKind::PlayerJailed:
             if (TObjectPtr<ACityPawn>* PawnPtr = VisualPawns.Find(Ev.PrimaryPlayerId); PawnPtr && *PawnPtr && IsValid(*PawnPtr))
             {
-                (*PawnPtr)->PlaceOnBoardTile(this, Ev.TileIndex, 0, 1);
+                TArray<int32> Occupants;
+                for (const auto& Pair : VisualPawns)
+                {
+                    if (!Pair.Value || !IsValid(Pair.Value))
+                    {
+                        continue;
+                    }
+                    const int32 EffTile = (Pair.Key == Ev.PrimaryPlayerId) ? Ev.TileIndex : Pair.Value->CurrentTileIndex;
+                    if (EffTile == Ev.TileIndex)
+                    {
+                        Occupants.Add(Pair.Key);
+                    }
+                }
+                Occupants.Sort();
+                const int32 SlotIdx = FMath::Max(0, Occupants.IndexOfByKey(Ev.PrimaryPlayerId));
+                const int32 TotalOnTile = FMath::Max(1, Occupants.Num());
+                if (Ev.Kind == ECityMonopolyVisualEventKind::PawnMoved)
+                {
+                    const int32 Steps = (Ev.TileIndex - (*PawnPtr)->CurrentTileIndex + CityGames::TileCount) % CityGames::TileCount;
+                    if (Steps >= 1 && Steps <= 12)
+                    {
+                        (*PawnPtr)->StartHopMoveToTile(this, Ev.TileIndex, SlotIdx, TotalOnTile);
+                    }
+                    else
+                    {
+                        (*PawnPtr)->PlaceOnBoardTile(this, Ev.TileIndex, SlotIdx, TotalOnTile);
+                    }
+                }
+                else
+                {
+                    (*PawnPtr)->PlaceOnBoardTile(this, Ev.TileIndex, SlotIdx, TotalOnTile);
+                }
             }
             break;
         default:
@@ -1239,7 +1983,7 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
     }
 }
 
-void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries)
+void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries, bool bSnapImmediate)
 {
     UWorld* World = GetWorld();
     if (!World)
@@ -1346,8 +2090,27 @@ void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSumma
 
             const int32 ProfileId = ProfileById.FindChecked(PlayerId);
             const bool bNeedsProfile = bNewlySpawned || Pawn->PlayerId != PlayerId || Pawn->GetVisualProfileId() != ProfileId;
-            if ((bNeedsProfile && !Pawn->ConfigureForRosterPlayer(PlayerId, ProfileId)) ||
-                !Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile))
+            bool bMovedOk = true;
+            if (bNewlySpawned || bSnapImmediate)
+            {
+                bMovedOk = Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile);
+            }
+            else if (Pawn->CurrentTileIndex == TileIndex && Pawn->IsHopping())
+            {
+                bMovedOk = Pawn->UpdateActiveHopFinalSlot(this, TileIndex, SlotIdx, TotalOnTile);
+            }
+            else if (Pawn->CurrentTileIndex != TileIndex)
+            {
+                const int32 Steps = (TileIndex - Pawn->CurrentTileIndex + CityGames::TileCount) % CityGames::TileCount;
+                bMovedOk = (Steps >= 1 && Steps <= 12)
+                    ? Pawn->StartHopMoveToTile(this, TileIndex, SlotIdx, TotalOnTile)
+                    : Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile);
+            }
+            else
+            {
+                bMovedOk = Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile);
+            }
+            if ((bNeedsProfile && !Pawn->ConfigureForRosterPlayer(PlayerId, ProfileId)) || !bMovedOk)
             {
                 UE_LOG(LogTemp, Warning, TEXT("ABoardGenerator::SyncVisualPawnsFromSummaries failed to place player %d on tile %d."), PlayerId, TileIndex);
                 Pawn->Destroy();

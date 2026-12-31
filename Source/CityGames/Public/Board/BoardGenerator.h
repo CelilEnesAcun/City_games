@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "CityCardUiModel.h"
 #include "CityGamesTypes.h"
 #include "BoardGenerator.generated.h"
 
@@ -17,6 +18,33 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class UTextRenderComponent;
 
+UENUM(BlueprintType)
+enum class ECityCameraMode : uint8
+{
+    FixedIsometric,
+    FreeOrbit
+};
+
+USTRUCT()
+struct FCityBuildingAnimState
+{
+    GENERATED_BODY()
+
+    UPROPERTY(Transient)
+    TObjectPtr<UStaticMeshComponent> Component = nullptr;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> Material = nullptr;
+
+    FVector BaseLocation = FVector::ZeroVector;
+    FVector TargetScale = FVector::OneVector;
+    FLinearColor BaseColor = FLinearColor::White;
+    double ElapsedSec = 0.0;
+    double DurationSec = 0.42;
+    bool bShrinkingToDestroy = false;
+    bool bHasBaseColor = false;
+};
+
 UCLASS()
 class CITYGAMES_API ABoardGenerator : public AActor
 {
@@ -27,11 +55,71 @@ public:
 
     virtual void OnConstruction(const FTransform& Transform) override;
     virtual void BeginPlay() override;
+    virtual void Tick(float DeltaTime) override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void Destroyed() override;
 
     UFUNCTION(BlueprintCallable, Category = "Board")
     void RebuildBoard();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Camera")
+    void SetCameraMode(ECityCameraMode NewMode);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Camera")
+    ECityCameraMode ToggleCameraMode();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Camera")
+    void AdjustOrbitCamera(double DeltaYawDeg, double DeltaPitchDeg, double DeltaZoom);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Camera")
+    void ResetCameraToIsometric();
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Camera")
+    ECityCameraMode GetCameraMode() const { return CameraMode; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Camera")
+    double GetOrbitYawDeg() const { return OrbitYawDeg; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Camera")
+    double GetOrbitPitchDeg() const { return OrbitPitchDeg; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Camera")
+    double GetOrbitZoomScale() const { return OrbitZoomScale; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Camera")
+    bool HasStudioBackdrop() const;
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Animation")
+    void TriggerDiceRollAnimation(int32 FinalDie1, int32 FinalDie2, double DurationSec = 0.65);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Animation")
+    void TriggerStartPassFlash(double DurationSec = 0.75);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Animation")
+    void AdvanceVisualAnimationsForTest(double DeltaTime);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Animation")
+    bool IsDiceAnimating() const { return bDiceAnimating; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Animation")
+    int32 GetSettledDie1() const { return TargetDie1; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Animation")
+    int32 GetSettledDie2() const { return TargetDie2; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Animation")
+    double GetDiceAnimProgress() const;
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Animation")
+    bool IsStartPassFlashing() const { return StartFlashRemainingSec > 0.0; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Animation")
+    int32 GetActiveBuildingAnimCount() const { return BuildingAnims.Num(); }
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Animation")
+    void NotifyBuildingVisualAction(int32 TileIndex, ECityBuildingTier NewTier, bool bAnimate = true);
+
+    static FRotator GetDieFaceUpRotation(int32 FaceValue);
 
     UFUNCTION(BlueprintPure, Category = "Board")
     int32 GetNormalTileInstanceCount() const;
@@ -52,7 +140,7 @@ public:
     void UpdateCameraForViewport(int32 ViewportWidth, int32 ViewportHeight);
 
     UFUNCTION(BlueprintCallable, Category = "Board")
-    void SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries);
+    void SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries, bool bSnapImmediate = false);
 
     UFUNCTION(BlueprintCallable, Category = "Board")
     void SpawnShowcasePawns(bool bFiveOnSameTile);
@@ -102,6 +190,36 @@ public:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board")
     TObjectPtr<UStaticMeshComponent> BaseMeshComponent;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Studio")
+    TObjectPtr<UStaticMeshComponent> BoardRimTrim;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Studio")
+    TObjectPtr<UStaticMeshComponent> StudioFloorMesh;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Studio")
+    TObjectPtr<UStaticMeshComponent> StudioBackdropWallN;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Studio")
+    TObjectPtr<UStaticMeshComponent> StudioBackdropWallS;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Studio")
+    TObjectPtr<UStaticMeshComponent> StudioBackdropWallE;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Studio")
+    TObjectPtr<UStaticMeshComponent> StudioBackdropWallW;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Dice")
+    TObjectPtr<USceneComponent> DiceRoot1;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Dice")
+    TObjectPtr<UStaticMeshComponent> DieMesh1;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Dice")
+    TObjectPtr<USceneComponent> DiceRoot2;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Dice")
+    TObjectPtr<UStaticMeshComponent> DieMesh2;
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board")
     TObjectPtr<UInstancedStaticMeshComponent> NormalTilesISM;
@@ -193,12 +311,51 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Layout")
     double AspectRatio = 16.0 / 9.0;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera")
+    ECityCameraMode CameraMode = ECityCameraMode::FixedIsometric;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera")
+    double IsometricYawDeg = 45.0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera", meta = (ClampMin = "20.0", ClampMax = "75.0"))
+    double IsometricPitchDeg = 40.0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera")
+    double OrbitYawDeg = 45.0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera", meta = (ClampMin = "20.0", ClampMax = "75.0"))
+    double OrbitPitchDeg = 40.0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Board|Camera", meta = (ClampMin = "0.60", ClampMax = "1.80"))
+    double OrbitZoomScale = 1.0;
+
 private:
+    CityGames::FCameraViewState SharedCameraState;
+    CityGames::FDiceRollAnimState SharedDiceState;
+
     UPROPERTY()
     TObjectPtr<UStaticMesh> CachedCubeMesh;
 
     UPROPERTY()
+    TObjectPtr<UStaticMesh> CachedSphereMesh;
+
+    UPROPERTY()
     TObjectPtr<UMaterialInterface> CachedBaseShapeMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> StudioFloorMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> StudioWallMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> RimTrimMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> DieBodyMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> DiePipMaterial;
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> CachedCityMeshIstanbul;
@@ -230,8 +387,36 @@ private:
     TSet<int32> AttemptedEuropeCityFallbacks;
     int32 LastCameraViewportWidth = 0;
     int32 LastCameraViewportHeight = 0;
+    bool bCameraDirty = true;
+
+    bool bDiceAnimating = false;
+    double DiceAnimElapsedSec = 0.0;
+    double DiceAnimDurationSec = 0.65;
+    int32 TargetDie1 = 0;
+    int32 TargetDie2 = 0;
+    bool bDiceVisible = false;
+    FRotator DiceStartRot1 = FRotator::ZeroRotator;
+    FRotator DiceStartRot2 = FRotator::ZeroRotator;
+    FRotator DiceTargetRot1 = FRotator::ZeroRotator;
+    FRotator DiceTargetRot2 = FRotator::ZeroRotator;
+
+    double StartFlashRemainingSec = 0.0;
+    double StartFlashDurationSec = 0.75;
+
+    UPROPERTY(Transient)
+    TMap<int32, FCityBuildingAnimState> BuildingAnims;
+    TArray<TObjectPtr<UStaticMeshComponent>> DiePipComponents;
+
     void ClearTileBuildingsAndMarkers();
-    void UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTier NewTier);
+    void UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTier NewTier, bool bAnimate = true);
     void UpdateTileMortgageVisual(int32 TileIndex, bool bMortgaged);
     UStaticMesh* ResolveCityLandmarkForThemeTile(int32 TileIndex) const;
+    void SetupStudioEnvironment();
+    void BuildDicePips(UStaticMeshComponent* DieMesh, const TCHAR* Prefix);
+    void UpdateDiceRestingTransform();
+    void TickDiceAnimation(double DeltaTime);
+    void TickBuildingAnimations(double DeltaTime);
+    void TickStartPassFlash(double DeltaTime);
+    void UpdateLabelsForCamera();
+    void ApplyBoardCameraTransform(int32 ViewportWidth, int32 ViewportHeight);
 };
