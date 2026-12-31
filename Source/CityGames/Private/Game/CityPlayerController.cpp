@@ -24,7 +24,6 @@
 #include "HAL/PlatformMisc.h"
 #include "IPAddress.h"
 #include "InputCoreTypes.h"
-#include "IPAddress.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CommandLine.h"
@@ -365,7 +364,12 @@ void ACityPlayerController::HandleNetworkFailure(UWorld* InWorld, UNetDriver* /*
     {
         HandleHostNetworkFailure(Reason);
     }
-    else if (GetNetMode() == NM_Standalone && FailureType == ENetworkFailure::PendingConnectionFailure)
+    else if (GetNetMode() == NM_Standalone &&
+             (bPendingMenuJoin ||
+              FailureType == ENetworkFailure::PendingConnectionFailure ||
+              FailureType == ENetworkFailure::ConnectionTimeout ||
+              FailureType == ENetworkFailure::ConnectionLost ||
+              FailureType == ENetworkFailure::FailureReceived))
     {
         NotifyConnectionFailed(Reason);
     }
@@ -1004,6 +1008,12 @@ bool ACityPlayerController::JoinLanSession(const FString& HostAddress, int32 Por
 FCityLanDiscovery& ACityPlayerController::GetLanDiscovery()
 {
     return LanClientState->Discovery;
+}
+
+void ACityPlayerController::ClearConnectionError()
+{
+    bInConnectionError = false;
+    LastLanError.Reset();
 }
 
 void ACityPlayerController::NotifyConnectionFailed(const FString& Reason)

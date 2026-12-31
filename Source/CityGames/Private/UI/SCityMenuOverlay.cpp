@@ -393,6 +393,7 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildJoinLanScreen()
         [
             SAssignNew(JoinIpInput, SEditableTextBox)
             .HintText(FText::FromString(TEXT("ör. 192.168.1.101")))
+            .OnTextChanged_Lambda([this](const FText&) { bAwaitingLanRooms = false; })
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
         [
@@ -402,6 +403,7 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildJoinLanScreen()
         [
             SAssignNew(JoinPortInput, SEditableTextBox)
             .Text(FText::FromString(TEXT("7777")))
+            .OnTextChanged_Lambda([this](const FText&) { bAwaitingLanRooms = false; })
         ]
         + SVerticalBox::Slot().AutoHeight()
         [
@@ -978,6 +980,7 @@ FReply SCityMenuOverlay::OnBackToMainMenuClicked()
     if (ACityPlayerController* PC = OwningPC.Get())
     {
         PC->GetLanDiscovery().CancelSearch();
+        PC->ClearConnectionError();
     }
     InlineError.Reset();
     if (UCityProfileSubsystem* Profile = GetProfile())

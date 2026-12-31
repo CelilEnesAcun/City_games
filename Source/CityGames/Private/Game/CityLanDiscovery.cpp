@@ -12,6 +12,7 @@ namespace
 {
     constexpr double SearchSeconds = 1.75;
     constexpr double BroadcastIntervalSeconds = 0.35;
+    constexpr double HostBindRetryIntervalSeconds = 2.0;
     constexpr int32 MaxPacketsPerTick = 16;
     constexpr int32 MaxRooms = 16;
 
@@ -19,7 +20,10 @@ namespace
     {
         if (Socket)
         {
-            ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(Socket);
+            if (ISocketSubsystem* Sockets = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM))
+            {
+                Sockets->DestroySocket(Socket);
+            }
             Socket = nullptr;
         }
     }
@@ -34,6 +38,12 @@ FCityLanDiscovery::~FCityLanDiscovery()
 bool FCityLanDiscovery::StartSearch()
 {
     CancelSearch();
+    ISocketSubsystem* Sockets = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+    if (!Sockets)
+    {
+        return false;
+    }
+
     SearchSocket = FUdpSocketBuilder(TEXT("CityGames LAN room search"))
         .AsNonBlocking()
         .BoundToPort(0)
@@ -45,8 +55,22 @@ bool FCityLanDiscovery::StartSearch()
     }
 
     SearchId = FGuid::NewGuid().A;
-    NextBroadcastTime = FPlatformTime::Seconds();
-    SearchDeadline = NextBroadcastTime + SearchSeconds;
+    const double Now = FPlatformTime::Seconds();
+    SearchDeadline = Now + SearchSeconds;
+
+    const TSharedRef<FInternetAddr> Broadcast = Sockets->CreateInternetAddr();
+    Broadcast->SetBroadcastAddress();
+    Broadcast->SetPort(CityGames::LanDiscoveryPort);
+    const auto Query = CityGames::EncodeLanDiscoveryMessage({SearchId, 0});
+    int32 Sent = 0;
+    if (!SearchSocket->SendTo(Query.data(), static_cast<int32>(Query.size()), Sent, *Broadcast) ||
+        Sent != static_cast<int32>(Query.size()))
+    {
+        CloseDiscoverySocket(SearchSocket);
+        return false;
+    }
+
+    NextBroadcastTime = Now + BroadcastIntervalSeconds;
     TickSearch();
     return true;
 }
@@ -65,6 +89,12 @@ void FCityLanDiscovery::TickSearch()
     }
 
     ISocketSubsystem* Sockets = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+    if (!Sockets)
+    {
+        CloseDiscoverySocket(SearchSocket);
+        return;
+    }
+
     const double Now = FPlatformTime::Seconds();
     if (Now >= NextBroadcastTime && Now < SearchDeadline)
     {
@@ -87,6 +117,10 @@ void FCityLanDiscovery::TickSearch()
         int32 Read = 0;
         if (!SearchSocket->RecvFrom(Data, sizeof(Data), Read, *Source))
         {
+            if (Sockets->GetLastErrorCode() == SE_EMSGSIZE)
+            {
+                continue;
+            }
             break;
         }
 
@@ -110,20 +144,29 @@ void FCityLanDiscovery::TickHost(int32 JoinableGamePort)
     if (JoinableGamePort <= 0 || JoinableGamePort > 65535)
     {
         CloseDiscoverySocket(HostSocket);
-        bHostBindAttempted = false;
+        NextHostBindRetryTime = 0.0;
         return;
     }
 
-    if (!bHostBindAttempted)
+    ISocketSubsystem* Sockets = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+    if (!Sockets)
     {
-        bHostBindAttempted = true;
+        CloseDiscoverySocket(HostSocket);
+        return;
+    }
+
+    const double Now = FPlatformTime::Seconds();
+    if (!HostSocket && Now >= NextHostBindRetryTime)
+    {
+        NextHostBindRetryTime = Now + HostBindRetryIntervalSeconds;
         HostSocket = FUdpSocketBuilder(TEXT("CityGames LAN room responder"))
             .AsNonBlocking()
+            .AsReusable()
             .BoundToPort(CityGames::LanDiscoveryPort)
             .Build();
         if (!HostSocket)
         {
-            UE_LOG(LogTemp, Warning, TEXT("CityGames LAN discovery could not bind UDP %d."), CityGames::LanDiscoveryPort);
+            UE_LOG(LogTemp, Warning, TEXT("CityGames LAN discovery could not bind UDP %d; will retry."), CityGames::LanDiscoveryPort);
         }
     }
     if (!HostSocket)
@@ -131,8 +174,7 @@ void FCityLanDiscovery::TickHost(int32 JoinableGamePort)
         return;
     }
 
-    const TSharedRef<FInternetAddr> Source =
-        ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr();
+    const TSharedRef<FInternetAddr> Source = Sockets->CreateInternetAddr();
     uint32 PendingSize = 0;
     for (int32 PacketIndex = 0;
         PacketIndex < MaxPacketsPerTick && HostSocket->HasPendingData(PendingSize);
@@ -142,6 +184,10 @@ void FCityLanDiscovery::TickHost(int32 JoinableGamePort)
         int32 Read = 0;
         if (!HostSocket->RecvFrom(Data, sizeof(Data), Read, *Source))
         {
+            if (Sockets->GetLastErrorCode() == SE_EMSGSIZE)
+            {
+                continue;
+            }
             break;
         }
 

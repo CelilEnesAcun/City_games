@@ -33,7 +33,7 @@ namespace CityGames
     inline bool DecodeLanDiscoveryMessage(
         const std::uint8_t* Data, std::size_t Size, FLanDiscoveryMessage& OutMessage)
     {
-        if (Size != FLanDiscoveryPacket{}.size() ||
+        if (!Data || Size != FLanDiscoveryPacket{}.size() ||
             Data[0] != 'C' || Data[1] != 'G' || Data[2] != 'L' || Data[3] != 1)
         {
             return false;

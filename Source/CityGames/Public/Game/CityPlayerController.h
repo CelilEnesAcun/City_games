@@ -124,6 +124,8 @@ public:
     UFUNCTION(BlueprintCallable, Category = "CityGames|Menu")
     void ReturnToMainMenuFromEndScreen();
 
+    void ClearConnectionError();
+
     UFUNCTION(BlueprintPure, Category = "CityGames|LAN")
     FString GetLocalLanIpv4Address() const;
 

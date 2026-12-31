@@ -31,7 +31,7 @@ public:
 private:
     FSocket* HostSocket = nullptr;
     FSocket* SearchSocket = nullptr;
-    bool bHostBindAttempted = false;
+    double NextHostBindRetryTime = 0.0;
 
     uint32 SearchId = 0;
     double SearchDeadline = 0.0;
