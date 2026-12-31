@@ -32,8 +32,8 @@ if ($Role -eq 'client') {
 }
 
 $exe = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($GameExe))
-if ([IO.Path]::GetFileName($exe) -ne 'CityGames.exe') {
-    throw 'Select CityGames.exe from the extracted Win64 Development package.'
+if ([IO.Path]::GetFileName($exe) -ne 'CityGames.exe' -or [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($exe)) -ne 'Win64') {
+    throw 'Use the Development binary under CityGames\Binaries\Win64, not the bootstrapper.'
 }
 
 $folder = Join-Path $PSScriptRoot '..\Saved\CityGamesLogs'

@@ -9,8 +9,13 @@
 #include "CityLanLobbyUi.h"
 #include "CityTurnHud.h"
 
+#include "Camera/CameraActor.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/NetConnection.h"
 #include "Engine/World.h"
+#include "GameFramework/GameSession.h"
 #include "HAL/PlatformMisc.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
@@ -96,18 +101,39 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
         CachedBoard = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass()));
     }
 
-    if (AActor* CurrentTarget = GetViewTarget(); !Cast<ABoardGenerator>(CurrentTarget))
+    if (!bCaptureActive)
     {
-        if (CachedBoard.IsValid())
+        if (AActor* CurrentTarget = GetViewTarget(); !Cast<ABoardGenerator>(CurrentTarget))
         {
-            bAutoManageActiveCameraTarget = false;
-            SetViewTarget(CachedBoard.Get());
+            if (CachedBoard.IsValid())
+            {
+                bAutoManageActiveCameraTarget = false;
+                SetViewTarget(CachedBoard.Get());
+            }
         }
+    }
+
+    if (CachedBoard.IsValid() && GEngine && GEngine->GameViewport)
+    {
+        FVector2D ViewportSize = FVector2D::ZeroVector;
+        GEngine->GameViewport->GetViewportSize(ViewportSize);
+        if (ViewportSize.X > 0.0f && ViewportSize.Y > 0.0f)
+        {
+            CachedBoard->UpdateCameraForViewport(FMath::RoundToInt(ViewportSize.X), FMath::RoundToInt(ViewportSize.Y));
+        }
+    }
+
+    ACityGameState* TickGS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (TickGS &&
+        (TickGS->MatchPhase == ECityMatchPhase::Lobby || TickGS->MatchPhase == ECityMatchPhase::InGame) &&
+        TickGS->PlayerSummaries.Num() > 0)
+    {
+        SyncLobbyRosterFromGameState(TickGS);
     }
 
     if (!bShowcasePawnsLocked)
     {
-        ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+        ACityGameState* GS = TickGS;
         ABoardGenerator* Board = CachedBoard.Get();
         if (GS && Board && GS->PlayerSummaries.Num() > 0)
         {
@@ -216,6 +242,69 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 GS->EndReason = ECityEndReason::MaxRoundsReached;
                 GS->WinnerPlayerId = Hud->WinnerPlayerId;
             }
+            else if (CaptureMode.Equals(TEXT("worldtour_board"), ESearchCase::IgnoreCase))
+            {
+                if (Hud)
+                {
+                    Hud->bShowHUD = false;
+                }
+                Board->RebuildCityLandmarks();
+                if (GM)
+                {
+                    GM->StartMatchWithPlayers(FiveNames, 1500, 40);
+                    GM->SetPlayerTileIndexForTest(0, 19);
+                    GM->SetPlayerTileIndexForTest(1, 32);
+                    GM->SetPlayerTileIndexForTest(2, 34);
+                    GM->SetPlayerTileIndexForTest(3, 0);
+                    GM->SetPlayerTileIndexForTest(4, 10);
+                }
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+            }
+            else if (CaptureMode.StartsWith(TEXT("worldtour_closeup_"), ESearchCase::IgnoreCase))
+            {
+                if (Hud)
+                {
+                    Hud->bShowHUD = false;
+                }
+                Board->RebuildCityLandmarks();
+                int32 TargetTile = 19;
+                double SideSign = 1.0; // Istanbul on right edge (+X); Paris/Londra on left edge (-X)
+                if (CaptureMode.EndsWith(TEXT("paris"), ESearchCase::IgnoreCase))
+                {
+                    TargetTile = 32;
+                    SideSign = -1.0;
+                }
+                else if (CaptureMode.EndsWith(TEXT("londra"), ESearchCase::IgnoreCase))
+                {
+                    TargetTile = 34;
+                    SideSign = -1.0;
+                }
+
+                if (GM)
+                {
+                    GM->StartMatchWithPlayers(FiveNames, 1500, 40);
+                    GM->SetPlayerTileIndexForTest(0, TargetTile);
+                    GM->SetPlayerTileIndexForTest(1, 0);
+                    GM->SetPlayerTileIndexForTest(2, 10);
+                    GM->SetPlayerTileIndexForTest(3, 20);
+                    GM->SetPlayerTileIndexForTest(4, 30);
+                }
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+
+                FVector TileCenter = FVector::ZeroVector;
+                if (Board->GetTileWorldCenter(TargetTile, TileCenter))
+                {
+                    // Oblique 3/4 view from inside the board showing landmark facade, P1 pawn, and city label side-by-side.
+                    const FVector LookTarget = TileCenter + FVector(SideSign * 14.0, -8.0, 48.0);
+                    const FVector CamLoc = TileCenter + FVector(-SideSign * 185.0, -320.0, 175.0);
+                    const FRotator CamRot = (LookTarget - CamLoc).Rotation();
+                    if (ACameraActor* CamActor = World->SpawnActor<ACameraActor>(CamLoc, CamRot))
+                    {
+                        bAutoManageActiveCameraTarget = false;
+                        SetViewTarget(CamActor);
+                    }
+                }
+            }
 
             bCaptureScenePrepared = true;
             CaptureTimerSec = 0.0f;
@@ -223,7 +312,8 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
         }
 
         CaptureTimerSec += DeltaTime;
-        if (!bCaptureRequested && CaptureTimerSec >= 1.2f)
+        const float MinWaitSec = CaptureMode.StartsWith(TEXT("worldtour_"), ESearchCase::IgnoreCase) ? 3.0f : 1.2f;
+        if (!bCaptureRequested && CaptureTimerSec >= MinWaitSec)
         {
             FPaths::MakeStandardFilename(CaptureOutPath);
             FScreenshotRequest::RequestScreenshot(CaptureOutPath, /*bShowUI=*/true, /*bAddFilenameSuffix=*/false);
@@ -254,7 +344,7 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
             }
             UE_LOG(LogTemp, Warning, TEXT("CityLanAuto timeout on role=%s"), *LanAutoRole);
             bLanAutoActive = false;
-            FPlatformMisc::RequestExit(false);
+            FPlatformMisc::RequestExitWithStatus(true, 1);
             return;
         }
 
@@ -265,12 +355,20 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 if (GM->StartRegisteredLanMatch(500, 40))
                 {
                     // Deterministic CU10 sequence matching FU4/FU3 verification.
-                    GM->HandleRollDiceRequest(0, 1, 2);       // P0 -> tile 3 (Liman Yolu, 60)
-                    GM->HandlePurchaseDecision(0, true);      // P0 buys tile 3 (500 -> 440)
-                    GM->HandleRollDiceRequest(1, 1, 2);       // P1 -> tile 3 pays 12 rent (452 / 488)
-                    GM->SetPlayerTileIndexForTest(0, 39);     // Prepare 39 -> 0 -> 1 wrap-around
-                    GM->HandleRollDiceRequest(0, 1, 1);       // P0 -> tile 1 (+200 PassStartBonus -> 652)
-                    GM->HandlePurchaseDecision(0, false);     // Complete turn 3
+                    const bool bOk =
+                        GM->HandleRollDiceRequest(0, 1, 2) &&       // P0 -> tile 3 (Liman Yolu, 60)
+                        GM->HandlePurchaseDecision(0, true) &&      // P0 buys tile 3 (500 -> 440)
+                        GM->HandleRollDiceRequest(1, 1, 2) &&       // P1 -> tile 3 pays 12 rent (452 / 488)
+                        GM->SetPlayerTileIndexForTest(0, 39) &&     // Prepare 39 -> 0 -> 1 wrap-around
+                        GM->HandleRollDiceRequest(0, 1, 1) &&       // P0 -> tile 1 (+200 PassStartBonus -> 652)
+                        GM->HandlePurchaseDecision(0, false);       // Complete turn 3
+                    if (!bOk)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("CityLanAuto host deterministic turn sequence failed."));
+                        bLanAutoActive = false;
+                        FPlatformMisc::RequestExitWithStatus(true, 1);
+                        return;
+                    }
                     bLanAutoStarted = true;
                     LanAutoPostLogSec = 0.0f;
                     UE_LOG(LogTemp, Log, TEXT("CityLanAuto host completed 3 deterministic turns."));
@@ -283,6 +381,13 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 {
                     const bool bSaved = GS->SaveTurnLogReportToFile(LanAutoLogOutPath);
                     UE_LOG(LogTemp, Log, TEXT("CityLanAuto host saved log (%d): %s"), bSaved ? 1 : 0, *LanAutoLogOutPath);
+                    if (!bSaved)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("CityLanAuto host failed to save log: %s"), *LanAutoLogOutPath);
+                        bLanAutoActive = false;
+                        FPlatformMisc::RequestExitWithStatus(true, 1);
+                        return;
+                    }
                     bLanAutoLogWritten = true;
                     LanAutoPostLogSec = 0.0f;
                 }
@@ -302,6 +407,13 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 {
                     const bool bSaved = GS->SaveTurnLogReportToFile(LanAutoLogOutPath);
                     UE_LOG(LogTemp, Log, TEXT("CityLanAuto client saved log (%d): %s"), bSaved ? 1 : 0, *LanAutoLogOutPath);
+                    if (!bSaved)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("CityLanAuto client failed to save log: %s"), *LanAutoLogOutPath);
+                        bLanAutoActive = false;
+                        FPlatformMisc::RequestExitWithStatus(true, 1);
+                        return;
+                    }
                     bLanAutoLogWritten = true;
                     LanAutoPostLogSec = 0.0f;
                 }
@@ -364,6 +476,39 @@ void ACityPlayerController::NotifyConnectionFailed(const FString& Reason)
     CityGames::ApplyConnectionFailure(LanClientState->UiState, ReasonUtf8);
     bInConnectionError = true;
     LastLanError = UTF8_TO_TCHAR(LanClientState->UiState.ErrorMessage.c_str());
+}
+
+bool ACityPlayerController::SyncLobbyRosterFromGameState(const ACityGameState* State)
+{
+    if (!State || !LanClientState || State->PlayerSummaries.Num() == 0)
+    {
+        return false;
+    }
+
+    std::vector<CityGames::FLanPlayerSlot> Roster;
+    Roster.reserve(static_cast<std::size_t>(State->PlayerSummaries.Num()));
+    for (const FCityPlayerSummary& Summary : State->PlayerSummaries)
+    {
+        CityGames::FLanPlayerSlot Slot;
+        Slot.PlayerId = Summary.PlayerId;
+        Slot.Name = std::string(TCHAR_TO_UTF8(*Summary.DisplayName));
+        Slot.bIsHost = Summary.bIsHost;
+        Slot.bIsActiveTurn = Summary.bIsActiveTurn;
+        Slot.bConnected = !Summary.bDisconnected;
+        Roster.push_back(std::move(Slot));
+    }
+
+    LanClientState->UiState.LocalPlayerId = ResolveEffectivePlayerId();
+    return CityGames::ApplyServerRosterSnapshot(
+        LanClientState->UiState,
+        Roster,
+        State->ActivePlayerId,
+        State->MatchPhase == ECityMatchPhase::InGame);
+}
+
+bool ACityPlayerController::CanLocalStartLanMatch() const
+{
+    return LanClientState && LanClientState->UiState.bCanStartMatch;
 }
 
 bool ACityPlayerController::CanLocalPlayerRoll(const ACityGameState* State) const
@@ -470,6 +615,17 @@ void ACityPlayerController::ServerNotifyDisconnect_Implementation()
             bIsHost = CityPS->bIsHost;
         }
         GM->HandlePlayerDisconnect(ResolveEffectivePlayerId(), bIsHost);
+        if (UNetConnection* NetConn = GetNetConnection())
+        {
+            if (GM->GameSession)
+            {
+                GM->GameSession->KickPlayer(this, FText::FromString(TEXT("Baglanti sonlandirildi.")));
+            }
+            else
+            {
+                NetConn->Close();
+            }
+        }
     }
 }
 
@@ -507,6 +663,12 @@ void ACityPlayerController::ServerStartLanMatch_Implementation(int32 InitialBala
 
     if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
     {
+        const int32 CallerId = ResolveEffectivePlayerId();
+        if (!GM->IsPlayerAuthorizedHost(CallerId))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("ACityPlayerController::ServerStartLanMatch rejected: player %d is not authoritative host."), CallerId);
+            return;
+        }
         GM->StartRegisteredLanMatch(InitialBalance, MaxTurns);
     }
 }
@@ -568,7 +730,8 @@ FString ACityPlayerController::SanitizeExportLogFileName(const FString& FileName
         SafeName == TEXT(".") ||
         SafeName == TEXT("..") ||
         SafeName.Contains(TEXT("/")) ||
-        SafeName.Contains(TEXT("\\")))
+        SafeName.Contains(TEXT("\\")) ||
+        SafeName.Contains(TEXT(":")))
     {
         return TEXT("turn_log.txt");
     }
@@ -614,7 +777,12 @@ void ACityPlayerController::CityHostLan(int32 Port)
     {
         if (UGameInstance* GI = GetGameInstance(); GI && !World->GetNetDriver() && World->GetMapName().Contains(TEXT("CityBoardMap")))
         {
-            GI->EnableListenServer(true, Port);
+            if (!GI->EnableListenServer(true, Port))
+            {
+                const FString ListenErr = FString::Printf(TEXT("Port %d uzerinde listen server baslatilamadi."), Port);
+                UE_LOG(LogTemp, Warning, TEXT("ACityPlayerController::CityHostLan: %s"), *ListenErr);
+                NotifyConnectionFailed(ListenErr);
+            }
             return;
         }
     }

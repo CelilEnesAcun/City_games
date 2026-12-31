@@ -17,8 +17,11 @@ public:
     ACityGameMode(FVTableHelper& Helper);
     virtual ~ACityGameMode() override;
 
+    virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
     virtual void PostLogin(APlayerController* NewPlayer) override;
     virtual void Logout(AController* Exiting) override;
+
+    bool IsPlayerAuthorizedHost(int32 PlayerId) const;
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Server")
     bool RegisterLanPlayer(const FString& PlayerName, bool bAsHost, int32& OutPlayerId, FString& OutError);

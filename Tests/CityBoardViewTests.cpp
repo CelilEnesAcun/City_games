@@ -206,6 +206,36 @@ namespace
             std::cerr << "NaN TileHeight leaked into camera LookAtTarget\n";
             return false;
         }
+
+        // Issue #27: zero, negative, and non-finite TileHeight must be rejected.
+        for (double BadHeight : {
+                 0.0,
+                 -1.0,
+                 -20.0,
+                 std::numeric_limits<double>::quiet_NaN(),
+                 std::numeric_limits<double>::infinity(),
+                 -std::numeric_limits<double>::infinity()})
+        {
+            FBoardLayoutConfig BadHeightConfig{};
+            BadHeightConfig.TileHeight = BadHeight;
+            if (TileIndexToWorldCenter(0, BadHeightConfig).has_value())
+            {
+                std::cerr << "Accepted invalid TileHeight in TileIndexToWorldCenter\n";
+                return false;
+            }
+            if (!BuildBoardVisualLayout(BadHeightConfig).empty())
+            {
+                std::cerr << "Expected empty layout for invalid TileHeight\n";
+                return false;
+            }
+            const auto BadHeightFrame = ComputeTopDownCameraFrame(BadHeightConfig);
+            if (BadHeightFrame.bAllFortyTilesVisible || BadHeightFrame.bAllFourCornersVisible ||
+                !std::isfinite(BadHeightFrame.LookAtTarget.Z))
+            {
+                std::cerr << "Invalid TileHeight accepted by ComputeTopDownCameraFrame\n";
+                return false;
+            }
+        }
         return true;
     }
 

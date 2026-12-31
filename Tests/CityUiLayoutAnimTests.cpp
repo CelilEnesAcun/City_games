@@ -29,7 +29,7 @@ int main()
     assert(std::fabs(Layout1080.BoardOuter.Width - Layout1080.BoardOuter.Height) < 1e-6);
     assert(std::fabs(Layout1080.BoardCenterSafe.Width - Layout1080.BoardOuter.Width * (9.0 / 11.0)) < 1e-6);
 
-    // Invalid / portrait resolutions return zero-filled zones and fail layout check
+    // Portrait & narrow resolutions (W <= 0.90 * H) use compact non-overlapping fallback (Issue #27)
     auto AssertNonNegativeZones = [](const FHudLayoutZones& Zones) {
         assert(Zones.BoardOuter.Width >= 0.0 && Zones.BoardOuter.Height >= 0.0);
         assert(Zones.BoardCenterSafe.Width >= 0.0 && Zones.BoardCenterSafe.Height >= 0.0);
@@ -42,12 +42,24 @@ int main()
     const FScreenResolution ResPortrait{720, 1280};
     const FHudLayoutZones LayoutPortrait = ComputeHudLayout(ResPortrait);
     AssertNonNegativeZones(LayoutPortrait);
-    assert(!VerifyHudLayoutNonOverlapping(LayoutPortrait, ResPortrait));
+    assert(VerifyHudLayoutNonOverlapping(LayoutPortrait, ResPortrait));
+    assert(LayoutPortrait.BoardOuter.Width > 0.0 && LayoutPortrait.ActiveTurnPanel.Width > 0.0);
+
+    const FScreenResolution ResNarrow{800, 900};
+    const FHudLayoutZones LayoutNarrow = ComputeHudLayout(ResNarrow);
+    AssertNonNegativeZones(LayoutNarrow);
+    assert(VerifyHudLayoutNonOverlapping(LayoutNarrow, ResNarrow));
+    assert(LayoutNarrow.BoardOuter.Width > 0.0 && LayoutNarrow.PlayerListPanel.Width > 0.0);
 
     const FScreenResolution ResZero{0, 0};
     const FHudLayoutZones LayoutZero = ComputeHudLayout(ResZero);
     AssertNonNegativeZones(LayoutZero);
     assert(!VerifyHudLayoutNonOverlapping(LayoutZero, ResZero));
+
+    const FScreenResolution ResNegative{-100, 720};
+    const FHudLayoutZones LayoutNegative = ComputeHudLayout(ResNegative);
+    AssertNonNegativeZones(LayoutNegative);
+    assert(!VerifyHudLayoutNonOverlapping(LayoutNegative, ResNegative));
 
     // Dice presentation validation
     const FDicePresentation ValidDice = BuildDicePresentation(3, 5);

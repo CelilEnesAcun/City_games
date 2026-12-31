@@ -83,12 +83,17 @@ namespace CityGames
                (TileSize <= ((std::numeric_limits<double>::max)() / 5.5));
     }
 
+    [[nodiscard]] inline bool IsValidBoardTileHeight(double TileHeight)
+    {
+        return (TileHeight > 0.0) && std::isfinite(TileHeight);
+    }
+
     [[nodiscard]] inline std::optional<FVec3> TileIndexToWorldCenter(
         int TileIndex,
         const FBoardLayoutConfig& Config = {})
     {
         if (!IsValidBoardTileSize(Config.TileSize) ||
-            !std::isfinite(Config.TileHeight))
+            !IsValidBoardTileHeight(Config.TileHeight))
         {
             return std::nullopt;
         }
@@ -113,7 +118,7 @@ namespace CityGames
         const FBoardLayoutConfig& Config = {})
     {
         if (!IsValidBoardTileSize(Config.TileSize) ||
-            !std::isfinite(Config.TileHeight))
+            !IsValidBoardTileHeight(Config.TileHeight))
         {
             return {};
         }
@@ -159,7 +164,7 @@ namespace CityGames
     {
         FCameraFrameSetup Result{};
         if (!IsValidBoardTileSize(Config.TileSize) ||
-            !std::isfinite(Config.TileHeight) ||
+            !IsValidBoardTileHeight(Config.TileHeight) ||
             !(Config.CameraPitchDeg > 0.0 && Config.CameraPitchDeg <= 90.0) ||
             !(Config.VerticalFovDeg > 0.0 && Config.VerticalFovDeg < 180.0) ||
             !(Config.AspectRatio > 0.0) || !std::isfinite(Config.AspectRatio) ||

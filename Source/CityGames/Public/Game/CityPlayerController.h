@@ -43,6 +43,12 @@ public:
     UFUNCTION(BlueprintCallable, Category = "CityGames|LAN")
     void NotifyConnectionFailed(const FString& Reason);
 
+    UFUNCTION(BlueprintCallable, Category = "CityGames|LAN")
+    bool SyncLobbyRosterFromGameState(const ACityGameState* State);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|LAN")
+    bool CanLocalStartLanMatch() const;
+
     UFUNCTION(BlueprintPure, Category = "CityGames|LAN")
     FString GetLastLanError() const { return LastLanError; }
 

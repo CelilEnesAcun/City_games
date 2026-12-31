@@ -21,13 +21,13 @@ Her denemenin raporları ve günlükleri `Saved/CityGamesLogs/` altında ayrı b
 3. İlk PC'de sunucuyu başlat.
 
 ```powershell
-.\Scripts\RunLanCheck.ps1 -Role host -GameExe 'D:\CityGames\CityGames.exe'
+.\Scripts\RunLanCheck.ps1 -Role host -GameExe 'D:\CityGames\CityGames\Binaries\Win64\CityGames.exe'
 ```
 
 4. Harita açılınca ikinci PC'de istemciyi başlat. Senaryo 35 saniyede zaman aşımına uğrar. Varsayılan port 7777. İstersen iki komuta da aynı `-Port` değerini ekle.
 
 ```powershell
-.\Scripts\RunLanCheck.ps1 -Role client -ServerAddress 192.168.1.20 -GameExe 'D:\CityGames\CityGames.exe'
+.\Scripts\RunLanCheck.ps1 -Role client -ServerAddress 192.168.1.20 -GameExe 'D:\CityGames\CityGames\Binaries\Win64\CityGames.exe'
 ```
 
 5. Başlatıcı DirectX 11 kullanır. Her bilgisayar, raporundaki tur sırasını, zarları, bakiyeleri, konumları ve mülk sahiplerini [CU10 örneğiyle](Evidence/cu10-lan-host-log.txt) karşılaştırır. Hata mesajındaki satır numarasını raporda incele. Oyuncu adları ve açıklama metinleri bu kontrolde dikkate alınmaz. İki raporu ayrıca birbiriyle karşılaştır. Paket içindeki test modu iki oyuncu gelince satın alma, kira ve 39 → 0 → 1 geçişini oynatır. İki süreç de kendiliğinden kapanır. Her bilgisayarda `Saved/CityGamesLogs/` altında zaman damgalı bir rapor oluşur.

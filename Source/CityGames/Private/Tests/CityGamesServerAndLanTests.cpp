@@ -8,6 +8,7 @@
 #include "Game/CityGameState.h"
 #include "Game/CityPlayerController.h"
 #include "Game/CityPlayerState.h"
+#include "Misc/Paths.h"
 
 namespace
 {
@@ -308,7 +309,11 @@ bool FCityLanSessionCapAndErrorRecoveryTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Lobby reg after disconnect gets monotonic ID 3"), LobbyHarness.GameMode->RegisterLanPlayer(TEXT("C"), false, L3, LobbyErr));
     TestEqual(TEXT("Monotonic ID is 3 (no collision with 2)"), L3, 3);
     TestTrue(TEXT("Lobby host 0 disconnects -> handoff to player 2"), LobbyHarness.GameMode->HandlePlayerDisconnect(L0, true));
+    TestFalse(TEXT("Leaving lobby host PlayerState cleared bIsHost=false"), PS0->bIsHost);
+    TestEqual(TEXT("Leaving lobby host PlayerState cleared CityPlayerId=-1"), PS0->CityPlayerId, -1);
+    TestFalse(TEXT("Leaving lobby host is not authorized host"), LobbyHarness.GameMode->IsPlayerAuthorizedHost(L0));
     TestTrue(TEXT("New host PlayerState synced bIsHost=true"), PS2->bIsHost);
+    TestTrue(TEXT("New host is authorized host"), LobbyHarness.GameMode->IsPlayerAuthorizedHost(L2));
 
     // Issue #13 MEDIUM: disconnect while awaiting purchase decision records movement + PassStartBonus in TurnLog.
     TestTrue(TEXT("Start match with [2, 3]"), LobbyHarness.GameMode->StartRegisteredLanMatch(500, 40));
@@ -323,6 +328,168 @@ bool FCityLanSessionCapAndErrorRecoveryTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Player 2 disconnects while awaiting purchase"), LobbyHarness.GameMode->HandlePlayerDisconnect(L2, true));
     TestEqual(TEXT("CompletedTurns incremented for pending turn"), LobbyHarness.GameState->CompletedTurns, TurnsBeforeDisconnect + 1);
     TestTrue(TEXT("TurnLog captured pending turn"), LobbyHarness.GameState->TurnLog.Num() >= 1);
+    TestFalse(TEXT("PendingOffer cleared after match finishes on disconnect"), LobbyHarness.GameState->PendingOffer.bVisible);
+
+    // Issue #24: non-active host disconnect during active player's purchase offer must clear PendingOffer.
+    FCityTestHarness HostDropHarness;
+    if (!TestTrue(TEXT("HostDrop harness initialized"), HostDropHarness.Initialize(TEXT("CityGamesHostDropOfferTest"))))
+    {
+        return false;
+    }
+    int32 H0 = -1, H1 = -1;
+    FString HErr;
+    TestTrue(TEXT("Reg host H0"), HostDropHarness.GameMode->RegisterLanPlayer(TEXT("H0"), true, H0, HErr));
+    TestTrue(TEXT("Reg guest H1"), HostDropHarness.GameMode->RegisterLanPlayer(TEXT("H1"), false, H1, HErr));
+    TestTrue(TEXT("Start match H0/H1"), HostDropHarness.GameMode->StartRegisteredLanMatch(500, 40));
+    TestTrue(TEXT("H0 rolls past tile 2 to pass turn"), HostDropHarness.GameMode->HandleRollDiceRequest(H0, 1, 1));
+    TestEqual(TEXT("Active player is now H1"), HostDropHarness.GameState->ActivePlayerId, H1);
+    TestTrue(TEXT("H1 lands on unowned tile 3"), HostDropHarness.GameMode->HandleRollDiceRequest(H1, 1, 2));
+    TestTrue(TEXT("H1 purchase offer visible"), HostDropHarness.GameState->PendingOffer.bVisible);
+    TestTrue(TEXT("Non-active host H0 disconnects"), HostDropHarness.GameMode->HandlePlayerDisconnect(H0, true));
+    TestEqual(TEXT("Match finished with HostDisconnected"), HostDropHarness.GameState->EndReason, ECityEndReason::HostDisconnected);
+    TestFalse(TEXT("PendingOffer cleared on non-active host disconnect"), HostDropHarness.GameState->PendingOffer.bVisible);
+
+    // Issue #26: colon rejected by SanitizeExportLogFileName (NTFS ADS / drive-relative path guard).
+    TestEqual(TEXT("Colon log name defaults to turn_log.txt"), ACityPlayerController::SanitizeExportLogFileName(TEXT("report:stream.txt")), FString(TEXT("turn_log.txt")));
+    TestEqual(TEXT("Drive-prefixed log name defaults to turn_log.txt"), ACityPlayerController::SanitizeExportLogFileName(TEXT("C:evil.txt")), FString(TEXT("turn_log.txt")));
+
+    // Issue #27 (item 2): SkipTurns must clear LastDie1/LastDie2.
+    FCityTestHarness SkipHarness;
+    if (!TestTrue(TEXT("SkipHarness initialized"), SkipHarness.Initialize(TEXT("CityGamesSkipDiceTest"))))
+    {
+        return false;
+    }
+    const TArray<FString> SkipNames = { TEXT("A"), TEXT("B") };
+    TestTrue(TEXT("Start match for SkipTurns dice reset"), SkipHarness.GameMode->StartMatchWithPlayers(SkipNames, 500, 40));
+    TestTrue(TEXT("Place player 0 at tile 28"), SkipHarness.GameMode->SetPlayerTileIndexForTest(0, 28));
+    TestTrue(TEXT("Player 0 lands on GoToPenalty (tile 30)"), SkipHarness.GameMode->HandleRollDiceRequest(0, 1, 1));
+    TestTrue(TEXT("Player 1 rolls (2,3)"), SkipHarness.GameMode->HandleRollDiceRequest(1, 2, 3));
+    TestTrue(TEXT("Player 1 declines property on tile 5"), SkipHarness.GameMode->HandlePurchaseDecision(1, false));
+    TestEqual(TEXT("LastDie1 is 2 before skipped turn"), SkipHarness.GameState->LastDie1, 2);
+    TestEqual(TEXT("LastDie2 is 3 before skipped turn"), SkipHarness.GameState->LastDie2, 3);
+    TestTrue(TEXT("Player 0 executes skipped turn"), SkipHarness.GameMode->HandleRollDiceRequest(0, 4, 5));
+    TestEqual(TEXT("LastDie1 reset to 0 on SkipTurns"), SkipHarness.GameState->LastDie1, 0);
+    TestEqual(TEXT("LastDie2 reset to 0 on SkipTurns"), SkipHarness.GameState->LastDie2, 0);
+
+    // Issue #27 (item 5): last player leaving Lobby returns MatchPhase to MainMenu.
+    FCityTestHarness EmptyLobbyHarness;
+    if (!TestTrue(TEXT("EmptyLobbyHarness initialized"), EmptyLobbyHarness.Initialize(TEXT("CityGamesEmptyLobbyTest"))))
+    {
+        return false;
+    }
+    int32 SoloId = -1;
+    FString SoloErr;
+    TestTrue(TEXT("Register solo host in lobby"), EmptyLobbyHarness.GameMode->RegisterLanPlayer(TEXT("Solo"), true, SoloId, SoloErr));
+    TestEqual(TEXT("Phase is Lobby"), EmptyLobbyHarness.GameState->MatchPhase, ECityMatchPhase::Lobby);
+    TestTrue(TEXT("Solo host leaves lobby"), EmptyLobbyHarness.GameMode->HandlePlayerDisconnect(SoloId, true));
+    TestEqual(TEXT("Phase returns to MainMenu when lobby is empty"), EmptyLobbyHarness.GameState->MatchPhase, ECityMatchPhase::MainMenu);
+
+    // Issue #27 (PR #32 follow-up): lobby host handoff + ACityPlayerController::SyncLobbyRosterFromGameState -> ApplyServerRosterSnapshot.
+    FCityTestHarness HandoffHarness;
+    if (!TestTrue(TEXT("HandoffHarness initialized"), HandoffHarness.Initialize(TEXT("CityGamesHostHandoffTest"))))
+    {
+        return false;
+    }
+    int32 HD0 = -1, HD1 = -1, HD2 = -1;
+    FString HDErr;
+    TestTrue(TEXT("Handoff reg P0 host"), HandoffHarness.GameMode->RegisterLanPlayer(TEXT("P0"), true, HD0, HDErr));
+    TestTrue(TEXT("Handoff reg P1"), HandoffHarness.GameMode->RegisterLanPlayer(TEXT("P1"), false, HD1, HDErr));
+    TestTrue(TEXT("Handoff reg P2"), HandoffHarness.GameMode->RegisterLanPlayer(TEXT("P2"), false, HD2, HDErr));
+
+    ACityPlayerState* HPS0 = NewObject<ACityPlayerState>(HandoffHarness.World);
+    ACityPlayerState* HPS1 = NewObject<ACityPlayerState>(HandoffHarness.World);
+    ACityPlayerState* HPS2 = NewObject<ACityPlayerState>(HandoffHarness.World);
+    HPS0->CityPlayerId = HD0;
+    HPS0->bIsHost = true;
+    HPS1->CityPlayerId = HD1;
+    HPS1->bIsHost = false;
+    HPS2->CityPlayerId = HD2;
+    HPS2->bIsHost = false;
+    HandoffHarness.GameState->PlayerArray.Add(HPS0);
+    HandoffHarness.GameState->PlayerArray.Add(HPS1);
+    HandoffHarness.GameState->PlayerArray.Add(HPS2);
+
+    ACityPlayerController* PC1 = NewObject<ACityPlayerController>(HandoffHarness.World);
+    ACityPlayerController* PC2 = NewObject<ACityPlayerController>(HandoffHarness.World);
+    PC1->PlayerState = HPS1;
+    PC2->PlayerState = HPS2;
+    PC1->LocalCityPlayerId = HD1;
+    PC2->LocalCityPlayerId = HD2;
+
+    TestTrue(TEXT("PC1 syncs initial lobby roster"), PC1->SyncLobbyRosterFromGameState(HandoffHarness.GameState));
+    TestTrue(TEXT("PC2 syncs initial lobby roster"), PC2->SyncLobbyRosterFromGameState(HandoffHarness.GameState));
+    TestFalse(TEXT("PC1 cannot start before host handoff"), PC1->CanLocalStartLanMatch());
+    TestFalse(TEXT("PC2 cannot start before host handoff"), PC2->CanLocalStartLanMatch());
+
+    TestTrue(TEXT("Host P0 leaves lobby"), HandoffHarness.GameMode->HandlePlayerDisconnect(HD0, true));
+    TestTrue(TEXT("P1 promoted to host on PlayerState"), HPS1->bIsHost);
+    TestFalse(TEXT("P2 remains non-host"), HPS2->bIsHost);
+    TestTrue(TEXT("PC1 syncs post-handoff roster"), PC1->SyncLobbyRosterFromGameState(HandoffHarness.GameState));
+    TestTrue(TEXT("PC2 syncs post-handoff roster"), PC2->SyncLobbyRosterFromGameState(HandoffHarness.GameState));
+    TestTrue(TEXT("PC1 can start after host handoff"), PC1->CanLocalStartLanMatch());
+    TestFalse(TEXT("PC2 still cannot start after host handoff"), PC2->CanLocalStartLanMatch());
+    TestTrue(TEXT("Match starts after lobby host handoff"), HandoffHarness.GameMode->StartRegisteredLanMatch(500, 40));
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityReportSaveFailureTest,
+    "CityGames.FU5.ReportSaveFailure",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityReportSaveFailureTest::RunTest(const FString&)
+{
+    FCityTestHarness Harness;
+    if (!TestTrue(TEXT("SaveFailure harness initialized"), Harness.Initialize(TEXT("CityGamesSaveFailTest"))))
+    {
+        return false;
+    }
+
+    TestFalse(TEXT("Empty path fails SaveTurnLogReportToFile"), Harness.GameState->SaveTurnLogReportToFile(TEXT("")));
+    TestFalse(TEXT("Existing directory fails SaveTurnLogReportToFile"), Harness.GameState->SaveTurnLogReportToFile(FPaths::ProjectSavedDir()));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityNormalDisconnectCleanupTest,
+    "CityGames.FU5.NormalDisconnectCleanup",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityNormalDisconnectCleanupTest::RunTest(const FString&)
+{
+    FCityTestHarness Harness;
+    if (!TestTrue(TEXT("Disconnect harness initialized"), Harness.Initialize(TEXT("CityGamesNormalDisconnectTest"))))
+    {
+        return false;
+    }
+
+    const TArray<FString> Names = { TEXT("Host"), TEXT("Guest1"), TEXT("Guest2") };
+    TestTrue(TEXT("Start 3-player match"), Harness.GameMode->StartMatchWithPlayers(Names, 500, 40));
+    TestTrue(TEXT("P0 rolls past tile 2"), Harness.GameMode->HandleRollDiceRequest(0, 1, 1));
+    TestEqual(TEXT("Active player is P1"), Harness.GameState->ActivePlayerId, 1);
+    TestTrue(TEXT("P1 lands on tile 3"), Harness.GameMode->HandleRollDiceRequest(1, 1, 2));
+    TestTrue(TEXT("P1 buys tile 3"), Harness.GameMode->HandlePurchaseDecision(1, true));
+    TestEqual(TEXT("Tile 3 owned by P1"), Harness.GameState->TileOwners[3], 1);
+
+    TestTrue(TEXT("P1 disconnects normally"), Harness.GameMode->HandlePlayerDisconnect(1, false));
+    TestEqual(TEXT("Match stays InGame after guest disconnect"), Harness.GameState->MatchPhase, ECityMatchPhase::InGame);
+    TestEqual(TEXT("Tile 3 released to unowned"), Harness.GameState->TileOwners[3], -1);
+    const FCityPlayerSummary* P1 = FindSummary(Harness.GameState, 1);
+    TestNotNull(TEXT("P1 summary exists"), P1);
+    if (P1 != nullptr)
+    {
+        TestTrue(TEXT("P1 marked disconnected"), P1->bDisconnected);
+        TestEqual(TEXT("P1 owned property count cleared"), P1->OwnedPropertyCount, 0);
+    }
+
+    // Calling ServerNotifyDisconnect on a local controller without NetConnection must be safe.
+    ACityPlayerController* LocalPC = NewObject<ACityPlayerController>(Harness.World);
+    TestNotNull(TEXT("LocalPC created"), LocalPC);
+    if (LocalPC != nullptr)
+    {
+        LocalPC->ServerNotifyDisconnect_Implementation();
+    }
 
     return true;
 }
