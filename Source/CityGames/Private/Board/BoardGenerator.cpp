@@ -284,7 +284,7 @@ void ABoardGenerator::RebuildBoard()
             const double HorizontalFovDeg = FMath::RadiansToDegrees(2.0 * FMath::Atan(TanHalfHFov));
             TopDownCamera->SetFieldOfView(static_cast<float>(FMath::Clamp(HorizontalFovDeg, 5.0, 170.0)));
             TopDownCamera->SetAspectRatio(static_cast<float>(Config.AspectRatio));
-            TopDownCamera->SetConstraintAspectRatio(true);
+            TopDownCamera->SetConstraintAspectRatio(false);
         }
     }
 
