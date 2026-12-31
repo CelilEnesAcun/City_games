@@ -365,11 +365,11 @@ void ACityPlayerController::HandleNetworkFailure(UWorld* InWorld, UNetDriver* /*
         HandleHostNetworkFailure(Reason);
     }
     else if (GetNetMode() == NM_Standalone &&
-             (bPendingMenuJoin ||
-              FailureType == ENetworkFailure::PendingConnectionFailure ||
-              FailureType == ENetworkFailure::ConnectionTimeout ||
-              FailureType == ENetworkFailure::ConnectionLost ||
-              FailureType == ENetworkFailure::FailureReceived))
+             (FailureType == ENetworkFailure::PendingConnectionFailure ||
+              (bPendingMenuJoin &&
+               (FailureType == ENetworkFailure::ConnectionTimeout ||
+                FailureType == ENetworkFailure::ConnectionLost ||
+                FailureType == ENetworkFailure::FailureReceived))))
     {
         NotifyConnectionFailed(Reason);
     }
