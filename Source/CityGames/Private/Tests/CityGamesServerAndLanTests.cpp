@@ -265,6 +265,9 @@ bool FCityLanSessionCapAndErrorRecoveryTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Turn 1 log stores 5 player snapshots"), Harness.GameState->TurnLog[0].Players.Num(), 5);
     TestEqual(TEXT("Turn 1 log stores 40 tile owners"), Harness.GameState->TurnLog[0].TileOwners.Num(), 40);
 
+    TestFalse(TEXT("A repeated LAN start cannot reset a live match"), Harness.GameMode->StartRegisteredLanMatch(1, 2));
+    TestEqual(TEXT("A duplicate start preserves the full turn report"), Harness.GameState->ExportTurnLogReport(), Report);
+
     // Non-host disconnect (caller passes wrong bWasHost=true, server must ignore and keep match going).
     TestTrue(TEXT("Non-host player 4 disconnects"), Harness.GameMode->HandlePlayerDisconnect(4, true));
     TestEqual(TEXT("Match stays InGame because server knows player 4 is not host"), Harness.GameState->MatchPhase, ECityMatchPhase::InGame);
@@ -276,6 +279,9 @@ bool FCityLanSessionCapAndErrorRecoveryTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("No winner on HostDisconnected"), Harness.GameState->WinnerPlayerId, -1);
     TestFalse(TEXT("Disconnect after Finished rejected"), Harness.GameMode->HandlePlayerDisconnect(1, false));
     TestFalse(TEXT("RegisterLanPlayer after Finished rejected"), Harness.GameMode->RegisterLanPlayer(TEXT("Late"), false, PlayerId, Error));
+
+    TestFalse(TEXT("A stale start cannot reopen a finished room"), Harness.GameMode->StartRegisteredLanMatch(500, 40));
+    TestEqual(TEXT("Host disconnect result preserved"), Harness.GameState->EndReason, ECityEndReason::HostDisconnected);
 
     // Issue #13: lobby disconnect must not recycle PlayerId, and host handoff must sync ACityPlayerState::bIsHost.
     FCityTestHarness LobbyHarness;
@@ -310,6 +316,9 @@ bool FCityLanSessionCapAndErrorRecoveryTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Place player 2 on tile 39"), LobbyHarness.GameMode->SetPlayerTileIndexForTest(L2, 39));
     TestTrue(TEXT("Player 2 rolls (1,1) to tile 1 (+200, awaiting buy)"), LobbyHarness.GameMode->HandleRollDiceRequest(L2, 1, 1));
     TestTrue(TEXT("Pending offer visible before disconnect"), LobbyHarness.GameState->PendingOffer.bVisible);
+    TestFalse(TEXT("Start rejected during purchase"), LobbyHarness.GameMode->StartRegisteredLanMatch(1, 1));
+    TestTrue(TEXT("Offer survives duplicate start"), LobbyHarness.GameState->PendingOffer.bVisible);
+    TestEqual(TEXT("Pending tile survives duplicate start"), LobbyHarness.GameState->PendingOffer.TileIndex, 1);
     const int32 TurnsBeforeDisconnect = LobbyHarness.GameState->CompletedTurns;
     TestTrue(TEXT("Player 2 disconnects while awaiting purchase"), LobbyHarness.GameMode->HandlePlayerDisconnect(L2, true));
     TestEqual(TEXT("CompletedTurns incremented for pending turn"), LobbyHarness.GameState->CompletedTurns, TurnsBeforeDisconnect + 1);

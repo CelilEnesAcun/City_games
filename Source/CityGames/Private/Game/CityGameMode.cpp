@@ -254,7 +254,8 @@ bool ACityGameMode::RegisterLanPlayer(const FString& PlayerName, bool bAsHost, i
 
 bool ACityGameMode::StartMatchWithPlayers(const TArray<FString>& PlayerNames, int32 InitialBalance, int32 MaxTurns)
 {
-    if (!AuthState)
+    // A local demo can replace its roster. A listen server must keep its registered players.
+    if (!AuthState || GetNetMode() != NM_Standalone)
     {
         return false;
     }
@@ -284,12 +285,13 @@ bool ACityGameMode::StartMatchWithPlayers(const TArray<FString>& PlayerNames, in
         AuthState->RegisteredPlayers.Add(Entry);
     }
 
+    AuthState->MatchPhase = ECityMatchPhase::Lobby;
     return StartRegisteredLanMatch(InitialBalance, MaxTurns);
 }
 
 bool ACityGameMode::StartRegisteredLanMatch(int32 InitialBalance, int32 MaxTurns)
 {
-    if (!AuthState)
+    if (!AuthState || AuthState->MatchPhase != ECityMatchPhase::Lobby)
     {
         return false;
     }
