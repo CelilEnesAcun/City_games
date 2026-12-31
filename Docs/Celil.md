@@ -10,8 +10,7 @@
 
 ## Unreal ve gerçek oturum
 
-- [ ] UE 5.6.1 ile `Scripts\BuildEditor.cmd --open` çalıştır. Harita olarak `CityBoardMap` açılmalı.
-- [ ] Editor'de `Automation RunTests CityGames.FU5.LanSessionCapAndErrorRecovery` ve `Automation RunTests CityGames.FU2.PawnPlacementAndMultiPawn` çalıştır. Ardından tam otomasyon kümesini kontrol et.
+- [ ] [Furkan'ın paket tesliminde](Win64Teslim.md) commit, UE 5.6.1 derlemesi, FU2 ve FU5 dahil sekiz oyun testinin sonuçlarını incele.
 - [x] [Yayımlanmış pakette](Evidence/Win64-Paket-Kontrolu.md) iki yerel süreci ve DX11 ile DX12 görüntülerini kontrol et.
-- [ ] Güncel daldan Win64 Development paketi üret. İki PC'de [LAN rehberini](LanTesti.md) uygula. Yeni pakette DX11 ve DX12 sonuçlarını ayrı kaydet.
+- [ ] Furkan'ın hazırladığı Win64 Development paketinin SHA-256 değerini doğrula. İki PC'de [LAN rehberini](LanTesti.md) uygula. Yeni pakette DX11 ve DX12 sonuçlarını ayrı kaydet.
 - [ ] Gerçek 4–5 oyunculu oturumda ayrılma, iflas, kazanan ve sıralamayı karşılaştır. Test edilen commit'i ve ilk farkı kaydet. Doğrulama sonrası birleştirme kararını ver.

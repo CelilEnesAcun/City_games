@@ -2,7 +2,9 @@
 
 [Ortak plan](Plan.md) · [Celil](Celil.md) · [Cüneyt](Cuneyt.md) · [Tahta taslağı](TahtaGorunumu.md)
 
-**Devir** · Kalan FU5 ve FU7 kontrollerini [Celil](Celil.md) üstlendi. [Güncel görevler](Plan.md)
+## Güncel görev
+
+[UE 5.6.1 ile güncel LAN dalını derle, Win64 paketini test et ve sonuçları PR #21'e yaz.](Win64Teslim.md) [Celil](Celil.md) iki PC ve 4–5 oyunculu oturum kontrollerini koordine edecek.
 
 ## FU8 · Sunum
 
@@ -20,9 +22,9 @@
 [PR #5](https://github.com/CelilEnesAcun/City_games/pull/5) kapsamındaki ilk derleme kayıtları aşağıda. Güncel harita `CityBoardMap`.
 
 - [x] **UE 5.6.1**, Visual Studio 2022 Build Tools 17.14, MSVC v143 x64/x86 ve Windows SDK 10.0.22621.0 kurulumunu doğrula. Projeyi başka sürüme dönüştürme.
-- [x] [Unreal dalındaki derleme rehberini](https://github.com/CelilEnesAcun/City_games/blob/setup/ue-project/README.md) izle. `CityGamesEditor` hedefini derle ve boş `Entry` haritasını aç. Proje, modül ve derleme sorunlarını sen üstleniyorsun.
+- [x] [Unreal dalındaki derleme rehberini](https://github.com/CelilEnesAcun/City_games/blob/73e58505b02e0769430997b3977c33e9df1e2220/README.md) izle. `CityGamesEditor` hedefini derle ve boş `Entry` haritasını aç. Proje, modül ve derleme sorunlarını sen üstleniyorsun.
 - [x] Editor'de `CityGames.Shared.PurchaseAndRent` testini çalıştır. Derleme, açılış ve test sonucunu ayrı yaz. Hata varsa ilk hata satırı ve tekrar adımlarını ekle.
-- [x] FU8 birleşince güncel `main`i `setup/ue-project` dalına al ve kontrolleri tekrarla. [Unreal PR'ına](https://github.com/CelilEnesAcun/City_games/compare/main...setup/ue-project) son commit'i, Editor görüntüsünü ve test sonucunu ekle. Yerel derleme çıktılarını gönderme.
+- [x] FU8 birleşince güncel `main`i `setup/ue-project` dalına al ve kontrolleri tekrarla. [Unreal PR'ına](https://github.com/CelilEnesAcun/City_games/pull/5) son commit'i, Editor görüntüsünü ve test sonucunu ekle. Yerel derleme çıktılarını gönderme.
 
 ## Unreal geliştirme sırası
 
