@@ -216,6 +216,30 @@ public:
     UFUNCTION(BlueprintPure, Category = "CityGames|Audio")
     int32 GetLastPlayedSfxKind() const { return LastPlayedSfxKind; }
 
+    UFUNCTION(BlueprintPure, Category = "CityGames|Interaction")
+    int32 WorldPointToTileIndex(const FVector& WorldPoint) const;
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Interaction")
+    void SetHoveredTileIndex(int32 TileIndex);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Interaction")
+    void SetSelectedTileIndex(int32 TileIndex);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Interaction")
+    int32 GetHoveredTileIndex() const { return HoveredTileIndex; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Interaction")
+    int32 GetSelectedTileIndex() const { return SelectedTileIndex; }
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Animation")
+    void SetAnimationSpeedMultiplier(float NewMultiplier);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Animation")
+    float GetAnimationSpeedMultiplier() const { return AnimationSpeedMultiplier; }
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Animation")
+    float ToggleAnimationSpeed();
+
     UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
     void UpdateTileOwnershipVisual(int32 TileIndex, int32 OwnerPlayerId, int32 OwnerProfileIndex, bool bAnimate = true);
 
@@ -276,6 +300,12 @@ public:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Center")
     TObjectPtr<UTextRenderComponent> CenterCommunityLabel;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Interaction")
+    TObjectPtr<UStaticMeshComponent> TileHoverRingMesh;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Interaction")
+    TObjectPtr<UStaticMeshComponent> TileSelectedRingMesh;
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Dice")
     TObjectPtr<USceneComponent> DiceRoot1;
@@ -522,6 +552,16 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> CenterCommunityDeckMaterial;
 
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> TileHoverRingMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> TileSelectedRingMaterial;
+
+    int32 HoveredTileIndex = -1;
+    int32 SelectedTileIndex = -1;
+    float AnimationSpeedMultiplier = 1.0f;
+
     UPROPERTY()
     TMap<int32, TObjectPtr<UStaticMesh>> CachedBoardPropMeshes;
 
@@ -550,6 +590,7 @@ private:
     void ApplyExternalLightingPolicy();
     void UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTier NewTier, bool bAnimate = true);
     void UpdateTileMortgageVisual(int32 TileIndex, bool bMortgaged);
+    void UpdateTileHighlightRing(UStaticMeshComponent* RingMesh, TObjectPtr<UMaterialInstanceDynamic>& RingMat, int32 TileIndex, const FLinearColor& Color, double ZOffset, double ScaleFrac);
     UStaticMesh* ResolveCityLandmarkForThemeTile(int32 TileIndex) const;
     UMaterialInterface* ResolveOptionalBoardMaterial(const TCHAR* AssetPath) const;
     void SetupStudioEnvironment();

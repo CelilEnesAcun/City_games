@@ -259,6 +259,24 @@ public:
     UFUNCTION(BlueprintPure, Category = "CityGames|Audio")
     bool IsAudioMuted() const;
 
+    UFUNCTION(BlueprintPure, Category = "CityGames|Board")
+    int32 GetHoveredTileIndex() const;
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Board")
+    int32 GetSelectedTileIndex() const;
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Board")
+    void ClearSelectedTile();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Animation")
+    void SetAnimationSpeedMultiplier(float NewMultiplier);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Animation")
+    float GetAnimationSpeedMultiplier() const;
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Animation")
+    float ToggleAnimationSpeed();
+
     static FString BuildHostListenTravelUrl(int32 Port, bool bMonopoly = false);
     static FString SanitizeExportLogFileName(const FString& FileName);
 
@@ -276,6 +294,8 @@ private:
     void ZoomCameraInFromWheel();
     void ZoomCameraOutFromWheel();
     void ToggleAudioMuteFromKeyboard();
+    void SelectHoveredTileFromMouse();
+    void ToggleAnimationSpeedFromKeyboard();
     int32 ResolveEffectivePlayerId() const;
     void HandleAutomationTick(float DeltaTime);
     void AttachMenuOverlay();
@@ -296,6 +316,7 @@ private:
     int32 ActiveHostPort = 7777;
     bool bDisplayNameSyncedToServer = false;
     bool bLocalAudioMuted = false;
+    float LocalAnimationSpeed = 1.0f;
     FString LastSyncedDisplayName;
 
     bool bRollRequestInFlight = false;
