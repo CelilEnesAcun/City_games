@@ -100,6 +100,7 @@ namespace CityGames
         int JailBailFee = 50;
         std::uint32_t DeckShuffleSeed = 0;
         std::uint32_t TurnOrderSeed = 0;
+        bool bEnablePropertyAuctions = true;
         EMatchPlayMode PlayMode = EMatchPlayMode::FreeForAll;
         EMonopolyEconomyPreset Preset = EMonopolyEconomyPreset::Classic;
     };
@@ -199,6 +200,7 @@ namespace CityGames
         bool bRequireFullGroupForHighTierBuildings = true;
         std::uint32_t DeckShuffleSeed = 0;
         std::uint32_t TurnOrderSeed = 0;
+        bool bEnablePropertyAuctions = true;
         EMatchPlayMode PlayMode = EMatchPlayMode::FreeForAll;
     };
 
@@ -712,6 +714,7 @@ namespace CityGames
         Config.JailBailFee = Setup.JailBailFee;
         Config.DeckShuffleSeed = Setup.DeckShuffleSeed;
         Config.TurnOrderSeed = Setup.TurnOrderSeed;
+        Config.bEnablePropertyAuctions = Setup.bEnablePropertyAuctions;
         Config.PlayMode = Setup.PlayMode;
         return MakeInitialMonopolyState(Setup.PlayerCount, Setup.Theme, Config, Setup.MaxRounds);
     }
@@ -1925,6 +1928,7 @@ namespace CityGames
     {
         Success,
         GameFinished,
+        AuctionsDisabled,
         InvalidTile,
         AlreadyOwned,
         NoValidBids
@@ -1958,6 +1962,11 @@ namespace CityGames
         if (State.bFinished)
         {
             Result.Status = EAuctionStatus::GameFinished;
+            return Result;
+        }
+        if (!State.Config.bEnablePropertyAuctions)
+        {
+            Result.Status = EAuctionStatus::AuctionsDisabled;
             return Result;
         }
         if (TileIndex < 0 || TileIndex >= TileCount)

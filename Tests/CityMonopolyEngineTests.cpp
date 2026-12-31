@@ -347,6 +347,15 @@ namespace
         const auto Auc = ResolvePropertyAuction(State, 12, Bids, 10);
         assert(Auc.Status == EAuctionStatus::Success && Auc.WinnerPlayerId == 1 && Auc.WinningBid == 120);
         assert(State.Owners[12] == 1);
+
+        // Pre-game toggle: auctions disabled rejects ResolvePropertyAuction and keeps tile unowned.
+        auto NoAucSetup = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 3, EMonopolyEconomyPreset::Classic);
+        NoAucSetup.bEnablePropertyAuctions = false;
+        assert(ValidatePreGameSetup(NoAucSetup).bValid);
+        auto NoAucState = *MakeInitialMonopolyStateFromSetup(NoAucSetup);
+        assert(!NoAucState.Config.bEnablePropertyAuctions);
+        const auto DisabledAuc = ResolvePropertyAuction(NoAucState, 12, {{0, 100}}, 10);
+        assert(DisabledAuc.Status == EAuctionStatus::AuctionsDisabled && NoAucState.Owners[12] == UnownedTile);
     }
 
     void TestTeams2v2Mode()
