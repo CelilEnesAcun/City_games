@@ -80,3 +80,40 @@ class LanReportTests(unittest.TestCase):
                     HOST.replace("Tur: 3/40", "Tur: 0/40")):
             with self.assertRaises(ValueError):
                 parse_report(bad)
+
+    def test_skipped_turn_dice_valid_and_mixed_or_oob_rejected(self):
+        skipped = HOST.replace("Zar=(1,1)", "Zar=(0,0)", 1)
+        parsed = parse_report(skipped)
+        self.assertEqual(parsed[0][2]["zar"], (0, 0))
+        self.assertIsNone(compare(parsed, parse_report(skipped)))
+
+        for bad_dice in ("Zar=(0,3)", "Zar=(2,0)", "Zar=(0,9)", "Zar=(1,7)", "Zar=(7,2)"):
+            with self.subTest(dice=bad_dice):
+                with self.assertRaises(ValueError):
+                    parse_report(HOST.replace("Zar=(1,2)", bad_dice, 1))
+
+    def test_no_owned_properties_valid_and_invalid_sections_rejected(self):
+        no_props = HOST.replace("Kare 3 -> Oyuncu 0", "(Sahip olunmus mulk yok)")
+        self.assertEqual(len(parse_report(no_props)[0]), 3)
+
+        five = (EVIDENCE / "cu10-5player-endgame-log.txt").read_text(encoding="utf-8-sig")
+        for label, bad in [
+            ("unicode_digits", HOST.replace("Tur 1 | Oyuncu 0", "Tur ١ | Oyuncu ٠", 1)),
+            ("new_tile_oob", HOST.replace("YeniKare=3", "YeniKare=40", 1)),
+            ("blank_action", HOST.replace("Liman Yolu mulku 60 karsiliginda satin alindi.", "   ", 1)),
+            ("active_oob", HOST.replace("AktifOyuncu: 1", "AktifOyuncu: 999", 1)),
+            ("winner_oob", HOST.replace("Kazanan: -1", "Kazanan: 999", 1)),
+            ("ingame_with_winner", HOST.replace("Kazanan: -1", "Kazanan: 0", 1)),
+            ("finished_ongoing", five.replace("BitisNedeni: MaxRoundsReached", "BitisNedeni: Ongoing", 1)),
+            ("finished_active", five.replace("AktifOyuncu: -1", "AktifOyuncu: 0", 1)),
+            ("host_dc_winner", five.replace("BitisNedeni: MaxRoundsReached", "BitisNedeni: HostDisconnected", 1)),
+            ("summary_tile_oob", HOST.replace("P0 [LanHost] | Kare=1", "P0 [LanHost] | Kare=40", 1)),
+            ("corrupt_owner_row", HOST.replace("Kare 3 -> Oyuncu 0", "CORRUPT GARBAGE", 1)),
+            ("owner_tile_oob", HOST.replace("Kare 3 -> Oyuncu 0", "Kare 40 -> Oyuncu 0", 1)),
+            ("owner_unknown_player", HOST.replace("Kare 3 -> Oyuncu 0", "Kare 3 -> Oyuncu 9", 1)),
+            ("standings_networth", five.replace("NetDeger=724 | Iflas=0", "NetDeger=999999 | Iflas=0", 1)),
+        ]:
+            with self.subTest(case=label):
+                with self.assertRaises(ValueError):
+                    parse_report(bad)
+
