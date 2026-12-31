@@ -451,4 +451,98 @@ bool FCityGamesImportWorldTourBatch2ToolTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesImportEuropeCitiesToolTest,
+    "CityGamesTools.ImportEuropeCities",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesImportEuropeCitiesToolTest::RunTest(const FString&)
+{
+    const FString SourceDir = FPaths::Combine(FPaths::ProjectDir(), TEXT("Art"), TEXT("Europe"), TEXT("Cities"));
+    const FString DestPath = TEXT("/Game/Art/Europe/Cities");
+    const TArray<FString> AssetNames = {
+        TEXT("SM_EU_01_Belgrad"),
+        TEXT("SM_EU_03_Sofya"),
+        TEXT("SM_EU_06_Varsova"),
+        TEXT("SM_EU_08_Budapeste"),
+        TEXT("SM_EU_09_Prag"),
+        TEXT("SM_EU_11_Lizbon"),
+        TEXT("SM_EU_13_Barselona"),
+        TEXT("SM_EU_14_Madrid"),
+        TEXT("SM_EU_18_Milano"),
+        TEXT("SM_EU_21_Kopenhag"),
+        TEXT("SM_EU_23_Stockholm"),
+        TEXT("SM_EU_24_Oslo"),
+        TEXT("SM_EU_26_Viyana"),
+        TEXT("SM_EU_27_Munih"),
+        TEXT("SM_EU_29_Berlin"),
+        TEXT("SM_EU_31_Bruksel"),
+        TEXT("SM_EU_37_Zurih"),
+    };
+
+    TArray<UAssetImportTask*> Tasks;
+    for (const FString& AssetName : AssetNames)
+    {
+        const FString FbxPath = FPaths::Combine(SourceDir, AssetName + TEXT(".fbx"));
+        if (!TestTrue(*FString::Printf(TEXT("EU FBX exists: %s"), *FbxPath), FPaths::FileExists(FbxPath)))
+        {
+            return false;
+        }
+
+        UAssetImportTask* Task = NewObject<UAssetImportTask>();
+        Task->Filename = FbxPath;
+        Task->DestinationPath = DestPath;
+        Task->DestinationName = AssetName;
+        Task->bAutomated = true;
+        Task->bReplaceExisting = true;
+        Task->bReplaceExistingSettings = true;
+        Task->bSave = true;
+
+        UFbxImportUI* ImportUI = NewObject<UFbxImportUI>();
+        ImportUI->bAutomatedImportShouldDetectType = false;
+        ImportUI->MeshTypeToImport = FBXIT_StaticMesh;
+        ImportUI->bImportMesh = true;
+        ImportUI->bImportMaterials = true;
+        ImportUI->bImportTextures = false;
+        ImportUI->bImportAnimations = false;
+        ImportUI->bImportAsSkeletal = false;
+        if (ImportUI->StaticMeshImportData)
+        {
+            ImportUI->StaticMeshImportData->bCombineMeshes = true;
+            ImportUI->StaticMeshImportData->bAutoGenerateCollision = false;
+            ImportUI->StaticMeshImportData->bConvertScene = true;
+            ImportUI->StaticMeshImportData->bConvertSceneUnit = true;
+            ImportUI->StaticMeshImportData->ImportUniformScale = 1.0f;
+            ImportUI->StaticMeshImportData->bTransformVertexToAbsolute = true;
+        }
+        Task->Options = ImportUI;
+        Tasks.Add(Task);
+    }
+
+    IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+    AssetTools.ImportAssetTasks(Tasks);
+
+    for (const FString& AssetName : AssetNames)
+    {
+        const FString ObjectPath = FString::Printf(TEXT("%s/%s.%s"), *DestPath, *AssetName, *AssetName);
+        UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *ObjectPath);
+        if (!TestNotNull(*FString::Printf(TEXT("Imported EU StaticMesh loads: %s"), *ObjectPath), Mesh))
+        {
+            return false;
+        }
+        const FBoxSphereBounds Bounds = Mesh->GetBounds();
+        const FVector Size = Bounds.BoxExtent * 2.0;
+        const int32 NumTris = Mesh->GetNumTriangles(0);
+        const int32 NumMats = Mesh->GetStaticMaterials().Num();
+        UE_LOG(LogTemp, Log, TEXT("[IMPORTED_EU] %s | Tris=%d | Mats=%d | SizeCm=(%.1f, %.1f, %.1f)"),
+            *AssetName, NumTris, NumMats, Size.X, Size.Y, Size.Z);
+        TestTrue(*FString::Printf(TEXT("%s has triangles > 0"), *AssetName), NumTris > 0);
+        TestTrue(*FString::Printf(TEXT("%s has materials > 0"), *AssetName), NumMats > 0);
+    }
+
+    const bool bSavedDirty = FEditorFileUtils::SaveDirtyPackages(/*bPromptUserToSave=*/false, /*bSaveMapPackages=*/false, /*bSaveContentPackages=*/true);
+    TestTrue(TEXT("Saved imported Europe city packages"), bSavedDirty);
+    return true;
+}
+
 #endif
