@@ -8,7 +8,8 @@
 
 #include "CityProfileStore.h"
 
-#include <cstdio>
+#include <chrono>
+#include <filesystem>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -26,10 +27,12 @@ static void Expect(bool Cond, const char* Msg)
 
 int main()
 {
-    const std::string DbPath = "/tmp/city_profile_store_test.sqlite3";
-    std::remove(DbPath.c_str());
-    std::remove((DbPath + "-wal").c_str());
-    std::remove((DbPath + "-shm").c_str());
+    const auto TestRun = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto TestDirectory = std::filesystem::temp_directory_path() /
+        ("city_profile_test_" + std::to_string(TestRun));
+    Expect(std::filesystem::create_directory(TestDirectory), "Create temporary test directory");
+    const auto DatabaseFile = TestDirectory / "test.sqlite3";
+    const std::string DbPath = DatabaseFile.u8string();
 
     std::int64_t Account1Id = 0;
     std::int64_t Account2Id = 0;
@@ -147,9 +150,10 @@ int main()
         Expect(Lobby.BuildAllReplicatedSummaries().size() == 2, "All replicated summaries count == 2");
     }
 
-    std::remove(DbPath.c_str());
-    std::remove((DbPath + "-wal").c_str());
-    std::remove((DbPath + "-shm").c_str());
+    std::filesystem::remove(TestDirectory / "test.sqlite3-wal");
+    std::filesystem::remove(TestDirectory / "test.sqlite3-shm");
+    std::filesystem::remove(DatabaseFile);
+    std::filesystem::remove(TestDirectory);
 
     std::cout << "PASS: Issue #54 passwordless SQLite profile store, Turkish names, handle/seat changes, and lobby replication safety verified.\n";
     return 0;

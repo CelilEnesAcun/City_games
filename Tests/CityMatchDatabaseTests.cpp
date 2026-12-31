@@ -9,7 +9,8 @@
 #include "CityProfileStore.h"
 #include "CityMatchDatabase.h"
 
-#include <cstdio>
+#include <chrono>
+#include <filesystem>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -27,10 +28,12 @@ static void Expect(bool Cond, const char* Msg)
 
 int main()
 {
-    const std::string DbPath = "/tmp/city_match_database_test.sqlite3";
-    std::remove(DbPath.c_str());
-    std::remove((DbPath + "-wal").c_str());
-    std::remove((DbPath + "-shm").c_str());
+    const auto TestRun = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto TestDirectory = std::filesystem::temp_directory_path() /
+        ("city_match_test_" + std::to_string(TestRun));
+    Expect(std::filesystem::create_directory(TestDirectory), "Create temporary test directory");
+    const auto DatabaseFile = TestDirectory / "test.sqlite3";
+    const std::string DbPath = DatabaseFile.u8string();
 
     std::int64_t MatchId = 0;
     std::int64_t Acc0 = 0;
@@ -182,9 +185,10 @@ int main()
                "P0 most/least rolled dice");
     }
 
-    std::remove(DbPath.c_str());
-    std::remove((DbPath + "-wal").c_str());
-    std::remove((DbPath + "-shm").c_str());
+    std::filesystem::remove(TestDirectory / "test.sqlite3-wal");
+    std::filesystem::remove(TestDirectory / "test.sqlite3-shm");
+    std::filesystem::remove(DatabaseFile);
+    std::filesystem::remove(TestDirectory);
 
     std::cout << "PASS: SQLite v2 migration, live match save/resume, and end-game analytics verified.\n";
     return 0;
