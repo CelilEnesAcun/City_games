@@ -1170,6 +1170,42 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                     Board->ResetCameraToIsometric();
                 }
             }
+            else if (CaptureMode.Equals(TEXT("issue97_v09_showcase"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue97_orbit"), ESearchCase::IgnoreCase))
+            {
+                Board->RebuildBoard();
+                if (Hud) { Hud->bShowHUD = false; }
+                if (GM)
+                {
+                    const TArray<FString> Names = { TEXT("Cüneyt"), TEXT("Celil"), TEXT("Ayşe"), TEXT("Mehmet"), TEXT("Deniz") };
+                    GM->StartMatchWithPlayers(Names, 1500, 40);
+                }
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries, true);
+                Board->UpdateTileOwnershipVisual(1, 0, 0, false);
+                Board->UpdateTileOwnershipVisual(3, 0, 0, false);
+                Board->UpdateTileOwnershipVisual(6, 1, 1, false);
+                Board->UpdateTileOwnershipVisual(8, 1, 1, false);
+                Board->UpdateTileOwnershipVisual(19, 2, 2, false);
+                Board->UpdateTileOwnershipVisual(32, 3, 3, false);
+                Board->UpdateTileOwnershipVisual(34, 4, 4, false);
+                Board->NotifyBuildingVisualAction(3, ECityBuildingTier::House, false);
+                Board->NotifyBuildingVisualAction(6, ECityBuildingTier::Apartment, false);
+                Board->NotifyBuildingVisualAction(8, ECityBuildingTier::Complex, false);
+                Board->NotifyBuildingVisualAction(19, ECityBuildingTier::Skyscraper, false);
+                Board->NotifyBuildingVisualAction(32, ECityBuildingTier::Skyscraper, false);
+                Board->NotifyBuildingVisualAction(34, ECityBuildingTier::Skyscraper, false);
+                Board->SetHoveredTileIndex(11);
+                Board->SetSelectedTileIndex(39);
+                if (CaptureMode.Equals(TEXT("issue97_orbit"), ESearchCase::IgnoreCase))
+                {
+                    Board->SetCameraMode(ECityCameraMode::FreeOrbit);
+                    Board->AdjustOrbitCamera(110.0, -7.0, -0.18);
+                }
+                else
+                {
+                    Board->ResetCameraToIsometric();
+                }
+            }
             else if (CaptureMode.Equals(TEXT("issue70_purchase_card"), ESearchCase::IgnoreCase) ||
                      CaptureMode.Equals(TEXT("issue70_upgrade_card"), ESearchCase::IgnoreCase) ||
                      CaptureMode.Equals(TEXT("issue70_sell_card"), ESearchCase::IgnoreCase) ||

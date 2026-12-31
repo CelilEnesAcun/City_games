@@ -134,6 +134,9 @@ private:
     TObjectPtr<UStaticMesh> SphereMesh;
 
     UPROPERTY()
+    TArray<TObjectPtr<UStaticMesh>> CustomPawnMeshes;
+
+    UPROPERTY()
     TObjectPtr<UMaterialInterface> CachedBaseShapeMaterial;
 
     bool bHopping = false;
