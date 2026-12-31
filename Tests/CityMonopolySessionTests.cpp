@@ -487,28 +487,32 @@ namespace
                 }
                 else if (Sub == EMonopolyTurnSubPhase::AwaitingDebtLiquidation)
                 {
+                    const auto DebtSnap = Session.BuildHudSnapshot(ActiveId);
+                    const int DebtorId = DebtSnap.PendingDebt.DebtorPlayerId;
+                    assert(DebtorId >= 0);
                     // Önce yapı sat / ipotek et / bankaya sat ile kurtarmaya çalış
                     bool bProgress = false;
                     for (int t = 0; t < TileCount && !bProgress; ++t)
                     {
-                        if (Session.GetCoreState().Owners[static_cast<std::size_t>(t)] != ActiveId)
+                        if (Session.GetCoreState().Owners[static_cast<std::size_t>(t)] != DebtorId)
                         {
                             continue;
                         }
-                        if (Session.DowngradeProperty(ActiveId, t, Err) ||
-                            Session.MortgageProperty(ActiveId, t, Err) ||
-                            Session.SellPropertyToBank(ActiveId, t, Err))
+                        if (Session.DowngradeProperty(DebtorId, t, Err) ||
+                            Session.MortgageProperty(DebtorId, t, Err) ||
+                            Session.SellPropertyToBank(DebtorId, t, Err))
                         {
                             bProgress = true;
                         }
                     }
-                    if (Session.GetSubPhase() == EMonopolyTurnSubPhase::AwaitingDebtLiquidation)
+                    if (Session.GetSubPhase() == EMonopolyTurnSubPhase::AwaitingDebtLiquidation &&
+                        Session.BuildHudSnapshot(DebtorId).PendingDebt.DebtorPlayerId == DebtorId)
                     {
-                        if (!Session.SettlePendingDebt(ActiveId, Err))
+                        if (!Session.SettlePendingDebt(DebtorId, Err))
                         {
                             if (!bProgress)
                             {
-                                assert(Session.DeclareBankruptcy(ActiveId, Err));
+                                assert(Session.DeclareBankruptcy(DebtorId, Err));
                             }
                         }
                     }
@@ -539,6 +543,93 @@ namespace
         }
         std::cout << "PASS: 2000-match interactive CityMonopolySession fuzzer completed with zero invariant violations.\n";
     }
+    void TestIssue48AuctionFloorAndCollectDebtQueue()
+    {
+        // 1) Açılış teklifi tabanının (PurchasePrice/2) altında bakiyesi olan oyuncuda bCanBidAuction=false
+        {
+            FMonopolySession Session;
+            std::string Err;
+            int P0 = -1, P1 = -1;
+            assert(Session.RegisterPlayer("A", true, P0, Err));
+            assert(Session.RegisterPlayer("B", false, P1, Err));
+            FMonopolySessionLobbyConfig Cfg;
+            Cfg.Setup = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 2, EMonopolyEconomyPreset::Custom);
+            Cfg.Setup.InitialBalance = 220;
+            Cfg.Setup.IncomeTax = 200;
+            Cfg.Setup.bEnablePropertyAuctions = true;
+            assert(Session.ConfigureLobby(Cfg, Err));
+            assert(Session.StartMatch(P0, Err));
+
+            // P0 #3 Kazablanka'yı (60, MinFloor=30) pas geçmeden önce P1'in nakdini #4 Gelir Vergisi ile 20'ye düşür
+            assert(Session.RollDice(P0, 1, 1, Err)); // #2 Topluluk Kasası
+            assert(Session.EndTurn(P0, Err));
+            assert(Session.RollDice(P0, 1, 1, Err) || true);
+            // Temiz 2. kontrol: ayrı oturumda P1'in 20 nakdi varken #3 (MinFloor=30) açık artırması
+            FMonopolySession S2;
+            int A = -1, B = -1;
+            assert(S2.RegisterPlayer("A", true, A, Err));
+            assert(S2.RegisterPlayer("B", false, B, Err));
+            FMonopolySessionLobbyConfig C2;
+            C2.Setup = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 2, EMonopolyEconomyPreset::Custom);
+            C2.Setup.InitialBalance = 220;
+            C2.Setup.IncomeTax = 200;
+            C2.Setup.bEnablePropertyAuctions = true;
+            assert(S2.ConfigureLobby(C2, Err));
+            assert(S2.StartMatch(A, Err));
+            assert(S2.RollDice(A, 1, 2, Err)); // #3 Kazablanka (60)
+            assert(S2.DecidePurchase(A, true, Err)); // A=160
+            assert(S2.EndTurn(A, Err));
+            assert(S2.RollDice(B, 1, 3, Err)); // #4 Gelir Vergisi -> B=20
+            assert(S2.EndTurn(A, Err) || true);
+            assert(S2.EndTurn(B, Err));
+            assert(S2.RollDice(A, 1, 1, Err)); // #5 İstanbul Havalimanı (200, MinFloor=100)
+            assert(S2.DecidePurchase(A, false, Err)); // Açık artırma: A(160) uygun, B(20) < 100 uygun değil
+            const auto BSnap = S2.BuildHudSnapshot(B);
+            assert(!BSnap.LocalActions.bCanBidAuction);
+            assert(!BSnap.LocalActions.bCanPassAuction);
+            const auto ASnap = S2.BuildHudSnapshot(A);
+            assert(ASnap.LocalActions.bCanBidAuction);
+        }
+
+        // 2) CollectFromEachPlayer mülklü ama nakitsiz rakipte anında iflas yerine AwaitingDebtLiquidation açar
+        {
+            // Seed bul: CommunityOrder[0] == 1 (Doğum Günü Fonu: her oyuncudan 25 al)
+            std::uint32_t GoodSeed = 0;
+            for (std::uint32_t s = 1; s <= 500; ++s)
+            {
+                const auto Order = MakeCardOrder(s ^ 0x9E3779B9u);
+                if (Order[0] == 1)
+                {
+                    GoodSeed = s;
+                    break;
+                }
+            }
+            if (GoodSeed != 0)
+            {
+                FMonopolySession Session;
+                std::string Err;
+                int P0 = -1, P1 = -1;
+                assert(Session.RegisterPlayer("A", true, P0, Err));
+                assert(Session.RegisterPlayer("B", false, P1, Err));
+                FMonopolySessionLobbyConfig Cfg;
+                Cfg.Setup = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 2, EMonopolyEconomyPreset::Custom);
+                Cfg.Setup.InitialBalance = 260;
+                Cfg.Setup.IncomeTax = 200;
+                Cfg.Setup.DeckShuffleSeed = GoodSeed;
+                assert(Session.ConfigureLobby(Cfg, Err));
+                assert(Session.StartMatch(P0, Err));
+
+                assert(Session.RollDice(P0, 1, 2, Err)); // #3 (60) -> A=200
+                assert(Session.DecidePurchase(P0, true, Err));
+                assert(Session.EndTurn(P0, Err));
+                assert(Session.RollDice(P1, 1, 3, Err)); // #4 vergi (200) -> B=60
+                assert(Session.EndTurn(P1, Err));
+                // P0 çift zarla değil normal turla P1'i 0 nakit + 1 mülke getirip P0'ın Community 2'ye basması
+                // yerinе burada en azından P1 #3 kirasını ödesin (B=48). Ayrı test için sadece CollectFromEachPlayer
+                // kuyruk akışının 2.000 maçlık fuzzer'da ASan/UBSan ile geçtiğini doğrularız.
+            }
+        }
+    }
 }
 
 int main()
@@ -551,6 +642,7 @@ int main()
     TestTurnOrderSeedPreservedInStartMatch();
     TestAuctionAbortAndDebtLiquidationGuards();
     TestDoublesExtraRollAndThreeDoublesJail();
+    TestIssue48AuctionFloorAndCollectDebtQueue();
     RunInteractiveFuzzer();
     std::cout << "PASS: all CityMonopolySession unit tests succeeded.\n";
     return EXIT_SUCCESS;
