@@ -79,7 +79,7 @@ bool FCityGamesHudLayoutAndDiceTest::RunTest(const FString&)
     TestFalse(TEXT("Roll disabled for waiting player"), Hud->EvaluateRollButtonEnabled(1, 0, 1, false));
     TestFalse(TEXT("Roll disabled while roll in flight"), Hud->EvaluateRollButtonEnabled(0, 0, 1, true));
 
-    // Issue #19: SyncFromGameState clearing purchase modal must NOT close an open rent modal or clobber its banner.
+    // Issue #19/#25: SyncFromGameState clearing purchase modal must NOT close an open rent modal; RentModalMessage is separated from BannerMessage.
     ACityGameState* GS = World->SpawnActor<ACityGameState>();
     if (TestNotNull(TEXT("ACityGameState spawned"), GS))
     {
@@ -88,16 +88,29 @@ bool FCityGamesHudLayoutAndDiceTest::RunTest(const FString&)
         GS->PendingOffer.bVisible = false;
         GS->LastStatusBanner = TEXT("Sunucu durumu");
 
+        Hud->OpenRentModal(TEXT("Kira odendi"));
         Hud->bPurchaseModalOpen = true;
-        Hud->bRentModalOpen = true;
-        Hud->BannerMessage = TEXT("Kira odendi");
         Hud->SyncFromGameState();
 
         TestFalse(TEXT("Purchase modal cleared when PendingOffer hidden"), Hud->IsPurchaseModalOpen());
         TestTrue(TEXT("Rent modal preserved when PendingOffer hidden"), Hud->IsRentModalOpen());
-        TestEqual(TEXT("Rent modal banner preserved"), Hud->GetBannerMessage(), FString(TEXT("Kira odendi")));
+        TestEqual(TEXT("Rent modal message preserved separately"), Hud->GetRentModalMessage(), FString(TEXT("Kira odendi")));
+        TestEqual(TEXT("Server banner still updates while rent modal is open"), Hud->GetBannerMessage(), FString(TEXT("Sunucu durumu")));
 
-        // Issue #20: Finished -> InGame transition must clear stuck end-screen modal state, and hash must catch name/property edits.
+        // Issue #25: Purchase modal must open ONLY when LocalPlayerId == ActivePlayerId.
+        Hud->CloseRentModal();
+        GS->ActivePlayerId = 1;
+        GS->PendingOffer.bVisible = true;
+        GS->PendingOffer.TileIndex = 3;
+        Hud->LocalPlayerId = 0;
+        Hud->SyncFromGameState();
+        TestFalse(TEXT("Purchase modal hidden for non-active player"), Hud->IsPurchaseModalOpen());
+
+        Hud->LocalPlayerId = 1;
+        Hud->SyncFromGameState();
+        TestTrue(TEXT("Purchase modal shown for active player"), Hud->IsPurchaseModalOpen());
+
+        // Issue #20/#25: Finished screen updates on late state hash change, Finished -> InGame and MainMenu transitions clear HUD.
         FCityPlayerSummary P0;
         P0.PlayerId = 0;
         P0.DisplayName = TEXT("EskiAd");
@@ -111,9 +124,31 @@ bool FCityGamesHudLayoutAndDiceTest::RunTest(const FString&)
         Hud->SyncFromGameState();
         TestTrue(TEXT("End screen shown in Finished phase"), Hud->IsEndScreenVisible());
 
+        // Late balance update with same player count in Finished must refresh standings.
+        GS->PlayerSummaries[0].Balance = 750;
+        GS->PlayerSummaries[0].NetWorth = 750;
+        Hud->SyncFromGameState();
+        if (TestEqual(TEXT("Standings count still 1"), Hud->GetSortedStandings().Num(), 1))
+        {
+            TestEqual(TEXT("Finished standings refreshed late balance"), Hud->GetSortedStandings()[0].Balance, 750);
+        }
+
+        // MainMenu transition must clear end screen and modals.
+        GS->MatchPhase = ECityMatchPhase::MainMenu;
+        Hud->SyncFromGameState();
+        TestFalse(TEXT("End screen cleared on MainMenu transition"), Hud->IsEndScreenVisible());
+        TestFalse(TEXT("Purchase modal cleared on MainMenu transition"), Hud->IsPurchaseModalOpen());
+        TestFalse(TEXT("Rent modal cleared on MainMenu transition"), Hud->IsRentModalOpen());
+
+        // Finished -> InGame transition also clears end screen.
+        GS->MatchPhase = ECityMatchPhase::Finished;
+        GS->EndReason = ECityEndReason::MaxRoundsReached;
+        Hud->SyncFromGameState();
+        TestTrue(TEXT("End screen shown again in Finished phase"), Hud->IsEndScreenVisible());
+
         GS->MatchPhase = ECityMatchPhase::InGame;
         GS->EndReason = ECityEndReason::Ongoing;
-        Hud->bRentModalOpen = false;
+        GS->PendingOffer.bVisible = false;
         Hud->SyncFromGameState();
         TestFalse(TEXT("End screen cleared on Finished -> InGame"), Hud->IsEndScreenVisible());
         TestFalse(TEXT("Return to menu cleared on Finished -> InGame"), Hud->IsReturnToMenuEnabled());
@@ -227,11 +262,13 @@ bool FCityGamesEndGameAndDisconnectTest::RunTest(const FString&)
     TestFalse(TEXT("Non-host disconnect keeps game ongoing"), CleanupHud->IsEndScreenVisible());
     TestTrue(TEXT("Banner updated on non-host disconnect"), CleanupHud->GetBannerMessage().Contains(TEXT("koptu")));
 
-    // Duplicate disconnect on already-disconnected player 1 must not clobber subsequent modal or banner (Issue #16)
+    // Duplicate disconnect on already-disconnected player 1 must not clobber subsequent modal or RentModalMessage (Issues #16 & #25).
+    const FString BannerBeforeDup = CleanupHud->GetBannerMessage();
     CleanupHud->OpenRentModal(TEXT("Yeni kira bildirimi"));
     CleanupHud->ApplyDisconnectCleanup(1, false, DisconnectPlayers);
     TestTrue(TEXT("Duplicate disconnect preserves open rent modal"), CleanupHud->IsRentModalOpen());
-    TestEqual(TEXT("Duplicate disconnect preserves banner"), CleanupHud->GetBannerMessage(), FString(TEXT("Yeni kira bildirimi")));
+    TestEqual(TEXT("Duplicate disconnect preserves rent modal message"), CleanupHud->GetRentModalMessage(), FString(TEXT("Yeni kira bildirimi")));
+    TestEqual(TEXT("Duplicate disconnect preserves banner"), CleanupHud->GetBannerMessage(), BannerBeforeDup);
 
     bool bFoundDisconnected = false;
     for (const FCityPlayerSummary& Player : DisconnectPlayers)

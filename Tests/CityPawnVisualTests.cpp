@@ -172,6 +172,16 @@ namespace
             }
         }
 
+        // Issue #26: tiny TileSize must reject overlapping pawns using relative tolerance.
+        FBoardLayoutConfig TinyConfig{};
+        TinyConfig.TileSize = 1e-5;
+        if (ComputePawnPlacement(0, 0, 0, 2, 1e-5, 2.5e-6, TinyConfig).has_value() ||
+            ComputePawnPlacement(1, 0, 1, 2, 1e-5, 2.5e-6, TinyConfig).has_value())
+        {
+            std::cerr << "Accepted overlapping pawns at tiny TileSize=1e-5\n";
+            return false;
+        }
+
         if (ComputePawnPlacement(0, 0, 0, 0).has_value() ||
             ComputePawnPlacement(0, 0, -1, 2).has_value() ||
             ComputePawnPlacement(0, 0, 2, 2).has_value() ||

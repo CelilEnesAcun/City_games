@@ -507,6 +507,12 @@ void ACityPlayerController::ServerStartLanMatch_Implementation(int32 InitialBala
 
     if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
     {
+        const int32 CallerId = ResolveEffectivePlayerId();
+        if (!GM->IsPlayerAuthorizedHost(CallerId))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("ACityPlayerController::ServerStartLanMatch rejected: player %d is not authoritative host."), CallerId);
+            return;
+        }
         GM->StartRegisteredLanMatch(InitialBalance, MaxTurns);
     }
 }
@@ -568,7 +574,8 @@ FString ACityPlayerController::SanitizeExportLogFileName(const FString& FileName
         SafeName == TEXT(".") ||
         SafeName == TEXT("..") ||
         SafeName.Contains(TEXT("/")) ||
-        SafeName.Contains(TEXT("\\")))
+        SafeName.Contains(TEXT("\\")) ||
+        SafeName.Contains(TEXT(":")))
     {
         return TEXT("turn_log.txt");
     }
@@ -614,7 +621,12 @@ void ACityPlayerController::CityHostLan(int32 Port)
     {
         if (UGameInstance* GI = GetGameInstance(); GI && !World->GetNetDriver() && World->GetMapName().Contains(TEXT("CityBoardMap")))
         {
-            GI->EnableListenServer(true, Port);
+            if (!GI->EnableListenServer(true, Port))
+            {
+                const FString ListenErr = FString::Printf(TEXT("Port %d uzerinde listen server baslatilamadi."), Port);
+                UE_LOG(LogTemp, Warning, TEXT("ACityPlayerController::CityHostLan: %s"), *ListenErr);
+                NotifyConnectionFailed(ListenErr);
+            }
             return;
         }
     }

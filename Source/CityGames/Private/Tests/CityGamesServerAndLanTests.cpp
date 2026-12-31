@@ -308,7 +308,11 @@ bool FCityLanSessionCapAndErrorRecoveryTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Lobby reg after disconnect gets monotonic ID 3"), LobbyHarness.GameMode->RegisterLanPlayer(TEXT("C"), false, L3, LobbyErr));
     TestEqual(TEXT("Monotonic ID is 3 (no collision with 2)"), L3, 3);
     TestTrue(TEXT("Lobby host 0 disconnects -> handoff to player 2"), LobbyHarness.GameMode->HandlePlayerDisconnect(L0, true));
+    TestFalse(TEXT("Leaving lobby host PlayerState cleared bIsHost=false"), PS0->bIsHost);
+    TestEqual(TEXT("Leaving lobby host PlayerState cleared CityPlayerId=-1"), PS0->CityPlayerId, -1);
+    TestFalse(TEXT("Leaving lobby host is not authorized host"), LobbyHarness.GameMode->IsPlayerAuthorizedHost(L0));
     TestTrue(TEXT("New host PlayerState synced bIsHost=true"), PS2->bIsHost);
+    TestTrue(TEXT("New host is authorized host"), LobbyHarness.GameMode->IsPlayerAuthorizedHost(L2));
 
     // Issue #13 MEDIUM: disconnect while awaiting purchase decision records movement + PassStartBonus in TurnLog.
     TestTrue(TEXT("Start match with [2, 3]"), LobbyHarness.GameMode->StartRegisteredLanMatch(500, 40));
@@ -323,6 +327,30 @@ bool FCityLanSessionCapAndErrorRecoveryTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Player 2 disconnects while awaiting purchase"), LobbyHarness.GameMode->HandlePlayerDisconnect(L2, true));
     TestEqual(TEXT("CompletedTurns incremented for pending turn"), LobbyHarness.GameState->CompletedTurns, TurnsBeforeDisconnect + 1);
     TestTrue(TEXT("TurnLog captured pending turn"), LobbyHarness.GameState->TurnLog.Num() >= 1);
+    TestFalse(TEXT("PendingOffer cleared after match finishes on disconnect"), LobbyHarness.GameState->PendingOffer.bVisible);
+
+    // Issue #24: non-active host disconnect during active player's purchase offer must clear PendingOffer.
+    FCityTestHarness HostDropHarness;
+    if (!TestTrue(TEXT("HostDrop harness initialized"), HostDropHarness.Initialize(TEXT("CityGamesHostDropOfferTest"))))
+    {
+        return false;
+    }
+    int32 H0 = -1, H1 = -1;
+    FString HErr;
+    TestTrue(TEXT("Reg host H0"), HostDropHarness.GameMode->RegisterLanPlayer(TEXT("H0"), true, H0, HErr));
+    TestTrue(TEXT("Reg guest H1"), HostDropHarness.GameMode->RegisterLanPlayer(TEXT("H1"), false, H1, HErr));
+    TestTrue(TEXT("Start match H0/H1"), HostDropHarness.GameMode->StartRegisteredLanMatch(500, 40));
+    TestTrue(TEXT("H0 rolls past tile 2 to pass turn"), HostDropHarness.GameMode->HandleRollDiceRequest(H0, 1, 1));
+    TestEqual(TEXT("Active player is now H1"), HostDropHarness.GameState->ActivePlayerId, H1);
+    TestTrue(TEXT("H1 lands on unowned tile 3"), HostDropHarness.GameMode->HandleRollDiceRequest(H1, 1, 2));
+    TestTrue(TEXT("H1 purchase offer visible"), HostDropHarness.GameState->PendingOffer.bVisible);
+    TestTrue(TEXT("Non-active host H0 disconnects"), HostDropHarness.GameMode->HandlePlayerDisconnect(H0, true));
+    TestEqual(TEXT("Match finished with HostDisconnected"), HostDropHarness.GameState->EndReason, ECityEndReason::HostDisconnected);
+    TestFalse(TEXT("PendingOffer cleared on non-active host disconnect"), HostDropHarness.GameState->PendingOffer.bVisible);
+
+    // Issue #26: colon rejected by SanitizeExportLogFileName (NTFS ADS / drive-relative path guard).
+    TestEqual(TEXT("Colon log name defaults to turn_log.txt"), ACityPlayerController::SanitizeExportLogFileName(TEXT("report:stream.txt")), FString(TEXT("turn_log.txt")));
+    TestEqual(TEXT("Drive-prefixed log name defaults to turn_log.txt"), ACityPlayerController::SanitizeExportLogFileName(TEXT("C:evil.txt")), FString(TEXT("turn_log.txt")));
 
     return true;
 }

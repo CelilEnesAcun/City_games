@@ -426,6 +426,12 @@ void ABoardGenerator::ClearVisualPawns()
 
 void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries)
 {
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
     // Include disconnected players so a departure in-game never recolors the survivors.
     std::vector<int> Roster;
     for (const FCityPlayerSummary& Summary : Summaries)
@@ -438,6 +444,7 @@ void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSumma
     const auto Owners = CityGames::AssignPawnProfiles(MoveTemp(Roster));
     if (!Owners)
     {
+        UE_LOG(LogTemp, Warning, TEXT("ABoardGenerator::SyncVisualPawnsFromSummaries skipped: AssignPawnProfiles failed (roster=%d)."), static_cast<int32>(Summaries.Num()));
         return;
     }
     TMap<int32, int32> ProfileById;
@@ -452,12 +459,6 @@ void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSumma
 
     LastSyncedSummaries = Summaries;
     bHasShowcasePawns = false;
-
-    UWorld* World = GetWorld();
-    if (!World)
-    {
-        return;
-    }
 
     TSet<int32> ActivePlayerIds;
     TMap<int32, TArray<int32>> PlayersByTile;

@@ -10,8 +10,8 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $exe = (Get-Item -LiteralPath $GameExe -ErrorAction Stop).FullName
-if ([IO.Path]::GetFileName($exe) -ne 'CityGames.exe') {
-    throw 'Choose CityGames.exe from the Win64 Development package.'
+if ([IO.Path]::GetFileName($exe) -ne 'CityGames.exe' -or [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($exe)) -ne 'Win64') {
+    throw 'Use the Development binary under CityGames\Binaries\Win64, not the bootstrapper.'
 }
 $folder = Join-Path $PSScriptRoot ('..\Saved\GraphicsQA\' + [guid]::NewGuid().ToString('N'))
 $out = [IO.Directory]::CreateDirectory($folder).FullName
@@ -43,9 +43,16 @@ $results = foreach ($i in 1..$Runs) {
         $gameArgs = @("-dx$api", '-windowed', '-ResX=1280', '-ResY=720', '-nosound',
                       '-unattended', '-NoSplash', '-NoCrashDialog', '-CityCaptureMode=pawns_five',
                       ('-CityCaptureOut="' + $pic + '"'), ('-abslog="' + $log + '"'))
-        $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -ArgumentList $gameArgs -WindowStyle Hidden -PassThru
-        if (!$p.WaitForExit(90000)) { throw "Capture timed out. Check PID $($p.Id) and $log" }
-        if ($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath $pic)) { throw "Missing capture or failed launch. Check $log" }
+        $p = $null
+        try {
+            $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -ArgumentList $gameArgs -WindowStyle Hidden -PassThru
+            if (!$p.WaitForExit(90000)) { throw "Capture timed out. Check PID $($p.Id) and $log" }
+            if ($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath $pic)) { throw "Missing capture or failed launch. Check $log" }
+        } finally {
+            if ($p -and !$p.HasExited) {
+                Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            }
+        }
         if (!(Select-String -LiteralPath $log -SimpleMatch "Using Forced RHI: D3D$api" -Quiet)) {
             throw "Could not verify D3D$api in $log"
         }

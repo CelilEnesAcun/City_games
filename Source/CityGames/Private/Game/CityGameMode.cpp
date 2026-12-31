@@ -3,6 +3,7 @@
 #include "Game/CityGameState.h"
 #include "Game/CityPlayerController.h"
 #include "Game/CityPlayerState.h"
+#include "GameFramework/GameSession.h"
 #include "UI/CityHud.h"
 #include "CityDiceMovement.h"
 #include "CityEconomy.h"
@@ -147,6 +148,41 @@ ACityGameMode::ACityGameMode(FVTableHelper& Helper)
 
 ACityGameMode::~ACityGameMode() = default;
 
+void ACityGameMode::PreLogin(
+    const FString& Options,
+    const FString& Address,
+    const FUniqueNetIdRepl& UniqueId,
+    FString& ErrorMessage)
+{
+    Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+    if (!ErrorMessage.IsEmpty() || !AuthState)
+    {
+        return;
+    }
+
+    if (AuthState->MatchPhase == ECityMatchPhase::InGame || AuthState->MatchPhase == ECityMatchPhase::Finished)
+    {
+        ErrorMessage = TEXT("Mac zaten basladi veya sona erdi.");
+        return;
+    }
+
+    if (AuthState->RegisteredPlayers.Num() >= CityGames::MaxPlayers)
+    {
+        ErrorMessage = FString::Printf(TEXT("Oda dolu. En fazla %d oyuncu katilabilir."), CityGames::MaxPlayers);
+        return;
+    }
+}
+
+bool ACityGameMode::IsPlayerAuthorizedHost(int32 PlayerId) const
+{
+    if (!AuthState || PlayerId < 0)
+    {
+        return false;
+    }
+    const FCityRegisteredPlayer* Reg = AuthState->FindRegistered(PlayerId);
+    return Reg != nullptr && Reg->bIsHost;
+}
+
 void ACityGameMode::PostLogin(APlayerController* NewPlayer)
 {
     Super::PostLogin(NewPlayer);
@@ -179,6 +215,10 @@ void ACityGameMode::PostLogin(APlayerController* NewPlayer)
     {
         UE_LOG(LogTemp, Warning, TEXT("ACityGameMode::PostLogin rejected player '%s': %s"), *DefaultName, *Error);
         CityPC->ClientNotifyJoinRejected(Error);
+        if (GameSession)
+        {
+            GameSession->KickPlayer(CityPC, FText::FromString(Error));
+        }
     }
 }
 
@@ -665,6 +705,18 @@ bool ACityGameMode::HandlePlayerDisconnect(int32 PlayerId, bool /*bWasHost*/)
         {
             AuthState->RegisteredPlayers[0].bIsHost = true;
         }
+        if (ACityGameState* GS = GetCityGameState())
+        {
+            for (APlayerState* BasePS : GS->PlayerArray)
+            {
+                ACityPlayerState* CityPS = Cast<ACityPlayerState>(BasePS);
+                if (CityPS != nullptr && CityPS->CityPlayerId == PlayerId)
+                {
+                    CityPS->bIsHost = false;
+                    CityPS->CityPlayerId = -1;
+                }
+            }
+        }
         AuthState->LastStatusBanner = FString::Printf(TEXT("Oyuncu %d lobiden ayrildi."), PlayerId);
         SyncToGameState();
         return true;
@@ -723,6 +775,15 @@ bool ACityGameMode::HandlePlayerDisconnect(int32 PlayerId, bool /*bWasHost*/)
         }
         FinalizeMatchStateFromCore();
         AuthState->LastStatusBanner = FString::Printf(TEXT("Oyuncu %d oyundan ayrildi."), PlayerId);
+    }
+
+    if (CoreState.bFinished || AuthState->MatchPhase == ECityMatchPhase::Finished)
+    {
+        AuthState->bAwaitingPurchaseDecision = false;
+        AuthState->PendingTileIndex = -1;
+        AuthState->PendingTurnDie1 = 0;
+        AuthState->PendingTurnDie2 = 0;
+        AuthState->bPendingPassedStart = false;
     }
 
     SyncToGameState();
@@ -937,7 +998,9 @@ void ACityGameMode::SyncToGameState()
     }
 
     GS->PendingOffer = FCityPendingOffer{};
-    if (AuthState->bAwaitingPurchaseDecision &&
+    if (AuthState->MatchPhase == ECityMatchPhase::InGame &&
+        !AuthState->CoreState.bFinished &&
+        AuthState->bAwaitingPurchaseDecision &&
         AuthState->PendingTileIndex >= 0 &&
         AuthState->PendingTileIndex < CityGames::TileCount)
     {
