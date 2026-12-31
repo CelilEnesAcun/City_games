@@ -191,7 +191,6 @@ private:
     bool bHasShowcasePawns = false;
     bool bShowcaseFiveOnSameTile = false;
     bool bUseEuropeThemeLandmarks = false;
-    bool bCityMeshFallbackAttempted[3] = { false, false, false };
     TSet<int32> AttemptedCityMeshFallbacks;
     TSet<int32> AttemptedEuropeCityFallbacks;
     int32 LastCameraViewportWidth = 0;

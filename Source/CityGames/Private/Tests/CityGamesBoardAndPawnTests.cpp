@@ -452,8 +452,24 @@ bool FCityGamesEuropeLandmarksTest::RunTest(const FString&)
     }
 
     // Verify shared city mappings (#16 Atina, #19 Roma, #32 Amsterdam, #34 Paris, #39 Londra).
-    TestTrue(TEXT("EU #34 uses SM_City_32_Paris"), Board->CityLandmarkComponents.FindRef(34)->GetStaticMesh()->GetName().Contains(TEXT("Paris")));
-    TestTrue(TEXT("EU #39 uses SM_City_34_Londra"), Board->CityLandmarkComponents.FindRef(39)->GetStaticMesh()->GetName().Contains(TEXT("Londra")));
+    UStaticMeshComponent* ParisComp = Board->CityLandmarkComponents.FindRef(34).Get();
+    if (TestNotNull(TEXT("EU #34 component exists"), ParisComp))
+    {
+        UStaticMesh* ParisMesh = ParisComp->GetStaticMesh().Get();
+        if (TestNotNull(TEXT("EU #34 mesh exists"), ParisMesh))
+        {
+            TestTrue(TEXT("EU #34 uses SM_City_32_Paris"), ParisMesh->GetName().Contains(TEXT("Paris")));
+        }
+    }
+    UStaticMeshComponent* LondraComp = Board->CityLandmarkComponents.FindRef(39).Get();
+    if (TestNotNull(TEXT("EU #39 component exists"), LondraComp))
+    {
+        UStaticMesh* LondraMesh = LondraComp->GetStaticMesh().Get();
+        if (TestNotNull(TEXT("EU #39 mesh exists"), LondraMesh))
+        {
+            TestTrue(TEXT("EU #39 uses SM_City_34_Londra"), LondraMesh->GetName().Contains(TEXT("Londra")));
+        }
+    }
 
     return true;
 }
