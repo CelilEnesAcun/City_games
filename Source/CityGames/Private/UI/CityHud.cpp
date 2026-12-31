@@ -1,4 +1,5 @@
 #include "UI/CityHud.h"
+#include "CityMonopolyEngine.h"
 
 #include "Board/BoardGenerator.h"
 #include "Game/CityGameState.h"
@@ -348,6 +349,7 @@ namespace
     const FName HitBoxCameraToggle(TEXT("CityHud_CameraToggle"));
     const FName HitBoxCameraReset(TEXT("CityHud_CameraReset"));
     const FName HitBoxCloseCard(TEXT("CityHud_CloseCard"));
+    const FName HitBoxCloseCardX(TEXT("CityHud_CloseCardX"));
     const FName HitBoxUpgradeConfirm(TEXT("CityHud_UpgradeConfirm"));
     const FName HitBoxSellConfirm(TEXT("CityHud_SellConfirm"));
     const FName HitBoxMortgageConfirm(TEXT("CityHud_MortgageConfirm"));
@@ -758,7 +760,7 @@ FBox2D ACityHud::ComputeCameraToggleRect(int32 ViewportWidth, int32 ViewportHeig
     const double W = 156.0;
     const double H = 28.0;
     const double RightEdge = static_cast<double>(ViewportWidth) - 14.0;
-    const double Y = 10.0;
+    const double Y = ComputeCornerPlayerCardRects(ViewportWidth, ViewportHeight, 2)[1].Max.Y + 8.0;
     return ToBox2D(CityGames::FRect2D{ RightEdge - W - 78.0, Y, W, H });
 }
 
@@ -780,7 +782,7 @@ FBox2D ACityHud::ComputeCameraResetRect(int32 ViewportWidth, int32 ViewportHeigh
     const double W = 72.0;
     const double H = 28.0;
     const double RightEdge = static_cast<double>(ViewportWidth) - 14.0;
-    const double Y = 10.0;
+    const double Y = ComputeCornerPlayerCardRects(ViewportWidth, ViewportHeight, 2)[1].Max.Y + 8.0;
     return ToBox2D(CityGames::FRect2D{ RightEdge - W, Y, W, H });
 }
 
@@ -875,6 +877,7 @@ void ACityHud::OpenChanceCardModal(const FString& Title, const FString& Body, bo
     ActiveCardModel.Subtitle = bIsCommunityChest ? TEXT("KAMU FONU") : TEXT("ŞANS KARTI");
     ActiveCardModel.CardBody = FString(UTF8_TO_TCHAR(SharedEventCard.Description.c_str()));
     ActiveCardModel.bIsCommunityChest = bIsCommunityChest;
+    ActiveCardModel.OpenedAtWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : -1.0;
 }
 
 void ACityHud::CloseCardModal()
@@ -954,11 +957,11 @@ TArray<FBox2D> ACityHud::ComputeCornerPlayerCardRects(int32 ViewportWidth, int32
     if (bWide)
     {
         const double PadX = FMath::Clamp(SideSpaceLeft * 0.08, 8.0, 24.0);
-        const double CardW = SideSpaceLeft - 2.0 * PadX;
-        const double RightX = Zones.BoardOuter.X + Zones.BoardOuter.Width + PadX;
+        const double CardW = FMath::Min(208.0, SideSpaceLeft - 2.0 * PadX);
+        const double RightX = W - PadX - CardW;
         const double BoardY = Zones.BoardOuter.Y;
         const double BoardH = Zones.BoardOuter.Height;
-        const double CardH = FMath::Clamp(BoardH * 0.22, 84.0, 190.0);
+        const double CardH = FMath::Clamp(BoardH * 0.14, 68.0, 95.0);
 
         const CityGames::FRect2D Slots[5] = {
             { PadX,   BoardY,                          CardW, CardH }, // 0: Top-Left
@@ -976,22 +979,21 @@ TArray<FBox2D> ACityHud::ComputeCornerPlayerCardRects(int32 ViewportWidth, int32
     {
         const double PadX = 0.04 * W;
         const double PadY = 0.02 * H;
-        const double GapX = 0.02 * W;
         const double GapSmall = FMath::Max(4.0, 0.008 * H);
         const double UsableW = W - 2.0 * PadX;
-        const double HalfW = (UsableW - GapX) * 0.5;
+        const double HalfW = FMath::Min(214.0, UsableW * 0.25);
         const double TopBandH = 0.18 * H;
-        const double TopCardH = TopBandH * 0.54;
+        const double TopCardH = FMath::Min(64.0, TopBandH * 0.54);
         const double BottomY = Zones.PlayerListPanel.Y;
         const double BottomBandH = Zones.PlayerListPanel.Height;
-        const double BotCardH = (ClampedCount >= 5) ? ((BottomBandH - GapSmall) * 0.50) : BottomBandH;
-        const double FifthW = UsableW * 0.60;
+        const double BotCardH = FMath::Min(64.0, ClampedCount >= 5 ? (BottomBandH - GapSmall) * 0.5 : BottomBandH);
+        const double FifthW = HalfW;
 
         const CityGames::FRect2D Slots[5] = {
             { PadX,                                PadY,                        HalfW,  TopCardH }, // 0: Top-Left
-            { PadX + HalfW + GapX,                 PadY,                        HalfW,  TopCardH }, // 1: Top-Right
+            { W - PadX - HalfW,                 PadY,                        HalfW,  TopCardH }, // 1: Top-Right
             { PadX,                                BottomY,                     HalfW,  BotCardH }, // 2: Bottom-Left
-            { PadX + HalfW + GapX,                 BottomY,                     HalfW,  BotCardH }, // 3: Bottom-Right
+            { W - PadX - HalfW,                 BottomY,                     HalfW,  BotCardH }, // 3: Bottom-Right
             { PadX + (UsableW - FifthW) * 0.5,     BottomY + BotCardH + GapSmall, FifthW, BotCardH } // 4: Lower centered external slot
         };
         for (int32 i = 0; i < ClampedCount; ++i)
@@ -1021,7 +1023,7 @@ FBox2D ACityHud::ComputeActionPanelRect(int32 ViewportWidth, int32 ViewportHeigh
         const double PanelW = SideSpaceLeft - 2.0 * PadX;
         const double BoardY = Zones.BoardOuter.Y;
         const double BoardH = Zones.BoardOuter.Height;
-        const double CardH = FMath::Clamp(BoardH * 0.22, 84.0, 190.0);
+        const double CardH = FMath::Clamp(BoardH * 0.14, 68.0, 95.0);
         const double GapY = FMath::Max(10.0, BoardH * 0.03);
         const double Y = BoardY + CardH + GapY;
         const double PanelH = BoardH - 2.0 * (CardH + GapY);
@@ -1187,7 +1189,7 @@ bool ACityHud::HandleHudButtonClick(FName BoxName)
         }
         return false;
     }
-    if (BoxName == HitBoxCloseCard)
+    if (BoxName == HitBoxCloseCard || BoxName == HitBoxCloseCardX)
     {
         CloseCardModal();
         return true;
@@ -1277,9 +1279,43 @@ void ACityHud::SyncFromGameState()
             switch (Ev.Kind)
             {
             case ECityMonopolyVisualEventKind::CardDrawn:
+            {
                 LastCardDrawnBanner = Ev.Message;
                 PushToastNotification(FString::Printf(TEXT("Kart: %s"), *Ev.Message), ECityToastKind::Card, 4.0);
-                OpenChanceCardModal(Ev.CardId % 2 == 0 ? TEXT("Şans Kartı") : TEXT("Kamu Fonu"), Ev.Message, Ev.CardId % 2 != 0);
+                const auto Matches = [&Ev](const CityGames::FCardDefinition& Card)
+                {
+                    return Card.CardId == Ev.CardId && Ev.Message == UTF8_TO_TCHAR(Card.Title.data());
+                };
+                const auto Community = std::find_if(CityGames::DefaultCommunityCards.begin(), CityGames::DefaultCommunityCards.end(), Matches);
+                const auto Chance = std::find_if(CityGames::DefaultChanceCards.begin(), CityGames::DefaultChanceCards.end(), Matches);
+                const bool bCommunity = Community != CityGames::DefaultCommunityCards.end();
+                const CityGames::FCardDefinition* Definition = bCommunity ? &*Community
+                    : (Chance != CityGames::DefaultChanceCards.end() ? &*Chance : nullptr);
+                OpenChanceCardModal(Ev.Message, Definition ? FString(UTF8_TO_TCHAR(Definition->Description.data())) : Ev.Message, bCommunity);
+                if (Ev.Amount != 0)
+                {
+                    ActiveCardModel.EffectLabel = FString::Printf(TEXT("%+d TL"), Ev.Amount);
+                    ActiveCardModel.EffectColor = Ev.Amount > 0 ? SrgbLinear(32, 118, 76) : SrgbLinear(162, 52, 43);
+                }
+                else if (Definition && Definition->Effect == CityGames::ECardEffectType::GoToJail)
+                {
+                    ActiveCardModel.EffectLabel = TEXT("Hapishaneye Git");
+                    ActiveCardModel.EffectColor = SrgbLinear(162, 52, 43);
+                }
+                else if (Definition && (Definition->Effect == CityGames::ECardEffectType::AdvanceToTile ||
+                    Definition->Effect == CityGames::ECardEffectType::AdvanceToNearestGroup ||
+                    Definition->Effect == CityGames::ECardEffectType::MoveSteps))
+                {
+                    ActiveCardModel.EffectLabel = TEXT("Hareket");
+                    ActiveCardModel.EffectColor = SrgbLinear(104, 64, 147);
+                }
+                break;
+            }
+            case ECityMonopolyVisualEventKind::PropertyPurchased:
+                PushToastNotification(Ev.Message.IsEmpty() ? TEXT("Mülk satın alındı") : Ev.Message, ECityToastKind::Info, 3.4);
+                break;
+            case ECityMonopolyVisualEventKind::BuildingConstructed:
+                PushToastNotification(Ev.Message.IsEmpty() ? TEXT("Bina inşa edildi") : Ev.Message, ECityToastKind::Info, 3.4);
                 break;
             case ECityMonopolyVisualEventKind::RentPaid:
                 PushToastNotification(FString::Printf(TEXT("Kira ödendi: -%d TL"), Ev.Amount), ECityToastKind::Rent, 3.6);
@@ -1303,7 +1339,20 @@ void ACityHud::SyncFromGameState()
     if (GS->MatchPhase == ECityMatchPhase::InGame &&
         (LastObservedMatchPhase != ECityMatchPhase::InGame || GS->CompletedTurns < LastObservedDieTurn))
     {
+        const bool bKeepOpeningCard = LastObservedMatchPhase != ECityMatchPhase::InGame &&
+            ActiveCardModel.Kind == ECityCardModalKind::ChanceCard;
+        const FCityActiveCardModel InitialCard = ActiveCardModel;
+        TArray<FCityToastMessage> OpeningToasts;
+        if (bKeepOpeningCard)
+        {
+            OpeningToasts = MoveTemp(ActiveToasts);
+        }
         ResetTransientHudObservers();
+        if (bKeepOpeningCard)
+        {
+            ActiveCardModel = InitialCard;
+            ActiveToasts = MoveTemp(OpeningToasts);
+        }
     }
     LastObservedMatchPhase = GS->MatchPhase;
 
@@ -1521,8 +1570,6 @@ void ACityHud::DrawHUD()
     UFont* Font = GEngine ? (bLargeViewport ? GEngine->GetMediumFont() : GEngine->GetSmallFont()) : nullptr;
     const FLinearColor PanelBg(0.05f, 0.08f, 0.12f, 0.86f);
     const FLinearColor PanelBorder(0.40f, 0.65f, 0.85f, 0.90f);
-    const FLinearColor ModalBg(0.08f, 0.10f, 0.16f, 0.94f);
-    const FLinearColor ModalBorder(0.95f, 0.78f, 0.28f, 0.95f);
     const FLinearColor TextPrimary(0.95f, 0.97f, 1.0f, 1.0f);
     const FLinearColor TextAccent(0.98f, 0.84f, 0.36f, 1.0f);
     const double Pad = bLargeViewport ? 16.0 : 12.0;
@@ -1534,8 +1581,6 @@ void ACityHud::DrawHUD()
     const bool bClassicLobby = State && !State->bMonopolyModeActive &&
         (State->MatchPhase == ECityMatchPhase::MainMenu || State->MatchPhase == ECityMatchPhase::Lobby);
 
-    const bool bUseClassicCornerHud = !ActiveMonopolySnapshot.bActive;
-    if (bUseClassicCornerHud)
     {
         const bool bNarrowLayout = (Zones.BoardOuter.X <= 120.0);
         const int32 W = static_cast<int32>(Canvas->SizeX);
@@ -1593,12 +1638,12 @@ void ACityHud::DrawHUD()
             const double SmallStep = bNarrowLayout ? 15.0 : (bLargeViewport ? 24.0 : 19.0);
 
             const FString RoleTag = P.bIsHost ? TEXT(" [Kurucu]") : (P.PlayerId == LocalPlayerId ? TEXT(" (Sen)") : TEXT(""));
-            DrawPanelText(Canvas, Font, P.DisplayName + RoleTag, bActive ? TextAccent : TextPrimary, TextX, CardRect.Y + CardPad, TextMaxW, CardMaxY);
+            DrawPanelText(Canvas, Font, FString::Printf(TEXT("%d  %s%s"), P.PlayerNumber > 0 ? P.PlayerNumber : Idx + 1, *P.DisplayName, *RoleTag), bActive ? TextAccent : TextPrimary, TextX, CardRect.Y + CardPad, TextMaxW, CardMaxY);
 
             FString StateLine;
             if (P.bDisconnected) StateLine = TEXT("Koptu");
             else if (P.bBankrupt) StateLine = TEXT("İflas");
-            else if (bActive) StateLine = TEXT("SIRA SENDE / AKTİF");
+            else if (bActive) StateLine = (P.PlayerId == LocalPlayerId ? TEXT("SIRA SENDE") : TEXT("AKTİF"));
             const double Line2Y = CardRect.Y + CardPad + SmallStep;
             DrawPanelText(
                 Canvas,
@@ -1609,7 +1654,7 @@ void ACityHud::DrawHUD()
                 Line2Y,
                 CardRect.Width - CardPad * 2.0,
                 CardMaxY);
-            if (!bNarrowLayout && CardRect.Height >= SmallStep * 3.8)
+            if (CardRect.Height >= SmallStep * 3.8)
             {
                 const FString ThirdLine = !StateLine.IsEmpty()
                     ? FString::Printf(TEXT("Servet: %lld | %s"), static_cast<long long>(P.NetWorth), *StateLine)
@@ -1622,185 +1667,62 @@ void ACityHud::DrawHUD()
             }
         }
 
-        // Action & Dice Panel (middle-left on wide, upper compact strip on narrow)
-        const CityGames::FRect2D ActionRect = FromBox2D(ComputeActionPanelRect(W, H));
-        DrawPanelRect(Canvas, ActionRect, PanelBg, PanelBorder);
-        const double ActPad = bNarrowLayout ? 6.0 : Pad;
-        const double ActMaxW = ActionRect.Width - ActPad * 2.0;
-        const double ActMaxY = ActionRect.Y + ActionRect.Height - ActPad;
-
-        int32 DiceTotal = 0;
-        const bool bValidDice = FormatServerDice(LastServerDie1, LastServerDie2, DiceTotal);
-        const FString DiceStr = bValidDice
-            ? FString::Printf(TEXT("Zar: %d + %d = %d"), LastServerDie1, LastServerDie2, DiceTotal)
-            : TEXT("Zar: -");
-
-        if (bNarrowLayout)
+        if (bClassicLobby && Controller)
         {
-            const double BtnW = FMath::Min(170.0, ActMaxW * 0.42);
-            const double BtnH = FMath::Clamp(ActionRect.Height - ActPad * 2.0, 26.0, 40.0);
-            const CityGames::FRect2D InfoRect{ ActionRect.X + ActPad, ActionRect.Y + ActPad, ActMaxW - BtnW - 8.0, ActionRect.Height - ActPad * 2.0 };
-            const FString Header = bClassicLobby
-                ? FString::Printf(TEXT("LAN LOBİSİ (%d/5) | %s"), State ? State->PlayerSummaries.Num() : 0, *DiceStr)
-                : FString::Printf(TEXT("Aktif: P%d | %s"), ActivePlayerId, *DiceStr);
-            DrawPanelText(Canvas, Font, Header, TextAccent, InfoRect.X, InfoRect.Y, InfoRect.Width, ActMaxY);
-            if (!BannerMessage.IsEmpty() && !bClassicLobby)
+            const CityGames::FRect2D LobbyRect = FromBox2D(ComputeActionPanelRect(W, H));
+            const double ButtonW = FMath::Min(174.0, LobbyRect.Width);
+            const CityGames::FRect2D Button{LobbyRect.X, LobbyRect.Y, ButtonW, 34.0};
+            if (GetNetMode() == NM_Standalone)
             {
-                DrawPanelText(Canvas, Font, BannerMessage, TextPrimary, InfoRect.X, InfoRect.Y + 16.0, InfoRect.Width, ActMaxY);
+                DrawButton(this, Canvas, Font, HitBoxHostLan, Button, TEXT("Oda Kur [F5]"), true, HoveredHitBoxName == HitBoxHostLan, SrgbLinear(44, 108, 184), PanelBorder);
             }
-            const CityGames::FRect2D BtnRect{ ActionRect.X + ActionRect.Width - ActPad - BtnW, ActionRect.Y + (ActionRect.Height - BtnH) * 0.5, BtnW, BtnH };
-            if (bClassicLobby && Controller)
+            else if (GetNetMode() == NM_ListenServer)
             {
-                if (GetNetMode() == NM_Standalone)
-                {
-                    DrawButton(this, Canvas, Font, HitBoxHostLan, BtnRect, TEXT("Oda Kur (F5)"), true, HoveredHitBoxName == HitBoxHostLan, FLinearColor(0.18f, 0.45f, 0.78f, 0.95f), FLinearColor(0.45f, 0.75f, 1.0f, 1.0f));
-                }
-                else if (GetNetMode() == NM_ListenServer)
-                {
-                    DrawButton(this, Canvas, Font, HitBoxStartMatch, BtnRect, TEXT("Maçı Başlat"), Controller->CanLocalStartLanMatch(), HoveredHitBoxName == HitBoxStartMatch, FLinearColor(0.16f, 0.58f, 0.34f, 0.95f), FLinearColor(0.40f, 0.92f, 0.56f, 1.0f));
-                }
+                DrawButton(this, Canvas, Font, HitBoxStartMatch, Button, TEXT("Maçı Başlat"), Controller->CanLocalStartLanMatch(), HoveredHitBoxName == HitBoxStartMatch, SrgbLinear(36, 116, 93), PanelBorder);
             }
-            else if (!bShowEndScreen)
+            if (Controller->IsInConnectionError())
             {
-                DrawButton(this, Canvas, Font, HitBoxRollDice, BtnRect, TEXT("Zar At (Boşluk)"), bRollButtonEnabled, HoveredHitBoxName == HitBoxRollDice, FLinearColor(0.16f, 0.58f, 0.34f, 0.95f), FLinearColor(0.40f, 0.92f, 0.56f, 1.0f));
+                DrawPanelText(Canvas, Font, Controller->GetLastLanError(), TextPrimary, Button.X, Button.Y + 38.0, LobbyRect.Width, LobbyRect.Y + LobbyRect.Height);
             }
         }
-        else
+        else if (!bShowEndScreen && (!ActiveMonopolySnapshot.bActive || ActiveMonopolySnapshot.Phase != ECityMatchPhase::Lobby))
         {
-            double Y = ActionRect.Y + ActPad;
-            DrawPanelText(Canvas, Font, bClassicLobby ? TEXT("LAN LOBİSİ") : TEXT("AKTİF TUR"), TextAccent, ActionRect.X + ActPad, Y, ActMaxW, ActMaxY);
-            Y += LineStep;
-            DrawPanelText(
-                Canvas,
-                Font,
-                bClassicLobby
-                    ? FString::Printf(TEXT("Oyuncular: %d / 5"), State ? State->PlayerSummaries.Num() : 0)
-                    : FString::Printf(TEXT("Aktif: P%d | Sen: P%d"), ActivePlayerId, LocalPlayerId),
-                TextPrimary,
-                ActionRect.X + ActPad,
-                Y,
-                ActMaxW,
-                ActMaxY);
-            Y += LineStep;
-            DrawPanelText(Canvas, Font, DiceStr, TextAccent, ActionRect.X + ActPad, Y, ActMaxW, ActMaxY);
-            Y += LineStep + 4.0;
-            if (!bClassicLobby && !BannerMessage.IsEmpty())
+            const FCityPlayerSummary* Active = Roster.FindByPredicate([this](const FCityPlayerSummary& Player)
             {
-                DrawPanelText(Canvas, Font, BannerMessage, TextPrimary, ActionRect.X + ActPad, Y, ActMaxW, ActMaxY - 48.0);
-            }
-            if (bClassicLobby && Controller && Controller->IsInConnectionError())
-            {
-                DrawPanelText(Canvas, Font, Controller->GetLastLanError(), FLinearColor(1.0f, 0.52f, 0.48f, 1.0f), ActionRect.X + ActPad, Y, ActMaxW, ActMaxY - 48.0);
-            }
+                return Player.PlayerId == ActivePlayerId;
+            });
+            const FString ActiveName = Active ? Active->DisplayName : TEXT("—");
+            const int32 Round = ActiveMonopolySnapshot.bActive ? ActiveMonopolySnapshot.RoundNumber : (State ? State->CompletedTurns + 1 : 1);
+            const int32 MaxRounds = ActiveMonopolySnapshot.bActive ? ActiveMonopolySnapshot.MaxRounds : (State ? State->MaxTurns : 40);
+            int32 DiceTotal = 0;
+            const FString Dice = FormatServerDice(LastServerDie1, LastServerDie2, DiceTotal)
+                ? FString::Printf(TEXT("  ·  Zar %d"), DiceTotal)
+                : FString();
+            const double StripWidth = FMath::Min(320.0, W * 0.46);
+            const CityGames::FRect2D Strip{(W - StripWidth) * 0.5, H < 600 ? 4.0 : 10.0, StripWidth, 34.0};
+            DrawPanelRect(Canvas, Strip, SrgbLinear(26, 40, 51, 244), SrgbLinear(95, 133, 136));
+            DrawPanelText(Canvas, Font, FString::Printf(TEXT("Tur %d/%d  ·  %s%s"), FMath::Max(1, Round), MaxRounds, *ActiveName, *Dice),
+                TextPrimary, Strip.X + 9.0, Strip.Y + 8.0, Strip.Width - 18.0, Strip.Y + Strip.Height);
 
-            const double BtnH = bLargeViewport ? 44.0 : 36.0;
-            const CityGames::FRect2D BtnRect{ ActionRect.X + ActPad, FMath::Max(Y + 4.0, ActionRect.Y + ActionRect.Height - ActPad - BtnH), ActMaxW, BtnH };
-            if (bClassicLobby && Controller)
+            if (bRollButtonEnabled && !IsAnyCardModalOpen())
             {
-                if (GetNetMode() == NM_Standalone)
+                const double Width = FMath::Min(260.0, W * 0.42);
+                const double BelowBoard = Zones.BoardOuter.Y + Zones.BoardOuter.Height + 6.0;
+                const double Top = bNarrowLayout ? FMath::Min(BelowBoard, H - 80.0) : H - 92.0;
+                const CityGames::FRect2D Prompt{(W - Width) * 0.5, Top, Width, 74.0};
+                DrawCreamCardFrame(Canvas, Prompt, SrgbLinear(34, 102, 101), 31.0);
+                if (UTexture2D* RollIcon = GetOrLoadUiIcon(TEXT("icon_prompt_roll_dice.png")))
                 {
-                    DrawButton(this, Canvas, Font, HitBoxHostLan, BtnRect, TEXT("Oda Kur (F5)"), true, HoveredHitBoxName == HitBoxHostLan, FLinearColor(0.18f, 0.45f, 0.78f, 0.95f), FLinearColor(0.45f, 0.75f, 1.0f, 1.0f));
+                    DrawUiIconTexture(Canvas, RollIcon, Prompt.X + Prompt.Width - 29.0, Prompt.Y + 5.0, 21.0, 21.0);
                 }
-                else if (GetNetMode() == NM_ListenServer)
-                {
-                    DrawButton(this, Canvas, Font, HitBoxStartMatch, BtnRect, TEXT("Maçı Başlat (Enter)"), Controller->CanLocalStartLanMatch(), HoveredHitBoxName == HitBoxStartMatch, FLinearColor(0.16f, 0.58f, 0.34f, 0.95f), FLinearColor(0.40f, 0.92f, 0.56f, 1.0f));
-                }
-                else
-                {
-                    DrawPanelText(Canvas, Font, TEXT("Kurucu maçı başlatacak..."), TextPrimary, BtnRect.X, BtnRect.Y + 8.0, BtnRect.Width, ActMaxY);
-                }
-            }
-            else if (!bShowEndScreen)
-            {
-                DrawButton(this, Canvas, Font, HitBoxRollDice, BtnRect, TEXT("Zar At (Boşluk)"), bRollButtonEnabled, HoveredHitBoxName == HitBoxRollDice, FLinearColor(0.16f, 0.58f, 0.34f, 0.95f), FLinearColor(0.40f, 0.92f, 0.56f, 1.0f));
+                DrawPanelText(Canvas, Font, TEXT("Sıra Sende!"), FLinearColor::White,
+                    Prompt.X + 13.0, Prompt.Y + 7.0, Prompt.Width - 26.0, Prompt.Y + 31.0);
+                const CityGames::FRect2D Button{Prompt.X + 10.0, Prompt.Y + 36.0, Prompt.Width - 20.0, 31.0};
+                DrawButton(this, Canvas, Font, HitBoxRollDice, Button, TEXT("Zar At [Boşluk]"), true,
+                    HoveredHitBoxName == HitBoxRollDice, SrgbLinear(37, 105, 89), SrgbLinear(87, 157, 132));
             }
         }
     }
-    else
-    {
-        // Monopoly mode retains its existing 3-panel HUD layout.
-        DrawPanelRect(Canvas, Zones.ActiveTurnPanel, PanelBg, PanelBorder);
-        const double TurnMaxW = Zones.ActiveTurnPanel.Width - Pad * 2.0;
-        const double TurnMaxY = Zones.ActiveTurnPanel.Y + Zones.ActiveTurnPanel.Height - Pad;
-        const FString ThemeHeader = FString::Printf(
-            TEXT("MONOPOLY — %s | Tur %d/%d"),
-            ActiveMonopolySnapshot.Theme == ECityBoardTheme::Europe ? TEXT("Avrupa") : (ActiveMonopolySnapshot.Theme == ECityBoardTheme::Turkey ? TEXT("Türkiye") : TEXT("Dünya Turu")),
-            ActiveMonopolySnapshot.RoundNumber,
-            ActiveMonopolySnapshot.MaxRounds);
-        DrawPanelText(Canvas, Font, ThemeHeader, TextAccent, Zones.ActiveTurnPanel.X + Pad, Zones.ActiveTurnPanel.Y + Pad, TurnMaxW, TurnMaxY);
-        DrawPanelText(
-            Canvas,
-            Font,
-            FString::Printf(
-                TEXT("Aktif: P%d | Yerel: P%d | %s | Mez.: %s"),
-                ActivePlayerId,
-                LocalPlayerId,
-                ActiveMonopolySnapshot.PlayMode == ECityMatchPlayMode::Teams2v2 ? TEXT("2v2") : TEXT("Bireysel"),
-                ActiveMonopolySnapshot.bAuctionsEnabled ? TEXT("Açık") : TEXT("Kapalı")),
-            TextPrimary,
-            Zones.ActiveTurnPanel.X + Pad,
-            Zones.ActiveTurnPanel.Y + Pad + LineStep,
-            TurnMaxW,
-            TurnMaxY);
-        if (!BannerMessage.IsEmpty())
-        {
-            DrawPanelText(Canvas, Font, BannerMessage, TextPrimary, Zones.ActiveTurnPanel.X + Pad, Zones.ActiveTurnPanel.Y + Pad + LineStep * 2.0, TurnMaxW, TurnMaxY);
-        }
-        if (!LastCardDrawnBanner.IsEmpty())
-        {
-            DrawPanelText(Canvas, Font, FString::Printf(TEXT("Son Kart: %s"), *LastCardDrawnBanner), TextAccent, Zones.ActiveTurnPanel.X + Pad, Zones.ActiveTurnPanel.Y + Pad + LineStep * 3.0, TurnMaxW, TurnMaxY);
-        }
-
-        DrawPanelRect(Canvas, Zones.DiceActionPanel, PanelBg, PanelBorder);
-        const double DiceMaxW = Zones.DiceActionPanel.Width - Pad * 2.0;
-        const double DiceMaxY = Zones.DiceActionPanel.Y + Zones.DiceActionPanel.Height - Pad;
-        DrawPanelText(Canvas, Font, TEXT("ZAR ALANI"), TextAccent, Zones.DiceActionPanel.X + Pad, Zones.DiceActionPanel.Y + Pad, DiceMaxW, DiceMaxY);
-        DrawPanelText(
-            Canvas,
-            Font,
-            bRollButtonEnabled ? TEXT("[ZAR AT] Aktif") : TEXT("[ZAR AT] Kapalı"),
-            bRollButtonEnabled ? FLinearColor(0.35f, 0.92f, 0.45f, 1.0f) : FLinearColor(0.65f, 0.65f, 0.68f, 1.0f),
-            Zones.DiceActionPanel.X + Pad,
-            Zones.DiceActionPanel.Y + Pad + LineStep,
-            DiceMaxW,
-            DiceMaxY);
-        int32 DiceTotal = 0;
-        if (FormatServerDice(LastServerDie1, LastServerDie2, DiceTotal))
-        {
-            DrawPanelText(Canvas, Font, FString::Printf(TEXT("Zar: %d + %d = %d"), LastServerDie1, LastServerDie2, DiceTotal), TextPrimary, Zones.DiceActionPanel.X + Pad, Zones.DiceActionPanel.Y + Pad + LineStep * 2.0, DiceMaxW, DiceMaxY);
-        }
-        else
-        {
-            DrawPanelText(Canvas, Font, TEXT("Zar: -"), TextPrimary, Zones.DiceActionPanel.X + Pad, Zones.DiceActionPanel.Y + Pad + LineStep * 2.0, DiceMaxW, DiceMaxY);
-        }
-
-        DrawPanelRect(Canvas, Zones.PlayerListPanel, PanelBg, PanelBorder);
-        const double ListMaxW = Zones.PlayerListPanel.Width - Pad * 2.0;
-        const double ListMaxY = Zones.PlayerListPanel.Y + Zones.PlayerListPanel.Height - Pad;
-        DrawPanelText(Canvas, Font, TEXT("OYUNCULAR"), TextAccent, Zones.PlayerListPanel.X + Pad, Zones.PlayerListPanel.Y + Pad, ListMaxW, ListMaxY);
-        double PlayerRowY = Zones.PlayerListPanel.Y + Pad + LineStep;
-        for (int32 Index = 0; Index < SortedStandings.Num(); ++Index)
-        {
-            if (PlayerRowY + LineStep > ListMaxY)
-            {
-                break;
-            }
-            const FCityPlayerSummary& Player = SortedStandings[Index];
-            const FString StatusTag = Player.bDisconnected ? TEXT(" [Koptu]") : (Player.bBankrupt ? TEXT(" [Iflas]") : TEXT(""));
-            const FString RowPrefix = bShowEndScreen ? FString::Printf(TEXT("%d."), Index + 1) : FString::Printf(TEXT("[P%d]"), Player.PlayerId);
-            DrawPanelText(
-                Canvas,
-                Font,
-                FString::Printf(TEXT("%s %s | Nakit: %d | Servet: %lld%s"), *RowPrefix, *Player.DisplayName, Player.Balance, static_cast<long long>(Player.NetWorth), *StatusTag),
-                Player.bIsActiveTurn ? TextAccent : TextPrimary,
-                Zones.PlayerListPanel.X + Pad,
-                PlayerRowY,
-                ListMaxW,
-                ListMaxY);
-            PlayerRowY += LineStep;
-        }
-    }
-
     // Center 9x9 safe area: Lobby / Monopoly sub-phase / Purchase / Card Modal / Rent / End-game modal
     const bool bMonopolyLobby = ActiveMonopolySnapshot.bActive && ActiveMonopolySnapshot.Phase == ECityMatchPhase::Lobby;
     const bool bMonopolyAuction = ActiveMonopolySnapshot.bActive && ActiveMonopolySnapshot.SubPhase == ECityMonopolySubPhase::AwaitingAuctionBids;
@@ -1949,8 +1871,12 @@ void ACityHud::DrawHUD()
         const FLinearColor HeaderCol = bIsUpgrade
             ? GetTileGroupColor(ActiveCardModel.TileIndex)
             : (bIsSell ? SrgbLinear(192, 82, 54) : (ActiveCardModel.bIsCommunityChest ? SrgbLinear(44, 134, 168) : SrgbLinear(218, 152, 28)));
-        const double CardW = FMath::Min(static_cast<double>(Canvas->SizeX) - 24.0, FMath::Clamp(Zones.BoardCenterSafe.Width * 0.88, 340.0, 500.0));
-        const double CardH = FMath::Min(static_cast<double>(Canvas->SizeY) - 24.0, FMath::Clamp(Zones.BoardCenterSafe.Height * (bIsUpgrade ? 0.72 : 0.56), 210.0, 340.0));
+        const double OpenFraction = World && ActiveCardModel.OpenedAtWorldTime >= 0.0
+            ? FMath::Clamp((World->GetTimeSeconds() - ActiveCardModel.OpenedAtWorldTime) / 0.18, 0.0, 1.0)
+            : 1.0;
+        const double OpenScale = 1.0 - 0.045 * FMath::Square(1.0 - OpenFraction);
+        const double CardW = OpenScale * FMath::Min(static_cast<double>(Canvas->SizeX) - 24.0, FMath::Clamp(Zones.BoardCenterSafe.Width * 0.88, 340.0, 500.0));
+        const double CardH = OpenScale * FMath::Min(static_cast<double>(Canvas->SizeY) - 24.0, FMath::Clamp(Zones.BoardCenterSafe.Height * (bIsSell ? 0.58 : 0.76), bIsSell ? 210.0 : 294.0, 370.0));
         const CityGames::FRect2D CardRect{
             FMath::Clamp(Zones.BoardCenterSafe.X + (Zones.BoardCenterSafe.Width - CardW) * 0.5, 12.0, FMath::Max(12.0, static_cast<double>(Canvas->SizeX) - CardW - 12.0)),
             FMath::Clamp(Zones.BoardCenterSafe.Y + (Zones.BoardCenterSafe.Height - CardH) * 0.5, 12.0, FMath::Max(12.0, static_cast<double>(Canvas->SizeY) - CardH - 12.0)),
@@ -1964,7 +1890,7 @@ void ACityHud::DrawHUD()
             : FString::Printf(TEXT("%s — %s"), *ActiveCardModel.Subtitle, *ActiveCardModel.Title);
         DrawPanelText(Canvas, Font, HeaderText, FLinearColor::White, CardRect.X + 16.0, CardRect.Y + 12.0, CardRect.Width - 62.0, CardRect.Y + HeaderH);
         const CityGames::FRect2D CloseRect{ CardRect.X + CardRect.Width - 36.0, CardRect.Y + 8.0, 28.0, 28.0 };
-        DrawButton(this, Canvas, Font, HitBoxCloseCard, CloseRect, TEXT("X"), true, HoveredHitBoxName == HitBoxCloseCard, SrgbLinear(140, 48, 44), SrgbLinear(245, 200, 196));
+        DrawButton(this, Canvas, Font, HitBoxCloseCardX, CloseRect, TEXT("X"), true, HoveredHitBoxName == HitBoxCloseCardX, SrgbLinear(140, 48, 44), SrgbLinear(245, 200, 196));
 
         const FLinearColor DarkInk = SrgbLinear(34, 42, 56);
         const FLinearColor MutedInk = SrgbLinear(96, 104, 118);
@@ -2029,16 +1955,45 @@ void ACityHud::DrawHUD()
         else // ChanceCard / CommunityChest
         {
             const CityGames::FRect2D EmblemRect{ CardRect.X + CardRect.Width * 0.5 - 38.0, BodyTop + 2.0, 76.0, 76.0 };
-            if (UTexture2D* ChanceIcon = GetOrLoadUiIcon(TEXT("icon_notif_chance.png")))
+            if (UTexture2D* ChanceIcon = GetOrLoadUiIcon(ActiveCardModel.bIsCommunityChest ? TEXT("icon_card_community_emblem.png") : TEXT("icon_card_chance_emblem.png")))
             {
                 DrawUiIconTexture(Canvas, ChanceIcon, EmblemRect.X, EmblemRect.Y, EmblemRect.Width, EmblemRect.Height);
             }
             else
             {
                 FillSolidRect(Canvas, EmblemRect.X, EmblemRect.Y, EmblemRect.Width, EmblemRect.Height, HeaderCol);
-                DrawPanelText(Canvas, Font, ActiveCardModel.bIsCommunityChest ? TEXT("KF") : TEXT("?"), FLinearColor::White, EmblemRect.X + 28.0, EmblemRect.Y + 26.0, 40.0, EmblemRect.Y + 60.0);
+                DrawPanelText(Canvas, Font, ActiveCardModel.bIsCommunityChest ? TEXT("TK") : TEXT("?"), FLinearColor::White, EmblemRect.X + 28.0, EmblemRect.Y + 26.0, 40.0, EmblemRect.Y + 60.0);
             }
-            DrawPanelText(Canvas, Font, ActiveCardModel.CardBody, DarkInk, CardRect.X + 22.0, BodyTop + 88.0, CardRect.Width - 44.0, BtnY - 8.0);
+            const double TextWidth = CardRect.Width - 44.0;
+            double TextY = BodyTop + 86.0;
+            if (!ActiveCardModel.EffectLabel.IsEmpty())
+            {
+                const CityGames::FRect2D Badge{CardRect.X + 22.0, TextY, FMath::Min(152.0, TextWidth), 25.0};
+                FillSolidRect(Canvas, Badge.X, Badge.Y, Badge.Width, Badge.Height, ActiveCardModel.EffectColor);
+                DrawPanelText(Canvas, Font, ActiveCardModel.EffectLabel, FLinearColor::White, Badge.X + 9.0, Badge.Y + 4.0, Badge.Width - 18.0, Badge.Y + Badge.Height);
+                TextY += 31.0;
+            }
+            TArray<FString> Words;
+            ActiveCardModel.CardBody.ParseIntoArrayWS(Words);
+            FString Line;
+            for (const FString& Word : Words)
+            {
+                const FString Candidate = Line.IsEmpty() ? Word : Line + TEXT(" ") + Word;
+                float MeasuredWidth = 0.0f;
+                float MeasuredHeight = 0.0f;
+                Canvas->TextSize(Font, Candidate, MeasuredWidth, MeasuredHeight);
+                if (!Line.IsEmpty() && MeasuredWidth > TextWidth)
+                {
+                    DrawPanelText(Canvas, Font, Line, DarkInk, CardRect.X + 22.0, TextY, TextWidth, BtnY - 8.0);
+                    TextY += FMath::Max(16.0, static_cast<double>(MeasuredHeight) + 3.0);
+                    Line = Word;
+                }
+                else
+                {
+                    Line = Candidate;
+                }
+            }
+            DrawPanelText(Canvas, Font, Line, DarkInk, CardRect.X + 22.0, TextY, TextWidth, BtnY - 8.0);
             const double OkW = FMath::Min(180.0, CardRect.Width - 40.0);
             DrawButton(this, Canvas, Font, HitBoxCloseCard, { CardRect.X + (CardRect.Width - OkW) * 0.5, BtnY, OkW, BtnH }, TEXT("Tamam"), true, HoveredHitBoxName == HitBoxCloseCard, SrgbLinear(33, 150, 243), SrgbLinear(25, 118, 210));
         }
@@ -2052,7 +2007,7 @@ void ACityHud::DrawHUD()
             ActiveModalRect.X = Zones.ModalDialogZone.X + (Zones.ModalDialogZone.Width - ActiveModalRect.Width) * 0.5;
             ActiveModalRect.Height = LineStep * 2.0 + Pad * 2.5;
         }
-        DrawPanelRect(Canvas, ActiveModalRect, ModalBg, ModalBorder);
+        DrawCreamCardFrame(Canvas, ActiveModalRect, SrgbLinear(39, 96, 108), LineStep + Pad);
         const double ModalMaxW = ActiveModalRect.Width - Pad * 2.0;
         const double ModalMaxY = ActiveModalRect.Y + ActiveModalRect.Height - Pad;
         double ModalY = ActiveModalRect.Y + Pad;
@@ -2065,7 +2020,7 @@ void ACityHud::DrawHUD()
                 Canvas,
                 Font,
                 FString::Printf(TEXT("Tema: %s (Türkiye yakında)"), ActiveMonopolySnapshot.Theme == ECityBoardTheme::Europe ? TEXT("Avrupa") : TEXT("Dünya Turu")),
-                TextPrimary,
+                SrgbLinear(34, 42, 56),
                 ActiveModalRect.X + Pad,
                 ModalY,
                 ModalMaxW,
@@ -2089,7 +2044,7 @@ void ACityHud::DrawHUD()
                 Canvas,
                 Font,
                 FString::Printf(TEXT("Kare #%d | En Yüksek: %d (P%d)"), ActiveMonopolySnapshot.ActiveAuction.TileIndex, ActiveMonopolySnapshot.ActiveAuction.HighestBid, ActiveMonopolySnapshot.ActiveAuction.HighestBidderId),
-                TextPrimary,
+                SrgbLinear(34, 42, 56),
                 ActiveModalRect.X + Pad,
                 ModalY,
                 ModalMaxW,
@@ -2113,7 +2068,7 @@ void ACityHud::DrawHUD()
                 Canvas,
                 Font,
                 FString::Printf(TEXT("Borçlu: P%d | Tutar: %d | %s"), ActiveMonopolySnapshot.PendingDebt.DebtorPlayerId, ActiveMonopolySnapshot.PendingDebt.AmountOwed, *ActiveMonopolySnapshot.PendingDebt.Reason),
-                TextPrimary,
+                SrgbLinear(34, 42, 56),
                 ActiveModalRect.X + Pad,
                 ModalY,
                 ModalMaxW,
@@ -2137,7 +2092,7 @@ void ACityHud::DrawHUD()
                 Canvas,
                 Font,
                 ActiveMonopolySnapshot.LocalActions.bCanManageAssets ? TEXT("[BİNA KUR] [İPOTEK] [TAKAS] [TURU BİTİR]") : TEXT("Aktif oyuncu turunu yönetiyor..."),
-                TextPrimary,
+                SrgbLinear(34, 42, 56),
                 ActiveModalRect.X + Pad,
                 ModalY,
                 ModalMaxW,
@@ -2148,7 +2103,7 @@ void ACityHud::DrawHUD()
             DrawPanelText(Canvas, Font, TEXT("KİRA BİLDİRİMİ"), TextAccent, ActiveModalRect.X + Pad, ModalY, ModalMaxW, ModalMaxY);
             ModalY += LineStep;
             const FString& DisplayRentText = RentModalMessage.IsEmpty() ? BannerMessage : RentModalMessage;
-            DrawPanelText(Canvas, Font, DisplayRentText, TextPrimary, ActiveModalRect.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+            DrawPanelText(Canvas, Font, DisplayRentText, SrgbLinear(34, 42, 56), ActiveModalRect.X + Pad, ModalY, ModalMaxW, ModalMaxY);
         }
     }
 
@@ -2190,13 +2145,13 @@ void ACityHud::DrawHUD()
         const bool bNarrowView = Canvas->SizeX < 900.0f;
         const double MaxPillW = FMath::Min(440.0, static_cast<double>(Canvas->SizeX) * (bNarrowView ? 0.88 : 0.46));
         const double PillH = 30.0;
-        double ToastY = bNarrowView ? (0.20 * static_cast<double>(Canvas->SizeY) + 40.0) : 10.0;
+        double ToastY = bNarrowView ? (0.20 * static_cast<double>(Canvas->SizeY) + 40.0) : 50.0;
         const int32 MaxToasts = bNarrowView ? 2 : CityGames::MaxToastNotifications;
         for (int32 i = 0; i < ActiveToasts.Num() && i < MaxToasts; ++i)
         {
             const FCityToastMessage& Toast = ActiveToasts[i];
             UTexture2D* ToastIcon = GetOrLoadUiIcon(GetToastIconFileName(Toast.Kind));
-            const double IconW = ToastIcon ? 22.0 : 0.0;
+            const double IconW = 22.0;
             float Tw = 0.0f, Th = 0.0f;
             if (Font)
             {
@@ -2205,7 +2160,7 @@ void ACityHud::DrawHUD()
             const double PillW = FMath::Clamp(static_cast<double>(Tw) + 34.0 + IconW + (ToastIcon ? 6.0 : 0.0), 160.0, MaxPillW);
             const double PillX = (static_cast<double>(Canvas->SizeX) - PillW) * 0.5;
             const FLinearColor Accent = GetToastAccentColor(Toast.Kind);
-            FillSolidRect(Canvas, PillX, ToastY, PillW, PillH, SrgbLinear(20, 30, 44, 232));
+            DrawPanelRect(Canvas, {PillX, ToastY, PillW, PillH}, SrgbLinear(25, 42, 51, 242), SrgbLinear(85, 119, 125));
             FillSolidRect(Canvas, PillX, ToastY, 5.0, PillH, Accent);
             FillSolidRect(Canvas, PillX, ToastY + PillH - 1.0, PillW, 1.0, SrgbLinear(112, 148, 184, 180));
             double TextX = PillX + 12.0;
@@ -2213,6 +2168,10 @@ void ACityHud::DrawHUD()
             {
                 DrawUiIconTexture(Canvas, ToastIcon, TextX, ToastY + (PillH - IconW) * 0.5, IconW, IconW);
                 TextX += IconW + 6.0;
+            }
+            if (!ToastIcon) {
+                FillSolidRect(Canvas, TextX, ToastY + 11.0, 8.0, 8.0, Accent);
+                TextX += 14.0;
             }
             DrawPanelText(Canvas, Font, Toast.Text, FLinearColor(0.96f, 0.98f, 1.0f, 1.0f), TextX, ToastY + 7.0, PillW - (TextX - PillX) - 10.0, ToastY + PillH);
             ToastY += PillH + 5.0;
