@@ -6,6 +6,9 @@ $client = Get-Content -LiteralPath (Join-Path $source 'cu10-lan-client-log.txt')
 Assert-CityLanReport $sample 'host'
 Assert-CityLanReport $client 'client'
 Assert-CityLanReport ($sample.Replace('[LanHost]', '[Other name]')) 'renamed'
+Assert-CityLanReport ([char]0xFEFF + $sample) 'utf8-bom'
+Assert-CityLanReport ($sample + "`n") 'trailing-lf'
+Assert-CityLanReport ($sample + "`r`n") 'trailing-crlf'
 $cases = @(
     $sample.Replace('Bakiye=652', 'Bakiye=651'),
     $sample.Replace('Kare 3 -> Oyuncu 0', 'Kare 3 -> Oyuncu 1'),
@@ -15,7 +18,13 @@ $cases = @(
     $sample.Replace('Zar=(1,1)', 'Zar=(2,2)'),
     $sample.Replace('Owners=[-1,', 'Owners=[0,'),
     ($sample -split 'Tur 3 \|')[0],
-    ''
+    '',
+    $sample.Replace('P0 [LanHost] | Kare=', 'P0 | Kare='),
+    $sample.Replace(' | Bilgi: ', ' - Bilgi: '),
+    $sample.Replace(' | Liman Yolu mulku 60 karsiliginda satin alindi.', ''),
+    $sample.Replace(' | Liman Yolu mulku 60 karsiliginda satin alindi.', ' |    '),
+    $sample.Replace("`nP1 [", "`n`nP1 ["),
+    ($sample + "`r`n`r`n")
 )
 foreach ($case in $cases) {
     try { Assert-CityLanReport $case 'test' }
@@ -25,4 +34,4 @@ foreach ($case in $cases) {
     }
     throw 'Malformed report was accepted'
 }
-Write-Output "CU10 checks passed: 3 valid, $($cases.Count) invalid."
+Write-Output "CU10 checks passed: 6 valid, $($cases.Count) invalid."
