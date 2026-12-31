@@ -52,6 +52,24 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|State")
     TArray<FCityTurnLogEntry> TurnLog;
 
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|Monopoly")
+    bool bMonopolyModeActive = false;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|Monopoly")
+    FCityMonopolyLobbyConfig MonopolyLobbyConfig;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|Monopoly")
+    FCityMonopolyHudSnapshot MonopolySnapshot;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|Monopoly")
+    TArray<FCityMonopolyVisualEvent> RecentVisualEvents;
+
+    UFUNCTION(NetMulticast, Reliable)
+    void MulticastMonopolyVisualEvents(const TArray<FCityMonopolyVisualEvent>& Events);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Monopoly")
+    FCityMonopolyHudSnapshot BuildLocalMonopolyHudSnapshot(int32 ViewingPlayerId) const;
+
     UFUNCTION(BlueprintPure, Category = "CityGames|State")
     FString ExportTurnLogReport() const;
 

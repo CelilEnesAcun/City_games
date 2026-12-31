@@ -76,6 +76,81 @@ public:
     UFUNCTION(Server, Reliable)
     void ServerStartLanMatch(int32 InitialBalance, int32 MaxTurns);
 
+    UFUNCTION(Server, Reliable)
+    void ServerConfigureMonopolyLobby(const FCityMonopolyLobbyConfig& Config);
+
+    UFUNCTION(Server, Reliable)
+    void ServerStartMonopolyMatch();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyRollDice();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyPayJailBail();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyUseFreeJailCard();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyPurchaseDecision(bool bWantsToBuy);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyAuctionBid(int32 Amount);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyAuctionPass();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyBuildProperty(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyDowngradeProperty(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolySellPropertyToBank(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyMortgageProperty(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyUnmortgageProperty(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyTransferCashToTeammate(int32 ToPlayerId, int32 Amount);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolySettlePendingDebt();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyDeclareBankruptcy();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyEndTurn();
+
+    UFUNCTION(Exec)
+    void CityMonopolyDemo(int32 PlayerCount = 4, bool bEuropeTheme = false, bool bTeams2v2 = false, bool bAuctions = true);
+
+    UFUNCTION(Exec)
+    void CityMonopolyRoll();
+
+    UFUNCTION(Exec)
+    void CityMonopolyBuy();
+
+    UFUNCTION(Exec)
+    void CityMonopolyPass();
+
+    UFUNCTION(Exec)
+    void CityMonopolyBid(int32 Amount);
+
+    UFUNCTION(Exec)
+    void CityMonopolyAuctionPass();
+
+    UFUNCTION(Exec)
+    void CityMonopolyBuild(int32 TileIndex);
+
+    UFUNCTION(Exec)
+    void CityMonopolyEndTurn();
+
     UFUNCTION(Exec)
     void CityStartMatch(int32 InitialBalance = 1500, int32 MaxTurns = 40);
 

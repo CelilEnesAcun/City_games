@@ -153,6 +153,7 @@ void ABoardGenerator::BeginPlay()
 
 void ABoardGenerator::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    ClearTileBuildingsAndMarkers();
     ClearCityLandmarks();
     ClearVisualPawns();
     Super::EndPlay(EndPlayReason);
@@ -160,6 +161,7 @@ void ABoardGenerator::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ABoardGenerator::Destroyed()
 {
+    ClearTileBuildingsAndMarkers();
     ClearCityLandmarks();
     ClearVisualPawns();
     Super::Destroyed();
@@ -693,6 +695,323 @@ void ABoardGenerator::RebuildCityLandmarks()
     for (const int32 Key : StaleLabels)
     {
         CityLabelComponents.Remove(Key);
+    }
+}
+
+void ABoardGenerator::ClearTileBuildingsAndMarkers()
+{
+    for (auto& Pair : TileBuildingComponents)
+    {
+        if (Pair.Value && IsValid(Pair.Value))
+        {
+            Pair.Value->DestroyComponent();
+        }
+    }
+    TileBuildingComponents.Empty();
+    TileBuildingMaterials.Empty();
+    TileBuildingTiers.Empty();
+
+    for (auto& Pair : TileMortgageMarkers)
+    {
+        if (Pair.Value && IsValid(Pair.Value))
+        {
+            Pair.Value->DestroyComponent();
+        }
+    }
+    TileMortgageMarkers.Empty();
+    MortgagedTiles.Empty();
+}
+
+UStaticMesh* ABoardGenerator::ResolveCityLandmarkForThemeTile(int32 TileIndex) const
+{
+    if (CurrentTheme == ECityBoardTheme::WorldTour)
+    {
+        if (TileIndex == 19) return CachedCityMeshIstanbul.Get();
+        if (TileIndex == 32) return CachedCityMeshParis.Get();
+        if (TileIndex == 34) return CachedCityMeshLondra.Get();
+    }
+    else if (CurrentTheme == ECityBoardTheme::Europe)
+    {
+        if (TileIndex == 34) return CachedCityMeshParis.Get();
+        if (TileIndex == 39) return CachedCityMeshLondra.Get();
+    }
+    return nullptr;
+}
+
+void ABoardGenerator::SetBoardTheme(ECityBoardTheme NewTheme)
+{
+    if (CurrentTheme == NewTheme)
+    {
+        return;
+    }
+    CurrentTheme = NewTheme;
+    for (const auto& Pair : TileBuildingTiers)
+    {
+        if (Pair.Value == ECityBuildingTier::Skyscraper)
+        {
+            UpdateTileBuildingVisual(Pair.Key, Pair.Value);
+        }
+    }
+}
+
+ECityBuildingTier ABoardGenerator::GetTileBuildingTier(int32 TileIndex) const
+{
+    if (const ECityBuildingTier* Found = TileBuildingTiers.Find(TileIndex))
+    {
+        return *Found;
+    }
+    return ECityBuildingTier::Land;
+}
+
+bool ABoardGenerator::IsTileMortgaged(int32 TileIndex) const
+{
+    return MortgagedTiles.Contains(TileIndex);
+}
+
+void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTier NewTier)
+{
+    TileBuildingTiers.Add(TileIndex, NewTier);
+    if (NewTier == ECityBuildingTier::Land)
+    {
+        if (TObjectPtr<UStaticMeshComponent>* Existing = TileBuildingComponents.Find(TileIndex))
+        {
+            if (*Existing && IsValid(*Existing))
+            {
+                (*Existing)->DestroyComponent();
+            }
+            TileBuildingComponents.Remove(TileIndex);
+        }
+        TileBuildingMaterials.Remove(TileIndex);
+        return;
+    }
+
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = TileSize;
+    Config.TileHeight = TileHeight;
+    Config.BaseThickness = BaseThickness;
+    Config.AspectRatio = AspectRatio;
+    const auto CenterOpt = CityGames::TileIndexToWorldCenter(TileIndex, Config);
+    const auto GridOpt = CityGames::GetTilePosition(TileIndex);
+    if (!CenterOpt.has_value() || !GridOpt.has_value())
+    {
+        return;
+    }
+
+    UStaticMesh* LandmarkMesh = (NewTier == ECityBuildingTier::Skyscraper) ? ResolveCityLandmarkForThemeTile(TileIndex) : nullptr;
+    UStaticMesh* CubeMesh = CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
+    UStaticMesh* ChosenMesh = LandmarkMesh ? LandmarkMesh : CubeMesh;
+    if (!ChosenMesh)
+    {
+        return;
+    }
+
+    UStaticMeshComponent* Comp = nullptr;
+    if (TObjectPtr<UStaticMeshComponent>* Existing = TileBuildingComponents.Find(TileIndex))
+    {
+        if (*Existing && IsValid(*Existing))
+        {
+            Comp = Existing->Get();
+        }
+    }
+    if (!Comp)
+    {
+        const FName BaseName(*FString::Printf(TEXT("TileBuilding_%d"), TileIndex));
+        const FName UniqueName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), BaseName);
+        Comp = NewObject<UStaticMeshComponent>(this, UniqueName);
+        if (Comp)
+        {
+            Comp->SetupAttachment(SceneRoot);
+            Comp->SetMobility(EComponentMobility::Movable);
+            Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Comp->RegisterComponent();
+            TileBuildingComponents.Add(TileIndex, Comp);
+        }
+    }
+    if (!Comp)
+    {
+        return;
+    }
+
+    // Offset to the outer rim of the tile so the center pawn footprint (radius 22 cm) remains unobstructed.
+    double DirX = 0.0;
+    double DirY = 0.0;
+    if (GridOpt->X == 0) DirX = -1.0;
+    else if (GridOpt->X == 10) DirX = 1.0;
+    if (GridOpt->Y == 0) DirY = -1.0;
+    else if (GridOpt->Y == 10) DirY = 1.0;
+    if (DirX == 0.0 && DirY == 0.0) DirX = 1.0;
+
+    const double RimOffset = 0.31 * TileSize;
+    Comp->SetStaticMesh(ChosenMesh);
+
+    if (LandmarkMesh)
+    {
+        const double ScaleRatio = 0.85 * (TileSize / 200.0);
+        const float YawDeg = (DirX > 0.0) ? 180.0f : ((DirX < 0.0) ? 0.0f : ((DirY > 0.0) ? -90.0f : 90.0f));
+        Comp->SetRelativeLocation(FVector(CenterOpt->X + DirX * RimOffset, CenterOpt->Y + DirY * RimOffset, TileHeight));
+        Comp->SetRelativeRotation(FRotator(0.0f, YawDeg, 0.0f));
+        Comp->SetRelativeScale3D(FVector(ScaleRatio));
+        Comp->EmptyOverrideMaterials();
+    }
+    else
+    {
+        double SizeXY = 0.24 * (TileSize / 200.0);
+        double HeightZ = 0.28 * (TileSize / 200.0);
+        FLinearColor TierColor(0.18f, 0.72f, 0.36f); // House: emerald
+        if (NewTier == ECityBuildingTier::Apartment)
+        {
+            SizeXY = 0.32 * (TileSize / 200.0);
+            HeightZ = 0.50 * (TileSize / 200.0);
+            TierColor = FLinearColor(0.22f, 0.52f, 0.88f); // Apartment: cobalt
+        }
+        else if (NewTier == ECityBuildingTier::Complex)
+        {
+            SizeXY = 0.40 * (TileSize / 200.0);
+            HeightZ = 0.72 * (TileSize / 200.0);
+            TierColor = FLinearColor(0.84f, 0.46f, 0.18f); // Complex: amber
+        }
+        else if (NewTier == ECityBuildingTier::Skyscraper)
+        {
+            SizeXY = 0.42 * (TileSize / 200.0);
+            HeightZ = 1.05 * (TileSize / 200.0);
+            TierColor = FLinearColor(0.92f, 0.78f, 0.28f); // Fallback skyscraper: gold
+        }
+
+        const double HalfHeightCm = HeightZ * BasicCubeSizeCm * 0.5;
+        Comp->SetRelativeLocation(FVector(CenterOpt->X + DirX * RimOffset, CenterOpt->Y + DirY * RimOffset, TileHeight + HalfHeightCm));
+        Comp->SetRelativeRotation(FRotator::ZeroRotator);
+        Comp->SetRelativeScale3D(FVector(SizeXY, SizeXY, HeightZ));
+
+        if (UMaterialInterface* BaseShapeMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath))
+        {
+            TObjectPtr<UMaterialInstanceDynamic>& Slot = TileBuildingMaterials.FindOrAdd(TileIndex);
+            if (!Slot)
+            {
+                Slot = UMaterialInstanceDynamic::Create(BaseShapeMat, this);
+            }
+            if (Slot)
+            {
+                Slot->SetVectorParameterValue(TEXT("Color"), TierColor);
+                Comp->SetMaterial(0, Slot);
+            }
+        }
+    }
+}
+
+void ABoardGenerator::UpdateTileMortgageVisual(int32 TileIndex, bool bMortgaged)
+{
+    if (!bMortgaged)
+    {
+        MortgagedTiles.Remove(TileIndex);
+        if (TObjectPtr<UStaticMeshComponent>* Existing = TileMortgageMarkers.Find(TileIndex))
+        {
+            if (*Existing && IsValid(*Existing))
+            {
+                (*Existing)->DestroyComponent();
+            }
+            TileMortgageMarkers.Remove(TileIndex);
+        }
+        return;
+    }
+
+    MortgagedTiles.Add(TileIndex);
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = TileSize;
+    Config.TileHeight = TileHeight;
+    Config.BaseThickness = BaseThickness;
+    Config.AspectRatio = AspectRatio;
+    const auto CenterOpt = CityGames::TileIndexToWorldCenter(TileIndex, Config);
+    UStaticMesh* CubeMesh = CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
+    if (!CenterOpt.has_value() || !CubeMesh)
+    {
+        return;
+    }
+
+    UStaticMeshComponent* Marker = nullptr;
+    if (TObjectPtr<UStaticMeshComponent>* Existing = TileMortgageMarkers.Find(TileIndex))
+    {
+        if (*Existing && IsValid(*Existing))
+        {
+            Marker = Existing->Get();
+        }
+    }
+    if (!Marker)
+    {
+        const FName BaseName(*FString::Printf(TEXT("MortgageMarker_%d"), TileIndex));
+        const FName UniqueName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), BaseName);
+        Marker = NewObject<UStaticMeshComponent>(this, UniqueName);
+        if (Marker)
+        {
+            Marker->SetupAttachment(SceneRoot);
+            Marker->SetMobility(EComponentMobility::Movable);
+            Marker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Marker->SetStaticMesh(CubeMesh);
+            if (UMaterialInterface* BaseShapeMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath))
+            {
+                if (UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(BaseShapeMat, this))
+                {
+                    Mat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.35f, 0.36f, 0.40f));
+                    Marker->SetMaterial(0, Mat);
+                }
+            }
+            Marker->RegisterComponent();
+            TileMortgageMarkers.Add(TileIndex, Marker);
+        }
+    }
+    if (Marker)
+    {
+        Marker->SetRelativeLocation(FVector(CenterOpt->X, CenterOpt->Y, TileHeight + 1.5));
+        Marker->SetRelativeScale3D(FVector(0.86 * (TileSize / 200.0), 0.86 * (TileSize / 200.0), 0.02));
+    }
+}
+
+void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisualEvent>& Events)
+{
+    for (const FCityMonopolyVisualEvent& Ev : Events)
+    {
+        if (Ev.Seq > 0 && Ev.Seq <= LastProcessedVisualEventSeq)
+        {
+            continue;
+        }
+        if (Ev.Seq > LastProcessedVisualEventSeq)
+        {
+            LastProcessedVisualEventSeq = Ev.Seq;
+        }
+
+        switch (Ev.Kind)
+        {
+        case ECityMonopolyVisualEventKind::BuildingConstructed:
+            UpdateTileBuildingVisual(Ev.TileIndex, Ev.NewTier);
+            break;
+        case ECityMonopolyVisualEventKind::BuildingDestroyed:
+            UpdateTileBuildingVisual(Ev.TileIndex, Ev.NewTier);
+            break;
+        case ECityMonopolyVisualEventKind::PropertyMortgaged:
+            UpdateTileMortgageVisual(Ev.TileIndex, true);
+            break;
+        case ECityMonopolyVisualEventKind::PropertyUnmortgaged:
+        case ECityMonopolyVisualEventKind::PropertySoldToBank:
+            UpdateTileMortgageVisual(Ev.TileIndex, false);
+            if (Ev.Kind == ECityMonopolyVisualEventKind::PropertySoldToBank)
+            {
+                UpdateTileBuildingVisual(Ev.TileIndex, ECityBuildingTier::Land);
+            }
+            break;
+        case ECityMonopolyVisualEventKind::CardDrawn:
+            LastDrawnCardId = Ev.CardId;
+            UE_LOG(LogTemp, Log, TEXT("ABoardGenerator CardDrawn id=%d msg=%s"), Ev.CardId, *Ev.Message);
+            break;
+        case ECityMonopolyVisualEventKind::PawnMoved:
+        case ECityMonopolyVisualEventKind::PassedStart:
+        case ECityMonopolyVisualEventKind::PlayerJailed:
+            if (TObjectPtr<ACityPawn>* PawnPtr = VisualPawns.Find(Ev.PrimaryPlayerId); PawnPtr && *PawnPtr && IsValid(*PawnPtr))
+            {
+                (*PawnPtr)->PlaceOnBoardTile(this, Ev.TileIndex, 0, 1);
+            }
+            break;
+        default:
+            break;
+        }
     }
 }
 

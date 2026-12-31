@@ -56,6 +56,15 @@ public:
     UPROPERTY(BlueprintReadOnly, Category = "CityGames|UI")
     int32 ActivePlayerId = -1;
 
+    UPROPERTY(BlueprintReadOnly, Category = "CityGames|Monopoly")
+    FCityMonopolyHudSnapshot ActiveMonopolySnapshot;
+
+    UPROPERTY(BlueprintReadOnly, Category = "CityGames|Monopoly")
+    FString LastCardDrawnBanner;
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
+    void ApplyMonopolySnapshot(const FCityMonopolyHudSnapshot& Snapshot);
+
     virtual void DrawHUD() override;
     void SyncFromGameState();
 

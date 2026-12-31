@@ -66,6 +66,24 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Board")
     void ClearCityLandmarks();
 
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
+    void SetBoardTheme(ECityBoardTheme NewTheme);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
+    void ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisualEvent>& Events);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Monopoly")
+    ECityBuildingTier GetTileBuildingTier(int32 TileIndex) const;
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Monopoly")
+    bool IsTileMortgaged(int32 TileIndex) const;
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Monopoly")
+    int32 GetLastDrawnCardId() const { return LastDrawnCardId; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Monopoly")
+    ECityBoardTheme GetBoardTheme() const { return CurrentTheme; }
+
     UFUNCTION(BlueprintPure, Category = "Board")
     int32 GetCityLandmarkCount() const { return CityLandmarkComponents.Num(); }
 
@@ -122,6 +140,21 @@ public:
     TMap<int32, TObjectPtr<UTextRenderComponent>> CityLabelComponents;
 
     UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UStaticMeshComponent>> TileBuildingComponents;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UMaterialInstanceDynamic>> TileBuildingMaterials;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UStaticMeshComponent>> TileMortgageMarkers;
+
+    UPROPERTY(Transient)
+    TMap<int32, ECityBuildingTier> TileBuildingTiers;
+
+    UPROPERTY(Transient)
+    TSet<int32> MortgagedTiles;
+
+    UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> BaseMaterial;
 
     UPROPERTY(Transient)
@@ -176,6 +209,13 @@ private:
     bool bHasShowcasePawns = false;
     bool bShowcaseFiveOnSameTile = false;
     bool bCityMeshFallbackAttempted[3] = { false, false, false };
+    ECityBoardTheme CurrentTheme = ECityBoardTheme::WorldTour;
+    int64 LastProcessedVisualEventSeq = 0;
+    int32 LastDrawnCardId = -1;
     int32 LastCameraViewportWidth = 0;
     int32 LastCameraViewportHeight = 0;
+    void ClearTileBuildingsAndMarkers();
+    void UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTier NewTier);
+    void UpdateTileMortgageVisual(int32 TileIndex, bool bMortgaged);
+    UStaticMesh* ResolveCityLandmarkForThemeTile(int32 TileIndex) const;
 };

@@ -1,13 +1,17 @@
 #include "Game/CityGameMode.h"
 
+#include "Board/BoardGenerator.h"
+#include "Engine/World.h"
 #include "Game/CityGameState.h"
 #include "Game/CityPlayerController.h"
 #include "Game/CityPlayerState.h"
 #include "GameFramework/GameSession.h"
+#include "Kismet/GameplayStatics.h"
 #include "UI/CityHud.h"
 #include "CityDiceMovement.h"
 #include "CityEconomy.h"
 #include "CityGameRules.h"
+#include "CityMonopolySession.h"
 #include "CityTileData.h"
 #include "CityUiResults.h"
 
@@ -130,8 +134,15 @@ struct FCityAuthoritativeState
     }
 };
 
+struct FCityMonopolyRuntimeState
+{
+    bool bActive = false;
+    CityGames::FMonopolySession Session;
+};
+
 ACityGameMode::ACityGameMode()
     : AuthState(MakeUnique<FCityAuthoritativeState>())
+    , MonopolyState(MakeUnique<FCityMonopolyRuntimeState>())
 {
     GameStateClass = ACityGameState::StaticClass();
     PlayerStateClass = ACityPlayerState::StaticClass();
@@ -143,6 +154,7 @@ ACityGameMode::ACityGameMode()
 ACityGameMode::ACityGameMode(FVTableHelper& Helper)
     : Super(Helper)
     , AuthState(MakeUnique<FCityAuthoritativeState>())
+    , MonopolyState(MakeUnique<FCityMonopolyRuntimeState>())
 {
 }
 
@@ -1021,5 +1033,734 @@ void ACityGameMode::SyncToGameState()
         GS->PendingOffer.PurchasePrice = Tile.PurchasePrice;
         GS->PendingOffer.RentAmount = Tile.BaseRent;
         GS->PendingOffer.OwnerPlayerId = CityGames::UnownedTile;
+    }
+}
+
+namespace
+{
+    CityGames::EBoardTheme ToSharedTheme(ECityBoardTheme Theme)
+    {
+        switch (Theme)
+        {
+        case ECityBoardTheme::Europe:
+            return CityGames::EBoardTheme::Europe;
+        case ECityBoardTheme::Turkey:
+            return CityGames::EBoardTheme::Turkey;
+        case ECityBoardTheme::WorldTour:
+        default:
+            return CityGames::EBoardTheme::WorldTour;
+        }
+    }
+
+    ECityBoardTheme FromSharedTheme(CityGames::EBoardTheme Theme)
+    {
+        switch (Theme)
+        {
+        case CityGames::EBoardTheme::Europe:
+            return ECityBoardTheme::Europe;
+        case CityGames::EBoardTheme::Turkey:
+            return ECityBoardTheme::Turkey;
+        case CityGames::EBoardTheme::WorldTour:
+        default:
+            return ECityBoardTheme::WorldTour;
+        }
+    }
+
+    CityGames::EMatchPlayMode ToSharedPlayMode(ECityMatchPlayMode Mode)
+    {
+        return Mode == ECityMatchPlayMode::Teams2v2
+            ? CityGames::EMatchPlayMode::Teams2v2
+            : CityGames::EMatchPlayMode::FreeForAll;
+    }
+
+    ECityMatchPlayMode FromSharedPlayMode(CityGames::EMatchPlayMode Mode)
+    {
+        return Mode == CityGames::EMatchPlayMode::Teams2v2
+            ? ECityMatchPlayMode::Teams2v2
+            : ECityMatchPlayMode::FreeForAll;
+    }
+
+    ECityMatchPhase FromSharedSessionPhase(CityGames::EMonopolySessionPhase Phase)
+    {
+        switch (Phase)
+        {
+        case CityGames::EMonopolySessionPhase::InGame:
+            return ECityMatchPhase::InGame;
+        case CityGames::EMonopolySessionPhase::Finished:
+            return ECityMatchPhase::Finished;
+        case CityGames::EMonopolySessionPhase::Lobby:
+        default:
+            return ECityMatchPhase::Lobby;
+        }
+    }
+
+    ECityMonopolySubPhase FromSharedSubPhase(CityGames::EMonopolyTurnSubPhase SubPhase)
+    {
+        switch (SubPhase)
+        {
+        case CityGames::EMonopolyTurnSubPhase::WaitingForRoll:
+            return ECityMonopolySubPhase::WaitingForRoll;
+        case CityGames::EMonopolyTurnSubPhase::AwaitingBuyDecision:
+            return ECityMonopolySubPhase::AwaitingBuyDecision;
+        case CityGames::EMonopolyTurnSubPhase::AwaitingAuctionBids:
+            return ECityMonopolySubPhase::AwaitingAuctionBids;
+        case CityGames::EMonopolyTurnSubPhase::AwaitingDebtLiquidation:
+            return ECityMonopolySubPhase::AwaitingDebtLiquidation;
+        case CityGames::EMonopolyTurnSubPhase::PostMoveManagement:
+            return ECityMonopolySubPhase::PostMoveManagement;
+        case CityGames::EMonopolyTurnSubPhase::None:
+        default:
+            return ECityMonopolySubPhase::None;
+        }
+    }
+
+    ECityBuildingTier FromSharedBuildingTier(CityGames::EBuildingTier Tier)
+    {
+        switch (Tier)
+        {
+        case CityGames::EBuildingTier::House:
+            return ECityBuildingTier::House;
+        case CityGames::EBuildingTier::Apartment:
+            return ECityBuildingTier::Apartment;
+        case CityGames::EBuildingTier::Complex:
+            return ECityBuildingTier::Complex;
+        case CityGames::EBuildingTier::Skyscraper:
+            return ECityBuildingTier::Skyscraper;
+        case CityGames::EBuildingTier::Land:
+        default:
+            return ECityBuildingTier::Land;
+        }
+    }
+
+    ECityMonopolyVisualEventKind FromSharedEventKind(CityGames::EMonopolyVisualEventKind Kind)
+    {
+        return static_cast<ECityMonopolyVisualEventKind>(static_cast<uint8>(Kind));
+    }
+
+    FString StdUtf8ToFString(const std::string& Str)
+    {
+        return FString(UTF8_TO_TCHAR(Str.c_str()));
+    }
+
+    std::string FStringToStdUtf8(const FString& Str)
+    {
+        return std::string(TCHAR_TO_UTF8(*Str));
+    }
+
+    FCityMonopolyHudSnapshot ConvertMonopolySnapshot(const CityGames::FMonopolyHudSnapshot& Src, bool bActive)
+    {
+        FCityMonopolyHudSnapshot Dst;
+        Dst.bActive = bActive;
+        Dst.Phase = FromSharedSessionPhase(Src.Phase);
+        Dst.SubPhase = FromSharedSubPhase(Src.SubPhase);
+        Dst.Theme = FromSharedTheme(Src.Theme);
+        Dst.PlayMode = FromSharedPlayMode(Src.PlayMode);
+        Dst.ActivePlayerId = Src.ActivePlayerId;
+        Dst.CompletedTurns = Src.CompletedTurns;
+        Dst.RoundNumber = Src.RoundNumber;
+        Dst.MaxRounds = Src.MaxRounds;
+        Dst.LastDie1 = Src.LastDie1;
+        Dst.LastDie2 = Src.LastDie2;
+        Dst.PendingBuyTileIndex = Src.PendingBuyTileIndex;
+        Dst.PendingBuyPrice = Src.PendingBuyPrice;
+
+        Dst.PendingDebt.bActive = Src.PendingDebt.bActive;
+        Dst.PendingDebt.DebtorPlayerId = Src.PendingDebt.DebtorPlayerId;
+        Dst.PendingDebt.CreditorPlayerId = Src.PendingDebt.CreditorPlayerId;
+        Dst.PendingDebt.AmountOwed = Src.PendingDebt.AmountOwed;
+        Dst.PendingDebt.Reason = StdUtf8ToFString(Src.PendingDebt.ReasonTr);
+
+        Dst.ActiveAuction.bActive = Src.ActiveAuction.bActive;
+        Dst.ActiveAuction.TileIndex = Src.ActiveAuction.TileIndex;
+        Dst.ActiveAuction.HighestBidderId = Src.ActiveAuction.HighestBidderId;
+        Dst.ActiveAuction.HighestBid = Src.ActiveAuction.HighestBid;
+        for (int Id : Src.ActiveAuction.EligibleBidderIds)
+        {
+            Dst.ActiveAuction.EligibleBidderIds.Add(Id);
+        }
+        for (int Id : Src.ActiveAuction.PassedBidderIds)
+        {
+            Dst.ActiveAuction.PassedBidderIds.Add(Id);
+        }
+
+        Dst.bAuctionsEnabled = Src.bAuctionsEnabled;
+        Dst.WinnerPlayerId = Src.WinnerPlayerId;
+        Dst.WinningTeamId = Src.WinningTeamId;
+        Dst.LastBanner = StdUtf8ToFString(Src.LastBannerTr);
+
+        Dst.Players.Reserve(static_cast<int32>(Src.Players.size()));
+        for (const CityGames::FMonopolyPlayerHudView& P : Src.Players)
+        {
+            FCityMonopolyPlayerState OutP;
+            OutP.PlayerId = P.PlayerId;
+            OutP.DisplayName = StdUtf8ToFString(P.DisplayName);
+            OutP.TeamId = P.TeamId;
+            OutP.TileIndex = P.TileIndex;
+            OutP.Balance = P.Balance;
+            OutP.OwnedPropertyCount = P.OwnedPropertyCount;
+            OutP.NetWorth = static_cast<int64>(P.NetWorth64);
+            OutP.bIsHost = P.bIsHost;
+            OutP.bInJail = P.bInJail;
+            OutP.JailTurnsLeft = P.JailTurnsLeft;
+            OutP.FreeJailCards = P.FreeJailCards;
+            OutP.bBankrupt = P.bBankrupt;
+            OutP.bDisconnected = P.bDisconnected;
+            OutP.bIsActiveTurn = P.bIsActiveTurn;
+            Dst.Players.Add(MoveTemp(OutP));
+        }
+
+        Dst.Tiles.Reserve(static_cast<int32>(Src.Tiles.size()));
+        for (const CityGames::FMonopolyTileHudView& T : Src.Tiles)
+        {
+            FCityMonopolyTileState OutT;
+            OutT.TileIndex = T.TileIndex;
+            OutT.Name = TileNameToFString(T.Name);
+            OutT.GroupId = T.GroupId;
+            OutT.PurchasePrice = T.PurchasePrice;
+            OutT.BaseRent = T.BaseRent;
+            OutT.CurrentRent = T.CurrentRent;
+            OutT.OwnerPlayerId = T.OwnerPlayerId;
+            OutT.Tier = FromSharedBuildingTier(T.Tier);
+            OutT.bMortgaged = T.bMortgaged;
+            OutT.bCanBuild = T.bCanBuild;
+            OutT.NextUpgradeCost = T.NextUpgradeCost;
+            OutT.bCanDowngrade = T.bCanDowngrade;
+            Dst.Tiles.Add(MoveTemp(OutT));
+        }
+
+        Dst.LocalActions.bCanStartMatch = Src.LocalActions.bCanStartMatch;
+        Dst.LocalActions.bCanRoll = Src.LocalActions.bCanRoll;
+        Dst.LocalActions.bCanPayJailBail = Src.LocalActions.bCanPayJailBail;
+        Dst.LocalActions.bCanUseFreeJailCard = Src.LocalActions.bCanUseFreeJailCard;
+        Dst.LocalActions.bCanBuyPendingTile = Src.LocalActions.bCanBuyPendingTile;
+        Dst.LocalActions.bCanPassPendingTile = Src.LocalActions.bCanPassPendingTile;
+        Dst.LocalActions.bCanBidAuction = Src.LocalActions.bCanBidAuction;
+        Dst.LocalActions.bCanPassAuction = Src.LocalActions.bCanPassAuction;
+        Dst.LocalActions.bCanManageAssets = Src.LocalActions.bCanManageAssets;
+        Dst.LocalActions.bCanLiquidateAssets = Src.LocalActions.bCanLiquidateAssets;
+        Dst.LocalActions.bCanTransferCashToTeammate = Src.LocalActions.bCanTransferCashToTeammate;
+        Dst.LocalActions.bCanEndTurn = Src.LocalActions.bCanEndTurn;
+        Dst.LocalActions.bMustResolveDebt = Src.LocalActions.bMustResolveDebt;
+        Dst.LocalActions.bCanDeclareBankruptcy = Src.LocalActions.bCanDeclareBankruptcy;
+        return Dst;
+    }
+
+    FCityMonopolyVisualEvent ConvertVisualEvent(const CityGames::FMonopolyVisualEvent& Src)
+    {
+        FCityMonopolyVisualEvent Dst;
+        Dst.Seq = static_cast<int64>(Src.Seq);
+        Dst.Kind = FromSharedEventKind(Src.Kind);
+        Dst.PrimaryPlayerId = Src.PrimaryPlayerId;
+        Dst.SecondaryPlayerId = Src.SecondaryPlayerId;
+        Dst.TileIndex = Src.TileIndex;
+        Dst.Amount = Src.Amount;
+        Dst.NewTier = FromSharedBuildingTier(Src.NewTier);
+        Dst.CardId = Src.CardId;
+        Dst.Message = StdUtf8ToFString(Src.MessageTr);
+        return Dst;
+    }
+}
+
+bool ACityGameMode::IsMonopolyModeActive() const
+{
+    return MonopolyState && MonopolyState->bActive;
+}
+
+bool ACityGameMode::ConfigureMonopolyLobby(const FCityMonopolyLobbyConfig& Config, FString& OutError)
+{
+    OutError.Reset();
+    if (!MonopolyState)
+    {
+        OutError = TEXT("Monopoly oturum durumu hazir degil.");
+        return false;
+    }
+
+    CityGames::FMonopolySessionLobbyConfig NativeConfig;
+    NativeConfig.Setup.Theme = ToSharedTheme(Config.Theme);
+    NativeConfig.Setup.PlayMode = ToSharedPlayMode(Config.PlayMode);
+    NativeConfig.Setup.InitialBalance = Config.InitialBalance;
+    NativeConfig.Setup.StartBonus = Config.PassStartBonus;
+    NativeConfig.Setup.MaxRounds = Config.MaxRounds;
+    NativeConfig.Setup.bEnablePropertyAuctions = Config.bEnablePropertyAuctions;
+    NativeConfig.Setup.TurnOrderSeed = static_cast<std::uint32_t>(FMath::Max(0, Config.TurnOrderSeed));
+    NativeConfig.Setup.DeckShuffleSeed = static_cast<std::uint32_t>(FMath::Max(0, Config.CardDeckSeed));
+    NativeConfig.bAllowUpcomingThemes = Config.bAllowUpcomingThemes;
+
+    std::string Err;
+    if (!MonopolyState->Session.ConfigureLobby(NativeConfig, Err))
+    {
+        OutError = StdUtf8ToFString(Err);
+        return false;
+    }
+
+    MonopolyState->bActive = true;
+    if (ACityGameState* GS = GetCityGameState())
+    {
+        GS->MonopolyLobbyConfig = Config;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::RegisterMonopolyPlayer(const FString& DisplayName, bool bAsHost, int32& OutPlayerId, FString& OutError)
+{
+    OutPlayerId = -1;
+    OutError.Reset();
+    if (!MonopolyState)
+    {
+        OutError = TEXT("Monopoly oturum durumu hazir degil.");
+        return false;
+    }
+
+    std::string Err;
+    int AssignedId = -1;
+    if (!MonopolyState->Session.RegisterPlayer(FStringToStdUtf8(DisplayName), bAsHost, AssignedId, Err))
+    {
+        OutError = StdUtf8ToFString(Err);
+        return false;
+    }
+
+    OutPlayerId = AssignedId;
+    MonopolyState->bActive = true;
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::UnregisterMonopolyPlayer(int32 PlayerId)
+{
+    if (!MonopolyState || !MonopolyState->Session.UnregisterPlayer(PlayerId))
+    {
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::StartMonopolyMatch(int32 RequestingPlayerId, FString& OutError)
+{
+    OutError.Reset();
+    if (!MonopolyState)
+    {
+        OutError = TEXT("Monopoly oturum durumu hazir degil.");
+        return false;
+    }
+
+    std::string Err;
+    if (!MonopolyState->Session.StartMatch(RequestingPlayerId, Err))
+    {
+        OutError = StdUtf8ToFString(Err);
+        return false;
+    }
+
+    MonopolyState->bActive = true;
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::StartMonopolyDemoMatch(
+    ECityBoardTheme Theme,
+    int32 PlayerCount,
+    bool bEnableAuctions,
+    ECityMatchPlayMode PlayMode,
+    FString& OutError)
+{
+    OutError.Reset();
+    if (!MonopolyState)
+    {
+        OutError = TEXT("Monopoly oturum durumu hazir degil.");
+        return false;
+    }
+
+    const int32 ClampedCount = FMath::Clamp(PlayerCount, 2, 5);
+    MonopolyState->Session = CityGames::FMonopolySession();
+    MonopolyState->bActive = true;
+
+    FCityMonopolyLobbyConfig Config;
+    Config.Theme = Theme;
+    Config.PlayMode = PlayMode;
+    Config.InitialBalance = 1500;
+    Config.PassStartBonus = 200;
+    Config.MaxRounds = 40;
+    Config.bEnablePropertyAuctions = bEnableAuctions;
+    Config.TurnOrderSeed = 42;
+    Config.CardDeckSeed = 99;
+    Config.bAllowUpcomingThemes = false;
+    if (!ConfigureMonopolyLobby(Config, OutError))
+    {
+        return false;
+    }
+
+    const TCHAR* DemoNames[5] = { TEXT("Furkan"), TEXT("Cüneyt"), TEXT("Celil"), TEXT("Ayşe"), TEXT("Mehmet") };
+    int32 HostId = -1;
+    for (int32 i = 0; i < ClampedCount; ++i)
+    {
+        int32 OutId = -1;
+        if (!RegisterMonopolyPlayer(DemoNames[i], i == 0, OutId, OutError))
+        {
+            return false;
+        }
+        if (i == 0)
+        {
+            HostId = OutId;
+        }
+    }
+
+    return StartMonopolyMatch(HostId, OutError);
+}
+
+bool ACityGameMode::HandleMonopolyRollDice(int32 PlayerId, int32 DeterministicDie1, int32 DeterministicDie2, FString& OutError)
+{
+    OutError.Reset();
+    if (!MonopolyState || !MonopolyState->bActive)
+    {
+        OutError = TEXT("Monopoly modu aktif degil.");
+        return false;
+    }
+
+    const int32 D1 = (DeterministicDie1 >= 1 && DeterministicDie1 <= 6) ? DeterministicDie1 : FMath::RandRange(1, 6);
+    const int32 D2 = (DeterministicDie2 >= 1 && DeterministicDie2 <= 6) ? DeterministicDie2 : FMath::RandRange(1, 6);
+    std::string Err;
+    if (!MonopolyState->Session.RollDice(PlayerId, D1, D2, Err))
+    {
+        OutError = StdUtf8ToFString(Err);
+        return false;
+    }
+
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyPayJailBail(int32 PlayerId, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.PayJailBail(PlayerId, Err))
+    {
+        OutError = Err.empty() ? TEXT("Kefalet odenemedi.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyUseFreeJailCard(int32 PlayerId, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.UseFreeJailCard(PlayerId, Err))
+    {
+        OutError = Err.empty() ? TEXT("Cikis karti kullanilamadi.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyPurchaseDecision(int32 PlayerId, bool bWantsToBuy, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.DecidePurchase(PlayerId, bWantsToBuy, Err))
+    {
+        OutError = Err.empty() ? TEXT("Satin alma karari uygulanamadi.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyAuctionBid(int32 BidderId, int32 Amount, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.SubmitAuctionBid(BidderId, Amount, Err))
+    {
+        OutError = Err.empty() ? TEXT("Teklif kabul edilmedi.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyAuctionPass(int32 BidderId, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.PassAuction(BidderId, Err))
+    {
+        OutError = Err.empty() ? TEXT("Acik artirmadan cekilinemiyor.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyBuildProperty(int32 PlayerId, int32 TileIndex, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.BuildProperty(PlayerId, TileIndex, Err))
+    {
+        OutError = Err.empty() ? TEXT("Bina kurulamadi.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyDowngradeProperty(int32 PlayerId, int32 TileIndex, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.DowngradeProperty(PlayerId, TileIndex, Err))
+    {
+        OutError = Err.empty() ? TEXT("Bina satilamadi.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolySellPropertyToBank(int32 PlayerId, int32 TileIndex, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.SellPropertyToBank(PlayerId, TileIndex, Err))
+    {
+        OutError = Err.empty() ? TEXT("Mulk bankaya satilamadi.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyMortgageProperty(int32 PlayerId, int32 TileIndex, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.MortgageProperty(PlayerId, TileIndex, Err))
+    {
+        OutError = Err.empty() ? TEXT("Ipotek edilemedi.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyUnmortgageProperty(int32 PlayerId, int32 TileIndex, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.UnmortgageProperty(PlayerId, TileIndex, Err))
+    {
+        OutError = Err.empty() ? TEXT("Ipotek kaldirilamadi.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyTrade(const FCityMonopolyTradeOffer& Offer, FString& OutError)
+{
+    OutError.Reset();
+    if (!MonopolyState || !MonopolyState->bActive)
+    {
+        OutError = TEXT("Monopoly modu aktif degil.");
+        return false;
+    }
+
+    CityGames::FTradeOffer NativeOffer;
+    NativeOffer.FromPlayerId = Offer.FromPlayerId;
+    NativeOffer.ToPlayerId = Offer.ToPlayerId;
+    NativeOffer.OfferCash = Offer.CashFromTo;
+    NativeOffer.RequestCash = Offer.CashToFrom;
+    NativeOffer.OfferFreeJailCards = Offer.FreeJailCardsFromTo;
+    NativeOffer.RequestFreeJailCards = Offer.FreeJailCardsToFrom;
+    for (int32 TileIdx : Offer.OfferedTileIndices)
+    {
+        NativeOffer.OfferTiles.push_back(TileIdx);
+    }
+    for (int32 TileIdx : Offer.RequestedTileIndices)
+    {
+        NativeOffer.RequestTiles.push_back(TileIdx);
+    }
+
+    std::string Err;
+    if (!MonopolyState->Session.ExecuteTrade(NativeOffer, Err))
+    {
+        OutError = StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyTransferCashToTeammate(int32 FromId, int32 ToId, int32 Amount, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.TransferCashToTeammate(FromId, ToId, Amount, Err))
+    {
+        OutError = Err.empty() ? TEXT("Takim destegi gonderilemedi.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolySettlePendingDebt(int32 PlayerId, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.SettlePendingDebt(PlayerId, Err))
+    {
+        OutError = Err.empty() ? TEXT("Borc odenemedi.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyDeclareBankruptcy(int32 PlayerId, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.DeclareBankruptcy(PlayerId, Err))
+    {
+        OutError = Err.empty() ? TEXT("Iflas ilan edilemedi.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+bool ACityGameMode::HandleMonopolyEndTurn(int32 PlayerId, FString& OutError)
+{
+    OutError.Reset();
+    std::string Err;
+    if (!MonopolyState || !MonopolyState->bActive || !MonopolyState->Session.EndTurn(PlayerId, Err))
+    {
+        OutError = Err.empty() ? TEXT("Tur bitirilemedi.") : StdUtf8ToFString(Err);
+        return false;
+    }
+    SyncMonopolyToGameState();
+    return true;
+}
+
+void ACityGameMode::HandleMonopolyDisconnect(int32 PlayerId, bool bWasHost)
+{
+    if (!MonopolyState || !MonopolyState->bActive)
+    {
+        return;
+    }
+    MonopolyState->Session.HandlePlayerDisconnect(PlayerId, bWasHost);
+    SyncMonopolyToGameState();
+}
+
+FCityMonopolyHudSnapshot ACityGameMode::BuildMonopolyHudSnapshotForPlayer(int32 ViewingPlayerId) const
+{
+    if (!MonopolyState || !MonopolyState->bActive)
+    {
+        return FCityMonopolyHudSnapshot();
+    }
+    return ConvertMonopolySnapshot(MonopolyState->Session.BuildHudSnapshot(ViewingPlayerId), true);
+}
+
+void ACityGameMode::SyncMonopolyToGameState()
+{
+    ACityGameState* GS = GetCityGameState();
+    if (!GS || !MonopolyState || !MonopolyState->bActive)
+    {
+        return;
+    }
+
+    const int32 ActiveId = MonopolyState->Session.GetActivePlayerId();
+    const FCityMonopolyHudSnapshot Snap = ConvertMonopolySnapshot(MonopolyState->Session.BuildHudSnapshot(ActiveId), true);
+
+    GS->bMonopolyModeActive = true;
+    GS->MonopolySnapshot = Snap;
+    GS->MatchPhase = Snap.Phase;
+    GS->ActivePlayerId = Snap.ActivePlayerId;
+    GS->CompletedTurns = Snap.CompletedTurns;
+    GS->MaxTurns = Snap.MaxRounds;
+    GS->LastDie1 = Snap.LastDie1;
+    GS->LastDie2 = Snap.LastDie2;
+    GS->WinnerPlayerId = Snap.WinnerPlayerId;
+    GS->LastStatusBanner = Snap.LastBanner;
+    GS->EndReason = (Snap.Phase == ECityMatchPhase::Finished)
+        ? ((Snap.RoundNumber >= Snap.MaxRounds) ? ECityEndReason::MaxRoundsReached : ECityEndReason::LastPlayerStanding)
+        : ECityEndReason::Ongoing;
+
+    GS->TileOwners.Init(-1, 40);
+    for (const FCityMonopolyTileState& T : Snap.Tiles)
+    {
+        if (GS->TileOwners.IsValidIndex(T.TileIndex))
+        {
+            GS->TileOwners[T.TileIndex] = T.OwnerPlayerId;
+        }
+    }
+
+    GS->PlayerSummaries.Reset(Snap.Players.Num());
+    for (const FCityMonopolyPlayerState& P : Snap.Players)
+    {
+        FCityPlayerSummary Summary;
+        Summary.PlayerId = P.PlayerId;
+        Summary.DisplayName = P.DisplayName;
+        Summary.TileIndex = P.TileIndex;
+        Summary.Balance = P.Balance;
+        Summary.OwnedPropertyCount = P.OwnedPropertyCount;
+        Summary.PropertyValue = static_cast<int32>(FMath::Clamp<int64>(P.NetWorth - static_cast<int64>(P.Balance), 0, MAX_int32));
+        Summary.NetWorth = P.NetWorth;
+        Summary.bIsHost = P.bIsHost;
+        Summary.bBankrupt = P.bBankrupt;
+        Summary.bDisconnected = P.bDisconnected;
+        Summary.bIsActiveTurn = P.bIsActiveTurn;
+        GS->PlayerSummaries.Add(MoveTemp(Summary));
+    }
+
+    GS->PendingOffer = FCityPendingOffer{};
+    if (Snap.SubPhase == ECityMonopolySubPhase::AwaitingBuyDecision && Snap.PendingBuyTileIndex >= 0)
+    {
+        GS->PendingOffer.bVisible = true;
+        GS->PendingOffer.TileIndex = Snap.PendingBuyTileIndex;
+        GS->PendingOffer.PurchasePrice = Snap.PendingBuyPrice;
+        for (const FCityMonopolyTileState& T : Snap.Tiles)
+        {
+            if (T.TileIndex == Snap.PendingBuyTileIndex)
+            {
+                GS->PendingOffer.TileName = T.Name;
+                GS->PendingOffer.RentAmount = T.CurrentRent;
+                break;
+            }
+        }
+    }
+
+    const std::vector<CityGames::FMonopolyVisualEvent> NativeEvents = MonopolyState->Session.ConsumeVisualEvents();
+    if (!NativeEvents.empty())
+    {
+        TArray<FCityMonopolyVisualEvent> UeEvents;
+        UeEvents.Reserve(static_cast<int32>(NativeEvents.size()));
+        for (const CityGames::FMonopolyVisualEvent& Ev : NativeEvents)
+        {
+            FCityMonopolyVisualEvent Converted = ConvertVisualEvent(Ev);
+            GS->RecentVisualEvents.Add(Converted);
+            UeEvents.Add(MoveTemp(Converted));
+        }
+
+        constexpr int32 MaxRecentEvents = 64;
+        if (GS->RecentVisualEvents.Num() > MaxRecentEvents)
+        {
+            GS->RecentVisualEvents.RemoveAt(0, GS->RecentVisualEvents.Num() - MaxRecentEvents);
+        }
+
+        GS->MulticastMonopolyVisualEvents(UeEvents);
+        if (UWorld* World = GetWorld())
+        {
+            if (ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass())))
+            {
+                Board->SetBoardTheme(Snap.Theme);
+                Board->ApplyMonopolyVisualEvents(UeEvents);
+            }
+        }
     }
 }
