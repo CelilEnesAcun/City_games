@@ -1,11 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineBaseTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "CityPlayerController.generated.h"
 
 class ABoardGenerator;
 class ACityGameState;
+class UNetDriver;
 struct FCityLanClientState;
 
 UCLASS()
@@ -25,8 +27,13 @@ public:
     int32 GetEffectiveCityPlayerId() const;
 
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void PlayerTick(float DeltaTime) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+    void HandleNetworkFailure(UWorld* InWorld, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString);
+    void HandleTravelFailure(UWorld* InWorld, ETravelFailure::Type FailureType, const FString& ErrorString);
+    void HandleHostNetworkFailure(const FString& Reason);
 
     UPROPERTY(BlueprintReadOnly, Category = "CityGames|LAN")
     FString LastLanError;
@@ -109,6 +116,8 @@ private:
 
     TUniquePtr<FCityLanClientState> LanClientState;
     TWeakObjectPtr<ABoardGenerator> CachedBoard;
+    FDelegateHandle NetworkFailureHandle;
+    FDelegateHandle TravelFailureHandle;
     bool bShowcasePawnsLocked = false;
     uint32 LastSyncedSummaryHash = 0;
 

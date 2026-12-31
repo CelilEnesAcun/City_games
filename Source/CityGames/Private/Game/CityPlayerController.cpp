@@ -13,17 +13,40 @@
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "GameFramework/GameSession.h"
 #include "HAL/PlatformMisc.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Net/UnrealNetwork.h"
 #include "UnrealClient.h"
 
 #include <string>
+
+namespace
+{
+    void ExitLanAutoWithError(UWorld* World, uint8 StatusCode)
+    {
+        if (World)
+        {
+            if (UNetDriver* NetDriver = World->GetNetDriver())
+            {
+                NetDriver->Shutdown();
+            }
+        }
+        if (GLog)
+        {
+            GLog->Flush();
+        }
+        // UE 5.6.1 Windows -NullRHI swallows exit status 1 with Force=false (returns 0),
+        // so flush logs and shut down the NetDriver first, then force-exit with StatusCode.
+        FPlatformMisc::RequestExitWithStatus(true, StatusCode);
+    }
+}
 
 struct FCityLanClientState
 {
@@ -51,6 +74,18 @@ void ACityPlayerController::BeginPlay()
     {
         bAutoManageActiveCameraTarget = false;
         bShowMouseCursor = true;
+
+        if (GEngine)
+        {
+            if (!NetworkFailureHandle.IsValid())
+            {
+                NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(this, &ACityPlayerController::HandleNetworkFailure);
+            }
+            if (!TravelFailureHandle.IsValid())
+            {
+                TravelFailureHandle = GEngine->OnTravelFailure().AddUObject(this, &ACityPlayerController::HandleTravelFailure);
+            }
+        }
 
         if (ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass())))
         {
@@ -82,6 +117,70 @@ void ACityPlayerController::BeginPlay()
             UE_LOG(LogTemp, Log, TEXT("CityLanAuto enabled: role=%s out=%s"), *LanAutoRole, *LanAutoLogOutPath);
         }
 #endif
+    }
+}
+
+void ACityPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (GEngine)
+    {
+        if (NetworkFailureHandle.IsValid())
+        {
+            GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
+            NetworkFailureHandle.Reset();
+        }
+        if (TravelFailureHandle.IsValid())
+        {
+            GEngine->OnTravelFailure().Remove(TravelFailureHandle);
+            TravelFailureHandle.Reset();
+        }
+    }
+
+    Super::EndPlay(EndPlayReason);
+}
+
+void ACityPlayerController::HandleNetworkFailure(UWorld* InWorld, UNetDriver* /*NetDriver*/, ENetworkFailure::Type FailureType, const FString& ErrorString)
+{
+    if (InWorld != nullptr && InWorld != GetWorld())
+    {
+        return;
+    }
+    const FString Reason = ErrorString.IsEmpty() ? FString(ENetworkFailure::ToString(FailureType)) : ErrorString;
+    UE_LOG(LogTemp, Warning, TEXT("CityGames network failure: %s"), *Reason);
+    HandleHostNetworkFailure(Reason);
+}
+
+void ACityPlayerController::HandleTravelFailure(UWorld* InWorld, ETravelFailure::Type FailureType, const FString& ErrorString)
+{
+    if (InWorld != nullptr && InWorld != GetWorld())
+    {
+        return;
+    }
+    const FString Reason = ErrorString.IsEmpty() ? FString(ETravelFailure::ToString(FailureType)) : ErrorString;
+    UE_LOG(LogTemp, Warning, TEXT("CityGames travel failure: %s"), *Reason);
+    HandleHostNetworkFailure(Reason);
+}
+
+void ACityPlayerController::HandleHostNetworkFailure(const FString& Reason)
+{
+    NotifyConnectionFailed(Reason);
+
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameState* GS = World->GetGameState<ACityGameState>())
+        {
+            if (GS->MatchPhase == ECityMatchPhase::InGame)
+            {
+                GS->MatchPhase = ECityMatchPhase::Finished;
+                GS->EndReason = ECityEndReason::HostDisconnected;
+                GS->PendingOffer.bVisible = false;
+            }
+
+            if (ACityHud* Hud = Cast<ACityHud>(GetHUD()); Hud && GS->PlayerSummaries.Num() > 0)
+            {
+                Hud->ApplyEndGameSnapshot(ECityEndReason::HostDisconnected, GS->PlayerSummaries);
+            }
+        }
     }
 }
 
@@ -276,7 +375,7 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
             }
             UE_LOG(LogTemp, Warning, TEXT("CityLanAuto timeout on role=%s"), *LanAutoRole);
             bLanAutoActive = false;
-            FPlatformMisc::RequestExitWithStatus(true, 1);
+            ExitLanAutoWithError(World, 1);
             return;
         }
 
@@ -298,7 +397,7 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                     {
                         UE_LOG(LogTemp, Error, TEXT("CityLanAuto host deterministic turn sequence failed."));
                         bLanAutoActive = false;
-                        FPlatformMisc::RequestExitWithStatus(true, 1);
+                        ExitLanAutoWithError(World, 1);
                         return;
                     }
                     bLanAutoStarted = true;
@@ -317,7 +416,7 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                     {
                         UE_LOG(LogTemp, Error, TEXT("CityLanAuto host failed to save log: %s"), *LanAutoLogOutPath);
                         bLanAutoActive = false;
-                        FPlatformMisc::RequestExitWithStatus(true, 1);
+                        ExitLanAutoWithError(World, 1);
                         return;
                     }
                     bLanAutoLogWritten = true;
@@ -343,7 +442,7 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                     {
                         UE_LOG(LogTemp, Error, TEXT("CityLanAuto client failed to save log: %s"), *LanAutoLogOutPath);
                         bLanAutoActive = false;
-                        FPlatformMisc::RequestExitWithStatus(true, 1);
+                        ExitLanAutoWithError(World, 1);
                         return;
                     }
                     bLanAutoLogWritten = true;

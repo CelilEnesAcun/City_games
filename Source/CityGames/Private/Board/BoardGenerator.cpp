@@ -437,8 +437,9 @@ void ABoardGenerator::UpdateCameraForViewport(int32 ViewportWidth, int32 Viewpor
     if (static_cast<double>(ViewportWidth) <= 0.90 * static_cast<double>(ViewportHeight))
     {
         // Keep the full 40-tile board inside the unobstructed middle band between top/bottom HUD panels.
-        const double MaxNdc = FMath::Min(1.0 - Config.SafeMarginRatio, 0.52 / FMath::Max(ViewportAspect, 0.1));
-        Config.SafeMarginRatio = FMath::Clamp(1.0 - MaxNdc, Config.SafeMarginRatio, 0.85);
+        const double ClampedBaseMargin = FMath::Clamp(Config.SafeMarginRatio, 0.0, 0.85);
+        const double MaxNdc = FMath::Min(1.0 - ClampedBaseMargin, 0.52 / FMath::Max(ViewportAspect, 0.1));
+        Config.SafeMarginRatio = FMath::Clamp(FMath::Max(ClampedBaseMargin, 1.0 - MaxNdc), 0.0, 0.85);
     }
 
     const CityGames::FCameraFrameSetup Frame = CityGames::ComputeTopDownCameraFrame(Config);
