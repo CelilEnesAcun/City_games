@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "UObject/ConstructorHelpers.h"
 
 #include "CityPawnVisual.h"
@@ -200,7 +201,16 @@ bool ACityPawn::ConfigureForRosterPlayer(int32 NetworkId, int32 ProfileId)
 
         if (!PawnMaterial)
         {
-            UMaterialInterface* BaseMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+            UMaterialInterface* BaseMat = nullptr;
+            const TCHAR* OptPawnMatPkg = TEXT("/Game/Art/Materials/M_Board_Pawn");
+            if (FPackageName::DoesPackageExist(OptPawnMatPkg))
+            {
+                BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Art/Materials/M_Board_Pawn.M_Board_Pawn"));
+            }
+            if (!BaseMat)
+            {
+                BaseMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+            }
             if (BaseMat)
             {
                 PawnMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);

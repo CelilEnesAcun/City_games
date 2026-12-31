@@ -393,7 +393,7 @@ bool FCityGamesMonopolyReviewFixesTest::RunTest(const FString&)
         TestEqual(TEXT("MatchStarted reset LastDrawnCardId"), H.Board->GetLastDrawnCardId(), -1);
         if (TObjectPtr<UStaticMeshComponent>* Base19 = H.Board->CityLandmarkComponents.Find(19); Base19 && *Base19)
         {
-            TestTrue(TEXT("Base landmark #19 restored after clear"), (*Base19)->IsVisible());
+            TestFalse(TEXT("Base landmark #19 stays hidden until Tier 4 (#89)"), (*Base19)->IsVisible());
         }
 
         // Subsequent low-seq event (Seq=2) must be processed after MatchStarted reset seq to 1.

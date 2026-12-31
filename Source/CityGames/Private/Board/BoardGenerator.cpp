@@ -7,15 +7,20 @@
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/SkyLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "Pawn/CityPawn.h"
 #include "UObject/ConstructorHelpers.h"
 
 #include "CityBoardView.h"
 #include "CityPawnVisual.h"
+#include "CityTileData.h"
 
 namespace
 {
@@ -23,6 +28,36 @@ namespace
     constexpr double TileVisualInsetScale = 0.98;
     const TCHAR* CubeMeshPath = TEXT("/Engine/BasicShapes/Cube.Cube");
     const TCHAR* BasicMaterialPath = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
+    const TCHAR* MatBoardBasePath = TEXT("/Game/Art/Materials/M_Board_Base.M_Board_Base");
+    const TCHAR* MatBoardRimPath = TEXT("/Game/Art/Materials/M_Board_Rim.M_Board_Rim");
+    const TCHAR* MatBoardTileNormalPath = TEXT("/Game/Art/Materials/M_Board_TileNormal.M_Board_TileNormal");
+    const TCHAR* MatBoardTileCornerPath = TEXT("/Game/Art/Materials/M_Board_TileCorner.M_Board_TileCorner");
+    const TCHAR* MatBoardTileStartPath = TEXT("/Game/Art/Materials/M_Board_TileStart.M_Board_TileStart");
+    const TCHAR* MatBoardStudioFloorPath = TEXT("/Game/Art/Materials/M_Board_StudioFloor.M_Board_StudioFloor");
+    const TCHAR* MatBoardDiePath = TEXT("/Game/Art/Materials/M_Board_Die.M_Board_Die");
+    const TCHAR* MatBoardPawnPath = TEXT("/Game/Art/Materials/M_Board_Pawn.M_Board_Pawn");
+
+    FLinearColor HexToLinear(std::uint32_t Hex)
+    {
+        const uint8 R = static_cast<uint8>((Hex >> 16) & 0xFFu);
+        const uint8 G = static_cast<uint8>((Hex >> 8) & 0xFFu);
+        const uint8 B = static_cast<uint8>(Hex & 0xFFu);
+        return FLinearColor::FromSRGBColor(FColor(R, G, B, 255));
+    }
+
+    FString FormatSpecialTileLabel(const CityGames::FBoardTileSurfaceSpec& Spec)
+    {
+        switch (Spec.IconKind)
+        {
+        case CityGames::EBoardTileIconKind::Airport:   return FString::Printf(TEXT("HAVALIMANI\n$%d"), Spec.DisplayPrice);
+        case CityGames::EBoardTileIconKind::Beach:     return FString::Printf(TEXT("PLAJ\n$%d"), Spec.DisplayPrice);
+        case CityGames::EBoardTileIconKind::Chance:    return TEXT("SANS ?");
+        case CityGames::EBoardTileIconKind::Community: return TEXT("TOPLULUK");
+        case CityGames::EBoardTileIconKind::IncomeTax: return FString::Printf(TEXT("GELIR VERGI\n$%d"), Spec.DisplayPrice);
+        case CityGames::EBoardTileIconKind::LuxuryTax: return FString::Printf(TEXT("LUKS VERGI\n$%d"), Spec.DisplayPrice);
+        default:                                       return FString(UTF8_TO_TCHAR(std::string(Spec.ShortTitle).c_str()));
+        }
+    }
     const TCHAR* IstanbulMeshPath = TEXT("/Game/Art/WorldTour/Cities/SM_City_19_Istanbul.SM_City_19_Istanbul");
     const TCHAR* ParisMeshPath = TEXT("/Game/Art/WorldTour/Cities/SM_City_32_Paris.SM_City_32_Paris");
     const TCHAR* LondraMeshPath = TEXT("/Game/Art/WorldTour/Cities/SM_City_34_Londra.SM_City_34_Londra");
@@ -82,6 +117,37 @@ ABoardGenerator::ABoardGenerator()
     StudioBackdropWallS = InitStudioWall(TEXT("StudioBackdropWallS"));
     StudioBackdropWallE = InitStudioWall(TEXT("StudioBackdropWallE"));
     StudioBackdropWallW = InitStudioWall(TEXT("StudioBackdropWallW"));
+
+    auto InitCenterMesh = [this](const TCHAR* Name, bool bCastShadow) -> TObjectPtr<UStaticMeshComponent>
+    {
+        UStaticMeshComponent* Comp = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+        Comp->SetupAttachment(SceneRoot);
+        Comp->SetMobility(EComponentMobility::Movable);
+        Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Comp->SetCastShadow(bCastShadow);
+        return Comp;
+    };
+    CenterTrimMesh = InitCenterMesh(TEXT("CenterTrimMesh"), false);
+    CenterInlayMesh = InitCenterMesh(TEXT("CenterInlayMesh"), false);
+    CenterChanceDeckMesh = InitCenterMesh(TEXT("CenterChanceDeckMesh"), true);
+    CenterCommunityDeckMesh = InitCenterMesh(TEXT("CenterCommunityDeckMesh"), true);
+
+    auto InitCenterText = [this](const TCHAR* Name, float WorldSz, const FColor& TextCol) -> TObjectPtr<UTextRenderComponent>
+    {
+        UTextRenderComponent* Txt = CreateDefaultSubobject<UTextRenderComponent>(Name);
+        Txt->SetupAttachment(SceneRoot);
+        Txt->SetMobility(EComponentMobility::Movable);
+        Txt->SetHorizontalAlignment(EHTA_Center);
+        Txt->SetVerticalAlignment(EVRTA_TextCenter);
+        Txt->SetWorldSize(WorldSz);
+        Txt->SetTextRenderColor(TextCol);
+        Txt->SetRelativeRotation(FRotator(90.0, 135.0, 0.0));
+        return Txt;
+    };
+    CenterLogoLabel = InitCenterText(TEXT("CenterLogoLabel"), 118.0f, FColor(248, 208, 88));
+    CenterSubtitleLabel = InitCenterText(TEXT("CenterSubtitleLabel"), 44.0f, FColor(228, 238, 246));
+    CenterChanceLabel = InitCenterText(TEXT("CenterChanceLabel"), 44.0f, FColor(255, 244, 214));
+    CenterCommunityLabel = InitCenterText(TEXT("CenterCommunityLabel"), 36.0f, FColor(232, 242, 255));
 
     DiceRoot1 = CreateDefaultSubobject<USceneComponent>(TEXT("DiceRoot1"));
     DiceRoot1->SetupAttachment(SceneRoot);
@@ -302,6 +368,36 @@ ABoardGenerator::ABoardGenerator()
     if (UStaticMesh* Amsterdam = CachedWorldTourCityMeshes.FindRef(31).Get()) CachedEuropeCityMeshes.Add(32, Amsterdam);
     if (UStaticMesh* Paris = CachedWorldTourCityMeshes.FindRef(32).Get())     CachedEuropeCityMeshes.Add(34, Paris);
     if (UStaticMesh* Londra = CachedWorldTourCityMeshes.FindRef(34).Get())    CachedEuropeCityMeshes.Add(39, Londra);
+
+    auto RegisterBoardProp = [this](CityGames::EBoardTileIconKind Kind, const TCHAR* Path)
+    {
+        ConstructorHelpers::FObjectFinder<UStaticMesh> Finder(Path);
+        if (Finder.Succeeded())
+        {
+            CachedBoardPropMeshes.Add(static_cast<int32>(Kind), Finder.Object);
+        }
+    };
+    RegisterBoardProp(CityGames::EBoardTileIconKind::Start,       TEXT("/Game/Art/BoardProps/SM_Prop_StartArrow.SM_Prop_StartArrow"));
+    RegisterBoardProp(CityGames::EBoardTileIconKind::Airport,     TEXT("/Game/Art/BoardProps/SM_Prop_Airport.SM_Prop_Airport"));
+    RegisterBoardProp(CityGames::EBoardTileIconKind::Beach,       TEXT("/Game/Art/BoardProps/SM_Prop_Beach.SM_Prop_Beach"));
+    RegisterBoardProp(CityGames::EBoardTileIconKind::Chance,      TEXT("/Game/Art/BoardProps/SM_Prop_Chance.SM_Prop_Chance"));
+    RegisterBoardProp(CityGames::EBoardTileIconKind::Community,   TEXT("/Game/Art/BoardProps/SM_Prop_CommunityChest.SM_Prop_CommunityChest"));
+    RegisterBoardProp(CityGames::EBoardTileIconKind::IncomeTax,   TEXT("/Game/Art/BoardProps/SM_Prop_Tax.SM_Prop_Tax"));
+    RegisterBoardProp(CityGames::EBoardTileIconKind::LuxuryTax,   TEXT("/Game/Art/BoardProps/SM_Prop_Tax.SM_Prop_Tax"));
+    RegisterBoardProp(CityGames::EBoardTileIconKind::Jail,        TEXT("/Game/Art/BoardProps/SM_Prop_Jail.SM_Prop_Jail"));
+    RegisterBoardProp(CityGames::EBoardTileIconKind::FreeParking, TEXT("/Game/Art/BoardProps/SM_Prop_FreeParking.SM_Prop_FreeParking"));
+    RegisterBoardProp(CityGames::EBoardTileIconKind::GoToJail,    TEXT("/Game/Art/BoardProps/SM_Prop_GoToJail.SM_Prop_GoToJail"));
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> OwnerFlagFinder(TEXT("/Game/Art/BoardProps/SM_Prop_OwnerFlag.SM_Prop_OwnerFlag"));
+    if (OwnerFlagFinder.Succeeded())
+    {
+        CachedOwnerFlagMesh = OwnerFlagFinder.Object;
+    }
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> CardDeckFinder(TEXT("/Game/Art/BoardProps/SM_Prop_CardDeck.SM_Prop_CardDeck"));
+    if (CardDeckFinder.Succeeded())
+    {
+        CachedCardDeckMesh = CardDeckFinder.Object;
+    }
 }
 
 void ABoardGenerator::OnConstruction(const FTransform& Transform)
@@ -345,6 +441,8 @@ void ABoardGenerator::AdvanceVisualAnimationsForTest(double DeltaTime)
 
 void ABoardGenerator::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    ClearTileOwnershipMarkers();
+    ClearSpecialTilePropsAndStrips();
     ClearTileBuildingsAndMarkers();
     ClearCityLandmarks();
     ClearVisualPawns();
@@ -353,6 +451,8 @@ void ABoardGenerator::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ABoardGenerator::Destroyed()
 {
+    ClearTileOwnershipMarkers();
+    ClearSpecialTilePropsAndStrips();
     ClearTileBuildingsAndMarkers();
     ClearCityLandmarks();
     ClearVisualPawns();
@@ -398,27 +498,26 @@ void ABoardGenerator::RebuildBoard()
     }
 
     UStaticMesh* CubeMesh = CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
-    UMaterialInterface* BaseShapeMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
 
     UMaterialInstanceDynamic* BaseDynMat = EnsureDynamicMaterial(
         this,
         BaseMaterial,
-        BaseShapeMat,
+        ResolveOptionalBoardMaterial(MatBoardBasePath),
         CityGames::GetMaterialColor(CityGames::EBoardSurfaceMaterial::Base));
     UMaterialInstanceDynamic* NormalDynMat = EnsureDynamicMaterial(
         this,
         NormalTileMaterial,
-        BaseShapeMat,
+        ResolveOptionalBoardMaterial(MatBoardTileNormalPath),
         CityGames::GetMaterialColor(CityGames::EBoardSurfaceMaterial::NormalTile));
     UMaterialInstanceDynamic* CornerDynMat = EnsureDynamicMaterial(
         this,
         CornerTileMaterial,
-        BaseShapeMat,
+        ResolveOptionalBoardMaterial(MatBoardTileCornerPath),
         CityGames::GetMaterialColor(CityGames::EBoardSurfaceMaterial::CornerTile));
     UMaterialInstanceDynamic* StartDynMat = EnsureDynamicMaterial(
         this,
         StartCornerMaterial,
-        BaseShapeMat,
+        ResolveOptionalBoardMaterial(MatBoardTileStartPath),
         CityGames::GetMaterialColor(CityGames::EBoardSurfaceMaterial::StartCorner));
 
     if (BaseMeshComponent)
@@ -528,7 +627,9 @@ void ABoardGenerator::RebuildBoard()
         BounceFillLight->SetCastShadows(false);
     }
 
-    auto UpdateCornerLabel = [&Config](UTextRenderComponent* Label, int32 TileIndex, const TCHAR* Text)
+    ApplyExternalLightingPolicy();
+
+    auto UpdateCornerLabel = [&Config](UTextRenderComponent* Label, int32 TileIndex, const TCHAR* Text, double OffsetX, double OffsetY)
     {
         if (!Label)
         {
@@ -536,18 +637,24 @@ void ABoardGenerator::RebuildBoard()
         }
         if (const auto Center = CityGames::TileIndexToWorldCenter(TileIndex, Config); Center.has_value())
         {
-            Label->SetRelativeLocation(FVector(Center->X, Center->Y, Config.TileHeight + 3.0));
+            Label->SetWorldSize(static_cast<float>(20.0 * (Config.TileSize / 200.0)));
+            Label->SetRelativeLocation(FVector(
+                Center->X + OffsetX * Config.TileSize,
+                Center->Y + OffsetY * Config.TileSize,
+                Config.TileHeight + 3.0));
             Label->SetText(FText::FromString(Text));
             Label->SetRelativeRotation(FRotator(90.0, 90.0, 0.0));
         }
     };
 
-    UpdateCornerLabel(CornerLabel0, 0, TEXT("0 START"));
-    UpdateCornerLabel(CornerLabel10, 10, TEXT("10"));
-    UpdateCornerLabel(CornerLabel20, 20, TEXT("20"));
-    UpdateCornerLabel(CornerLabel30, 30, TEXT("30"));
+    UpdateCornerLabel(CornerLabel0,  0,  TEXT("START\n+200"),     0.18,  0.18);
+    UpdateCornerLabel(CornerLabel10, 10, TEXT("HAPISHANE"),       -0.18,  0.18);
+    UpdateCornerLabel(CornerLabel20, 20, TEXT("UCRETSIZ\nPARK"),  -0.18, -0.18);
+    UpdateCornerLabel(CornerLabel30, 30, TEXT("HAPISE\nGIT"),      0.18, -0.18);
 
     RebuildCityLandmarks();
+    RebuildBoardSurfaceDetails();
+    SetupCenterAreaDecor();
     UpdateLabelsForCamera();
     UpdateDiceRestingTransform();
 
@@ -854,7 +961,7 @@ void ABoardGenerator::SetupStudioEnvironment()
     {
         BoardRimTrim->SetStaticMesh(CubeMesh);
         UMaterialInstanceDynamic* RimMat = EnsureDynamicMaterial(
-            this, RimTrimMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.14f, 0.21f, 0.28f });
+            this, RimTrimMaterial, ResolveOptionalBoardMaterial(MatBoardRimPath), CityGames::FColorRgb{ 0.14f, 0.21f, 0.28f });
         if (RimMat)
         {
             BoardRimTrim->SetMaterial(0, RimMat);
@@ -870,7 +977,7 @@ void ABoardGenerator::SetupStudioEnvironment()
     {
         StudioFloorMesh->SetStaticMesh(CubeMesh);
         UMaterialInstanceDynamic* FloorMat = EnsureDynamicMaterial(
-            this, StudioFloorMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.42f, 0.56f, 0.67f });
+            this, StudioFloorMaterial, ResolveOptionalBoardMaterial(MatBoardStudioFloorPath), CityGames::FColorRgb{ 0.42f, 0.56f, 0.67f });
         if (FloorMat)
         {
             StudioFloorMesh->SetMaterial(0, FloorMat);
@@ -920,6 +1027,13 @@ void ABoardGenerator::UpdateLabelsForCamera()
             Pair.Value->SetRelativeRotation(FRotator(90.0, TextYaw, 0.0));
         }
     }
+    for (auto& Pair : SpecialTileLabelComponents)
+    {
+        if (Pair.Value && IsValid(Pair.Value))
+        {
+            Pair.Value->SetRelativeRotation(FRotator(90.0, TextYaw, 0.0));
+        }
+    }
 
     auto OrientCorner = [TextYaw](UTextRenderComponent* Label)
     {
@@ -932,6 +1046,10 @@ void ABoardGenerator::UpdateLabelsForCamera()
     OrientCorner(CornerLabel10);
     OrientCorner(CornerLabel20);
     OrientCorner(CornerLabel30);
+    OrientCorner(CenterLogoLabel);
+    OrientCorner(CenterSubtitleLabel);
+    OrientCorner(CenterChanceLabel);
+    OrientCorner(CenterCommunityLabel);
 
     for (auto& Pair : VisualPawns)
     {
@@ -1035,7 +1153,7 @@ void ABoardGenerator::UpdateDiceRestingTransform()
     }
 
     UMaterialInstanceDynamic* BodyMat = EnsureDynamicMaterial(
-        this, DieBodyMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.98f, 0.96f, 0.91f });
+        this, DieBodyMaterial, ResolveOptionalBoardMaterial(MatBoardDiePath), CityGames::FColorRgb{ 0.98f, 0.96f, 0.91f });
     const double DieScale = FMath::Max(0.55, 0.96 * (TileSize / 200.0));
     const double DieHalfH = 50.0 * DieScale;
 
@@ -1253,6 +1371,40 @@ void ABoardGenerator::TickBuildingAnimations(double DeltaTime)
     {
         BuildingAnims.Remove(Key);
     }
+
+    TArray<int32> FinishedFlags;
+    for (auto& Pair : FlagAnims)
+    {
+        FCityBuildingAnimState& Anim = Pair.Value;
+        if (!Anim.Component || !IsValid(Anim.Component))
+        {
+            FinishedFlags.Add(Pair.Key);
+            continue;
+        }
+        Anim.ElapsedSec += FMath::Max(0.0, DeltaTime);
+        const double T = FMath::Clamp(Anim.ElapsedSec / FMath::Max(0.01, Anim.DurationSec), 0.0, 1.0);
+        double ScaleFactor = 1.0;
+        if (T < 0.65)
+        {
+            const double U = T / 0.65;
+            ScaleFactor = 0.2 + 0.98 * (1.0 - FMath::Pow(1.0 - U, 2.0));
+        }
+        else
+        {
+            const double U = (T - 0.65) / 0.35;
+            ScaleFactor = 1.18 - 0.18 * U;
+        }
+        Anim.Component->SetRelativeScale3D(Anim.TargetScale * ScaleFactor);
+        if (T >= 1.0)
+        {
+            Anim.Component->SetRelativeScale3D(Anim.TargetScale);
+            FinishedFlags.Add(Pair.Key);
+        }
+    }
+    for (const int32 Key : FinishedFlags)
+    {
+        FlagAnims.Remove(Key);
+    }
 }
 
 void ABoardGenerator::NotifyBuildingVisualAction(int32 TileIndex, ECityBuildingTier NewTier, bool bAnimate)
@@ -1408,22 +1560,21 @@ void ABoardGenerator::RebuildCityLandmarks()
         double OutDirX = 0.0;
         double OutDirY = 0.0;
         float YawDeg = 0.0f;
-        double LabelOffset = 0.90 * TileSize;
         if (GridOpt->Y == 0)
         {
-            OutDirY = -1.0; YawDeg = 90.0f; LabelOffset = 0.72 * TileSize;
+            OutDirY = -1.0; YawDeg = 90.0f;
         }
         else if (GridOpt->X == 10)
         {
-            OutDirX = 1.0; YawDeg = 180.0f; LabelOffset = 0.92 * TileSize;
+            OutDirX = 1.0; YawDeg = 180.0f;
         }
         else if (GridOpt->Y == 10)
         {
-            OutDirY = 1.0; YawDeg = -90.0f; LabelOffset = 0.72 * TileSize;
+            OutDirY = 1.0; YawDeg = -90.0f;
         }
         else
         {
-            OutDirX = -1.0; YawDeg = 0.0f; LabelOffset = 0.92 * TileSize;
+            OutDirX = -1.0; YawDeg = 0.0f;
         }
 
         ActiveTiles.Add(Spec.TileIndex);
@@ -1462,7 +1613,8 @@ void ABoardGenerator::RebuildCityLandmarks()
             const bool bCoveredBySkyscraper =
                 (TileBuildingTiers.FindRef(Spec.TileIndex) == ECityBuildingTier::Skyscraper) &&
                 TileBuildingComponents.Contains(Spec.TileIndex);
-            MeshComp->SetVisibility(!bCoveredBySkyscraper);
+            // Issue #89: Unowned tiles must NOT show prebuilt city landmarks at match start.
+            MeshComp->SetVisibility(bShowPrebuiltLandmarks && !bCoveredBySkyscraper);
         }
 
         UTextRenderComponent* LabelComp = nullptr;
@@ -1484,18 +1636,29 @@ void ABoardGenerator::RebuildCityLandmarks()
                 LabelComp->SetMobility(EComponentMobility::Movable);
                 LabelComp->SetHorizontalAlignment(EHTA_Center);
                 LabelComp->SetVerticalAlignment(EVRTA_TextCenter);
-                LabelComp->SetTextRenderColor(FColor(248, 250, 252));
+                LabelComp->SetTextRenderColor(FColor(18, 24, 34));
                 LabelComp->RegisterComponent();
                 CityLabelComponents.Add(Spec.TileIndex, LabelComp);
             }
         }
         if (LabelComp)
         {
-            LabelComp->SetWorldSize(static_cast<float>(20.0 * (TileSize / 200.0)));
-            LabelComp->SetText(FText::FromString(Spec.LabelText));
+            const CityGames::EBoardTheme SharedTheme = IsUsingEuropeThemeLandmarks() ? CityGames::EBoardTheme::Europe : CityGames::EBoardTheme::WorldTour;
+            const auto& BoardTiles = CityGames::GetBoardTilesForTheme(SharedTheme);
+            const int32 Price = (Spec.TileIndex >= 0 && Spec.TileIndex < CityGames::TileCount)
+                ? BoardTiles[static_cast<std::size_t>(Spec.TileIndex)].PurchasePrice
+                : 0;
+            const FString FormattedLabel = (Price > 0)
+                ? FString::Printf(TEXT("%s\n$%d"), Spec.LabelText, Price)
+                : FString(Spec.LabelText);
+            LabelComp->SetTextRenderColor(FColor(14, 20, 30));
+            LabelComp->SetWorldSize(static_cast<float>(17.5 * (TileSize / 200.0)));
+            LabelComp->SetText(FText::FromString(FormattedLabel));
+            // Keep label strictly ON its own tile surface (inside [-0.5*TileSize, +0.5*TileSize]).
+            const double OnTileOffset = 0.10 * TileSize;
             LabelComp->SetRelativeLocation(FVector(
-                CenterOpt->X - OutDirX * LabelOffset,
-                CenterOpt->Y - OutDirY * LabelOffset,
+                CenterOpt->X - OutDirX * OnTileOffset,
+                CenterOpt->Y - OutDirY * OnTileOffset,
                 TileHeight + 2.5));
             LabelComp->SetRelativeRotation(FRotator(90.0f, 90.0f, 0.0f));
         }
@@ -1561,7 +1724,7 @@ void ABoardGenerator::ClearTileBuildingsAndMarkers()
     {
         if (Pair.Value && IsValid(Pair.Value))
         {
-            Pair.Value->SetVisibility(true);
+            Pair.Value->SetVisibility(bShowPrebuiltLandmarks);
         }
     }
 
@@ -1597,6 +1760,9 @@ void ABoardGenerator::SetBoardTheme(ECityBoardTheme NewTheme)
     {
         RebuildCityLandmarks();
     }
+    RebuildBoardSurfaceDetails();
+    SetupCenterAreaDecor();
+    UpdateLabelsForCamera();
     for (const auto& Pair : TileBuildingTiers)
     {
         if (Pair.Value == ECityBuildingTier::Skyscraper)
@@ -1664,7 +1830,7 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
         }
         if (TObjectPtr<UStaticMeshComponent>* BaseLandmark = CityLandmarkComponents.Find(TileIndex); BaseLandmark && *BaseLandmark && IsValid(*BaseLandmark))
         {
-            (*BaseLandmark)->SetVisibility(true);
+            (*BaseLandmark)->SetVisibility(bShowPrebuiltLandmarks);
         }
         return;
     }
@@ -1744,14 +1910,14 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
         Comp->EmptyOverrideMaterials();
         if (TObjectPtr<UStaticMeshComponent>* BaseLandmark = CityLandmarkComponents.Find(TileIndex); BaseLandmark && *BaseLandmark && IsValid(*BaseLandmark))
         {
-            (*BaseLandmark)->SetVisibility(!LandmarkMesh);
+            (*BaseLandmark)->SetVisibility(bShowPrebuiltLandmarks && !LandmarkMesh);
         }
     }
     else
     {
         if (TObjectPtr<UStaticMeshComponent>* BaseLandmark = CityLandmarkComponents.Find(TileIndex); BaseLandmark && *BaseLandmark && IsValid(*BaseLandmark))
         {
-            (*BaseLandmark)->SetVisibility(true);
+            (*BaseLandmark)->SetVisibility(bShowPrebuiltLandmarks);
         }
         double SizeXY = 0.24 * (TileSize / 200.0);
         double HeightZ = 0.28 * (TileSize / 200.0);
@@ -1901,6 +2067,7 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
     {
         if (Ev.Kind == ECityMonopolyVisualEventKind::MatchStarted)
         {
+            ClearTileOwnershipMarkers();
             ClearTileBuildingsAndMarkers();
             LastDrawnCardId = -1;
             LastProcessedVisualEventSeq = Ev.Seq;
@@ -1918,6 +2085,16 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
 
         switch (Ev.Kind)
         {
+        case ECityMonopolyVisualEventKind::PropertyPurchased:
+        {
+            int32 ProfileIdx = (Ev.PrimaryPlayerId >= 0) ? (Ev.PrimaryPlayerId % CityGames::MaxPawnPlayers) : 0;
+            if (TObjectPtr<ACityPawn>* PawnPtr = VisualPawns.Find(Ev.PrimaryPlayerId); PawnPtr && *PawnPtr && IsValid(*PawnPtr))
+            {
+                ProfileIdx = (*PawnPtr)->GetVisualProfileId();
+            }
+            UpdateTileOwnershipVisual(Ev.TileIndex, Ev.PrimaryPlayerId, ProfileIdx, true);
+            break;
+        }
         case ECityMonopolyVisualEventKind::BuildingConstructed:
             UpdateTileBuildingVisual(Ev.TileIndex, Ev.NewTier);
             break;
@@ -1932,6 +2109,7 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
             UpdateTileMortgageVisual(Ev.TileIndex, false);
             if (Ev.Kind == ECityMonopolyVisualEventKind::PropertySoldToBank)
             {
+                UpdateTileOwnershipVisual(Ev.TileIndex, -1, -1, false);
                 UpdateTileBuildingVisual(Ev.TileIndex, ECityBuildingTier::Land);
             }
             break;
@@ -2182,6 +2360,650 @@ void ABoardGenerator::SpawnShowcasePawns(bool bFiveOnSameTile)
         for (int32 Id = 0; Id < 4; ++Id)
         {
             SpawnOne(Id, CornerTiles[Id], 0, 1);
+        }
+    }
+}
+
+UMaterialInterface* ABoardGenerator::ResolveOptionalBoardMaterial(const TCHAR* AssetPath) const
+{
+    if (AssetPath && AssetPath[0] != TEXT('\0'))
+    {
+        const FString PkgName = FPackageName::ObjectPathToPackageName(FString(AssetPath));
+        if (!PkgName.IsEmpty() && FPackageName::DoesPackageExist(PkgName))
+        {
+            if (UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, AssetPath))
+            {
+                return Loaded;
+            }
+        }
+    }
+    return CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+}
+
+void ABoardGenerator::ApplyExternalLightingPolicy()
+{
+    bool bHasExternalLighting = false;
+    if (UWorld* World = GetWorld())
+    {
+        for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+        {
+            if (*It && IsValid(*It))
+            {
+                bHasExternalLighting = true;
+                break;
+            }
+        }
+        if (!bHasExternalLighting)
+        {
+            for (TActorIterator<ASkyLight> It(World); It; ++It)
+            {
+                if (*It && IsValid(*It))
+                {
+                    bHasExternalLighting = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (bHasExternalLighting)
+    {
+        if (KeyLight)        { KeyLight->SetVisibility(false); }
+        if (FillLight)       { FillLight->SetVisibility(false); }
+        if (BounceFillLight) { BounceFillLight->SetVisibility(false); }
+        return;
+    }
+
+    const CityGames::FLightingPreset Lighting = CityGames::GetDefaultBoardLighting();
+    if (KeyLight)
+    {
+        KeyLight->SetVisibility(true);
+        KeyLight->SetRelativeRotation(FRotator(-48.0, -35.0, 0.0));
+        KeyLight->SetLightColor(FLinearColor(1.0f, 0.96f, 0.89f));
+        KeyLight->SetIntensity(3.2f);
+        KeyLight->SetCastShadows(Lighting.bSoftShadows);
+    }
+    if (FillLight)
+    {
+        FillLight->SetVisibility(true);
+        FillLight->SetLightColor(FLinearColor(0.76f, 0.88f, 1.0f));
+        FillLight->SetIntensity(1.15f);
+    }
+    if (BounceFillLight)
+    {
+        BounceFillLight->SetVisibility(true);
+        BounceFillLight->SetRelativeRotation(FRotator(-30.0, 145.0, 0.0));
+        BounceFillLight->SetLightColor(FLinearColor(0.82f, 0.90f, 1.0f));
+        BounceFillLight->SetIntensity(1.85f);
+        BounceFillLight->SetCastShadows(false);
+    }
+}
+
+int32 ABoardGenerator::GetVisiblePrebuiltLandmarkCount() const
+{
+    int32 Visible = 0;
+    for (const auto& Pair : CityLandmarkComponents)
+    {
+        if (Pair.Value && IsValid(Pair.Value) && Pair.Value->IsVisible())
+        {
+            ++Visible;
+        }
+    }
+    return Visible;
+}
+
+int32 ABoardGenerator::GetTileOwnerVisualPlayerId(int32 TileIndex) const
+{
+    if (const int32* Found = TileOwnerPlayerIds.Find(TileIndex))
+    {
+        return *Found;
+    }
+    return -1;
+}
+
+void ABoardGenerator::ClearSpecialTilePropsAndStrips()
+{
+    for (auto& Pair : TileColorStripComponents)
+    {
+        if (Pair.Value && IsValid(Pair.Value)) { Pair.Value->DestroyComponent(); }
+    }
+    TileColorStripComponents.Empty();
+    TileColorStripMaterials.Empty();
+
+    for (auto& Pair : SpecialTilePropComponents)
+    {
+        if (Pair.Value && IsValid(Pair.Value)) { Pair.Value->DestroyComponent(); }
+    }
+    SpecialTilePropComponents.Empty();
+
+    for (auto& Pair : SpecialTileAccentComponents)
+    {
+        if (Pair.Value && IsValid(Pair.Value)) { Pair.Value->DestroyComponent(); }
+    }
+    SpecialTileAccentComponents.Empty();
+    SpecialTileAccentMaterials.Empty();
+
+    for (auto& Pair : SpecialTileLabelComponents)
+    {
+        if (Pair.Value && IsValid(Pair.Value)) { Pair.Value->DestroyComponent(); }
+    }
+    SpecialTileLabelComponents.Empty();
+}
+
+void ABoardGenerator::RebuildBoardSurfaceDetails()
+{
+    if (!(TileSize > 0.0) || !std::isfinite(TileSize) || !(TileHeight > 0.0) || !std::isfinite(TileHeight))
+    {
+        ClearSpecialTilePropsAndStrips();
+        return;
+    }
+
+    UStaticMesh* CubeMesh = CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
+    UMaterialInterface* BaseMat = ResolveOptionalBoardMaterial(MatBoardTileNormalPath);
+    if (!CubeMesh)
+    {
+        return;
+    }
+
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = TileSize;
+    Config.TileHeight = TileHeight;
+    Config.BaseThickness = BaseThickness;
+    Config.AspectRatio = AspectRatio;
+
+    const CityGames::EBoardTheme SharedTheme = IsUsingEuropeThemeLandmarks()
+        ? CityGames::EBoardTheme::Europe
+        : CityGames::EBoardTheme::WorldTour;
+    const auto Specs = CityGames::BuildBoardSurfaceSpecs(SharedTheme);
+
+    TSet<int32> ActiveStrips;
+    TSet<int32> ActiveSpecials;
+    TSet<int32> ActiveSpecialLabels;
+
+    for (int32 TileIdx = 0; TileIdx < CityGames::TileCount; ++TileIdx)
+    {
+        const CityGames::FBoardTileSurfaceSpec& Spec = Specs[static_cast<std::size_t>(TileIdx)];
+        const auto CenterOpt = CityGames::TileIndexToWorldCenter(TileIdx, Config);
+        const auto GridOpt = CityGames::GetTilePosition(TileIdx);
+        if (!CenterOpt.has_value() || !GridOpt.has_value())
+        {
+            continue;
+        }
+
+        double OutDirX = 0.0;
+        double OutDirY = 0.0;
+        bool bHorizontalEdge = false;
+        float PropYawDeg = 0.0f;
+        if (GridOpt->X == 0 && GridOpt->Y == 0) { OutDirX = -1.0; OutDirY = -1.0; PropYawDeg = 45.0f; }
+        else if (GridOpt->X == 10 && GridOpt->Y == 0) { OutDirX = 1.0; OutDirY = -1.0; PropYawDeg = 135.0f; }
+        else if (GridOpt->X == 10 && GridOpt->Y == 10) { OutDirX = 1.0; OutDirY = 1.0; PropYawDeg = -135.0f; }
+        else if (GridOpt->X == 0 && GridOpt->Y == 10) { OutDirX = -1.0; OutDirY = 1.0; PropYawDeg = -45.0f; }
+        else if (GridOpt->Y == 0) { OutDirY = -1.0; bHorizontalEdge = true; PropYawDeg = 90.0f; }
+        else if (GridOpt->X == 10) { OutDirX = 1.0; PropYawDeg = 180.0f; }
+        else if (GridOpt->Y == 10) { OutDirY = 1.0; bHorizontalEdge = true; PropYawDeg = -90.0f; }
+        else { OutDirX = -1.0; PropYawDeg = 0.0f; }
+
+        const FLinearColor AccentColor = HexToLinear(Spec.GroupColorHex);
+
+        if (Spec.bHasColorBand)
+        {
+            ActiveStrips.Add(TileIdx);
+            UStaticMeshComponent* Strip = TileColorStripComponents.FindRef(TileIdx).Get();
+            if (!Strip || !IsValid(Strip))
+            {
+                const FName BaseName(*FString::Printf(TEXT("TileColorStrip_%d"), TileIdx));
+                Strip = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), BaseName));
+                if (Strip)
+                {
+                    Strip->SetupAttachment(SceneRoot);
+                    Strip->SetMobility(EComponentMobility::Movable);
+                    Strip->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                    Strip->SetCastShadow(false);
+                    Strip->RegisterComponent();
+                    TileColorStripComponents.Add(TileIdx, Strip);
+                }
+            }
+            if (Strip)
+            {
+                Strip->SetStaticMesh(CubeMesh);
+                TObjectPtr<UMaterialInstanceDynamic>& StripMat = TileColorStripMaterials.FindOrAdd(TileIdx);
+                if (!StripMat && BaseMat)
+                {
+                    StripMat = UMaterialInstanceDynamic::Create(BaseMat, this);
+                }
+                if (StripMat)
+                {
+                    StripMat->SetVectorParameterValue(TEXT("Color"), AccentColor);
+                    Strip->SetMaterial(0, StripMat);
+                }
+                const double StripLen = 0.94 * TileSize;
+                const double StripThick = 0.14 * TileSize;
+                const double StripOff = 0.40 * TileSize;
+                Strip->SetRelativeLocation(FVector(
+                    CenterOpt->X - OutDirX * StripOff,
+                    CenterOpt->Y - OutDirY * StripOff,
+                    TileHeight + 1.2));
+                Strip->SetRelativeRotation(FRotator::ZeroRotator);
+                Strip->SetRelativeScale3D(bHorizontalEdge
+                    ? FVector(StripLen / BasicCubeSizeCm, StripThick / BasicCubeSizeCm, 0.025)
+                    : FVector(StripThick / BasicCubeSizeCm, StripLen / BasicCubeSizeCm, 0.025));
+            }
+        }
+        else
+        {
+            ActiveSpecials.Add(TileIdx);
+            const bool bCorner = CityGames::IsCornerTileIndex(TileIdx);
+
+            // Subtle tinted surface accent plaque
+            UStaticMeshComponent* Accent = SpecialTileAccentComponents.FindRef(TileIdx).Get();
+            if (!Accent || !IsValid(Accent))
+            {
+                const FName BaseName(*FString::Printf(TEXT("SpecialAccent_%d"), TileIdx));
+                Accent = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), BaseName));
+                if (Accent)
+                {
+                    Accent->SetupAttachment(SceneRoot);
+                    Accent->SetMobility(EComponentMobility::Movable);
+                    Accent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                    Accent->SetCastShadow(false);
+                    Accent->RegisterComponent();
+                    SpecialTileAccentComponents.Add(TileIdx, Accent);
+                }
+            }
+            if (Accent)
+            {
+                Accent->SetStaticMesh(CubeMesh);
+                TObjectPtr<UMaterialInstanceDynamic>& AccMat = SpecialTileAccentMaterials.FindOrAdd(TileIdx);
+                if (!AccMat && BaseMat)
+                {
+                    AccMat = UMaterialInstanceDynamic::Create(BaseMat, this);
+                }
+                if (AccMat)
+                {
+                    const FLinearColor Cream(0.88f, 0.86f, 0.80f);
+                    AccMat->SetVectorParameterValue(TEXT("Color"), FMath::Lerp(Cream, AccentColor, bCorner ? 0.34f : 0.24f));
+                    Accent->SetMaterial(0, AccMat);
+                }
+                Accent->SetRelativeLocation(FVector(CenterOpt->X, CenterOpt->Y, TileHeight + 0.8));
+                Accent->SetRelativeRotation(FRotator::ZeroRotator);
+                Accent->SetRelativeScale3D(FVector((0.88 * TileSize) / BasicCubeSizeCm, (0.88 * TileSize) / BasicCubeSizeCm, 0.015));
+            }
+
+            // 3D Blender mini prop on outer edge (center pawn radius 22 cm remains clear!)
+            UStaticMeshComponent* Prop = SpecialTilePropComponents.FindRef(TileIdx).Get();
+            if (!Prop || !IsValid(Prop))
+            {
+                const FName BaseName(*FString::Printf(TEXT("SpecialProp_%d"), TileIdx));
+                Prop = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), BaseName));
+                if (Prop)
+                {
+                    Prop->SetupAttachment(SceneRoot);
+                    Prop->SetMobility(EComponentMobility::Movable);
+                    Prop->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                    Prop->RegisterComponent();
+                    SpecialTilePropComponents.Add(TileIdx, Prop);
+                }
+            }
+            if (Prop)
+            {
+                UStaticMesh* PropMesh = CachedBoardPropMeshes.FindRef(static_cast<int32>(Spec.IconKind)).Get();
+                const double PropOffset = bCorner ? (0.24 * TileSize) : (0.26 * TileSize);
+                Prop->SetRelativeLocation(FVector(
+                    CenterOpt->X + OutDirX * PropOffset,
+                    CenterOpt->Y + OutDirY * PropOffset,
+                    TileHeight));
+                Prop->SetRelativeRotation(FRotator(0.0f, PropYawDeg, 0.0f));
+                if (PropMesh)
+                {
+                    Prop->SetStaticMesh(PropMesh);
+                    const double PropScale = (bCorner ? 1.38 : 1.32) * (TileSize / 200.0);
+                    Prop->SetRelativeScale3D(FVector(PropScale));
+                    if (BaseMat)
+                    {
+                        TObjectPtr<UMaterialInstanceDynamic>& AccMat = SpecialTileAccentMaterials.FindOrAdd(TileIdx + 1000);
+                        if (!AccMat)
+                        {
+                            AccMat = UMaterialInstanceDynamic::Create(BaseMat, this);
+                        }
+                        if (AccMat)
+                        {
+                            AccMat->SetVectorParameterValue(TEXT("Color"), AccentColor);
+                            const int32 NumMats = FMath::Max(1, Prop->GetNumMaterials());
+                            for (int32 MIdx = 0; MIdx < NumMats; ++MIdx)
+                            {
+                                Prop->SetMaterial(MIdx, AccMat);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    Prop->SetStaticMesh(CubeMesh);
+                    Prop->SetRelativeScale3D(FVector(0.32 * (TileSize / 200.0)));
+                }
+            }
+
+            // Concise on-tile label for the 14 non-corner special tiles
+            if (!bCorner)
+            {
+                ActiveSpecialLabels.Add(TileIdx);
+                UTextRenderComponent* SLabel = SpecialTileLabelComponents.FindRef(TileIdx).Get();
+                if (!SLabel || !IsValid(SLabel))
+                {
+                    const FName BaseName(*FString::Printf(TEXT("SpecialLabel_%d"), TileIdx));
+                    SLabel = NewObject<UTextRenderComponent>(this, MakeUniqueObjectName(this, UTextRenderComponent::StaticClass(), BaseName));
+                    if (SLabel)
+                    {
+                        SLabel->SetupAttachment(SceneRoot);
+                        SLabel->SetMobility(EComponentMobility::Movable);
+                        SLabel->SetHorizontalAlignment(EHTA_Center);
+                        SLabel->SetVerticalAlignment(EVRTA_TextCenter);
+                        SLabel->SetTextRenderColor(FColor(18, 24, 34));
+                        SLabel->RegisterComponent();
+                        SpecialTileLabelComponents.Add(TileIdx, SLabel);
+                    }
+                }
+                if (SLabel)
+                {
+                    SLabel->SetWorldSize(static_cast<float>(13.0 * (TileSize / 200.0)));
+                    SLabel->SetText(FText::FromString(FormatSpecialTileLabel(Spec)));
+                    const double LabelOff = 0.22 * TileSize;
+                    SLabel->SetRelativeLocation(FVector(
+                        CenterOpt->X - OutDirX * LabelOff,
+                        CenterOpt->Y - OutDirY * LabelOff,
+                        TileHeight + 2.5));
+                    SLabel->SetRelativeRotation(FRotator(90.0f, 90.0f, 0.0f));
+                }
+            }
+        }
+    }
+
+    auto PruneMap = [](auto& Map, const TSet<int32>& ActiveSet)
+    {
+        TArray<int32> Stale;
+        for (const auto& Pair : Map)
+        {
+            if (!ActiveSet.Contains(Pair.Key) || !Pair.Value || !IsValid(Pair.Value))
+            {
+                if (Pair.Value && IsValid(Pair.Value)) { Pair.Value->DestroyComponent(); }
+                Stale.Add(Pair.Key);
+            }
+        }
+        for (const int32 K : Stale) { Map.Remove(K); }
+    };
+    PruneMap(TileColorStripComponents, ActiveStrips);
+    PruneMap(SpecialTilePropComponents, ActiveSpecials);
+    PruneMap(SpecialTileAccentComponents, ActiveSpecials);
+    PruneMap(SpecialTileLabelComponents, ActiveSpecialLabels);
+}
+
+void ABoardGenerator::SetupCenterAreaDecor()
+{
+    UStaticMesh* CubeMesh = CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
+    UMaterialInterface* BaseMat = ResolveOptionalBoardMaterial(MatBoardTileNormalPath);
+    if (!CubeMesh)
+    {
+        return;
+    }
+
+    if (CenterTrimMesh)
+    {
+        CenterTrimMesh->SetStaticMesh(CubeMesh);
+        if (UMaterialInstanceDynamic* TrimMat = EnsureDynamicMaterial(
+            this, CenterTrimMaterial, ResolveOptionalBoardMaterial(MatBoardRimPath), CityGames::FColorRgb{ 0.78f, 0.62f, 0.22f }))
+        {
+            CenterTrimMesh->SetMaterial(0, TrimMat);
+        }
+        const double TrimSpan = 8.78 * TileSize;
+        CenterTrimMesh->SetRelativeLocation(FVector(0.0, 0.0, TileHeight - 3.5));
+        CenterTrimMesh->SetRelativeRotation(FRotator::ZeroRotator);
+        CenterTrimMesh->SetRelativeScale3D(FVector(TrimSpan / BasicCubeSizeCm, TrimSpan / BasicCubeSizeCm, 0.08));
+    }
+
+    if (CenterInlayMesh)
+    {
+        CenterInlayMesh->SetStaticMesh(CubeMesh);
+        if (UMaterialInstanceDynamic* InlayMat = EnsureDynamicMaterial(
+            this, CenterInlayMaterial, BaseMat, CityGames::FColorRgb{ 0.13f, 0.24f, 0.23f }))
+        {
+            CenterInlayMesh->SetMaterial(0, InlayMat);
+        }
+        const double InlaySpan = 8.55 * TileSize;
+        CenterInlayMesh->SetRelativeLocation(FVector(0.0, 0.0, TileHeight - 2.0));
+        CenterInlayMesh->SetRelativeRotation(FRotator::ZeroRotator);
+        CenterInlayMesh->SetRelativeScale3D(FVector(InlaySpan / BasicCubeSizeCm, InlaySpan / BasicCubeSizeCm, 0.08));
+    }
+
+    UStaticMesh* DeckMesh = CachedCardDeckMesh ? CachedCardDeckMesh.Get() : CubeMesh;
+    const double DeckScale = CachedCardDeckMesh ? (1.12 * (TileSize / 200.0)) : (1.8 * (TileSize / 200.0));
+    const double DeckOff = 2.30 * TileSize;
+    const double DeckLabelZ = TileHeight + (CachedCardDeckMesh ? 32.0 * (TileSize / 200.0) : 18.0);
+
+    if (CenterChanceDeckMesh)
+    {
+        CenterChanceDeckMesh->SetStaticMesh(DeckMesh);
+        if (UMaterialInstanceDynamic* CMat = EnsureDynamicMaterial(
+            this, CenterChanceDeckMaterial, BaseMat, CityGames::FColorRgb{ 0.96f, 0.50f, 0.12f }))
+        {
+            CenterChanceDeckMesh->SetMaterial(0, CMat);
+        }
+        CenterChanceDeckMesh->SetRelativeLocation(FVector(-DeckOff, DeckOff, TileHeight));
+        CenterChanceDeckMesh->SetRelativeRotation(FRotator(0.0f, -45.0f, 0.0f));
+        CenterChanceDeckMesh->SetRelativeScale3D(CachedCardDeckMesh ? FVector(DeckScale) : FVector(2.1 * (TileSize / 200.0), 1.35 * (TileSize / 200.0), 0.24));
+    }
+    if (CenterCommunityDeckMesh)
+    {
+        CenterCommunityDeckMesh->SetStaticMesh(DeckMesh);
+        if (UMaterialInstanceDynamic* ComMat = EnsureDynamicMaterial(
+            this, CenterCommunityDeckMaterial, BaseMat, CityGames::FColorRgb{ 0.14f, 0.36f, 0.78f }))
+        {
+            CenterCommunityDeckMesh->SetMaterial(0, ComMat);
+        }
+        CenterCommunityDeckMesh->SetRelativeLocation(FVector(DeckOff, -DeckOff, TileHeight));
+        CenterCommunityDeckMesh->SetRelativeRotation(FRotator(0.0f, -45.0f, 0.0f));
+        CenterCommunityDeckMesh->SetRelativeScale3D(CachedCardDeckMesh ? FVector(DeckScale) : FVector(2.1 * (TileSize / 200.0), 1.35 * (TileSize / 200.0), 0.24));
+    }
+
+    if (CenterChanceLabel)
+    {
+        CenterChanceLabel->SetWorldSize(static_cast<float>(38.0 * (TileSize / 200.0)));
+        CenterChanceLabel->SetText(FText::FromString(TEXT("SANS ?")));
+        CenterChanceLabel->SetRelativeLocation(FVector(-DeckOff, DeckOff, DeckLabelZ));
+    }
+    if (CenterCommunityLabel)
+    {
+        CenterCommunityLabel->SetWorldSize(static_cast<float>(30.0 * (TileSize / 200.0)));
+        CenterCommunityLabel->SetText(FText::FromString(TEXT("TOPLULUK")));
+        CenterCommunityLabel->SetRelativeLocation(FVector(DeckOff, -DeckOff, DeckLabelZ));
+    }
+    if (CenterLogoLabel)
+    {
+        CenterLogoLabel->SetWorldSize(static_cast<float>(112.0 * (TileSize / 200.0)));
+        CenterLogoLabel->SetText(FText::FromString(TEXT("CITY GAMES")));
+        CenterLogoLabel->SetRelativeLocation(FVector(0.0, -0.35 * TileSize, TileHeight + 4.0));
+    }
+    if (CenterSubtitleLabel)
+    {
+        CenterSubtitleLabel->SetWorldSize(static_cast<float>(44.0 * (TileSize / 200.0)));
+        CenterSubtitleLabel->SetText(FText::FromString(IsUsingEuropeThemeLandmarks() ? TEXT("AVRUPA TURU") : TEXT("DUNYA TURU")));
+        CenterSubtitleLabel->SetRelativeLocation(FVector(0.0, 0.35 * TileSize, TileHeight + 4.0));
+    }
+}
+
+void ABoardGenerator::ClearTileOwnershipMarkers()
+{
+    FlagAnims.Empty();
+    for (auto& Pair : TileOwnershipFlags)
+    {
+        if (Pair.Value && IsValid(Pair.Value)) { Pair.Value->DestroyComponent(); }
+    }
+    TileOwnershipFlags.Empty();
+    for (auto& Pair : TileOwnershipBorders)
+    {
+        if (Pair.Value && IsValid(Pair.Value)) { Pair.Value->DestroyComponent(); }
+    }
+    TileOwnershipBorders.Empty();
+    TileOwnershipMaterials.Empty();
+    TileOwnerPlayerIds.Empty();
+}
+
+void ABoardGenerator::UpdateTileOwnershipVisual(int32 TileIndex, int32 OwnerPlayerId, int32 OwnerProfileIndex, bool bAnimate)
+{
+    if (OwnerPlayerId < 0)
+    {
+        FlagAnims.Remove(TileIndex);
+        TileOwnerPlayerIds.Remove(TileIndex);
+        TileOwnershipMaterials.Remove(TileIndex);
+        if (TObjectPtr<UStaticMeshComponent>* F = TileOwnershipFlags.Find(TileIndex))
+        {
+            if (*F && IsValid(*F)) { (*F)->DestroyComponent(); }
+            TileOwnershipFlags.Remove(TileIndex);
+        }
+        if (TObjectPtr<UStaticMeshComponent>* B = TileOwnershipBorders.Find(TileIndex))
+        {
+            if (*B && IsValid(*B)) { (*B)->DestroyComponent(); }
+            TileOwnershipBorders.Remove(TileIndex);
+        }
+        return;
+    }
+
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = TileSize;
+    Config.TileHeight = TileHeight;
+    Config.BaseThickness = BaseThickness;
+    Config.AspectRatio = AspectRatio;
+    const auto CenterOpt = CityGames::TileIndexToWorldCenter(TileIndex, Config);
+    const auto GridOpt = CityGames::GetTilePosition(TileIndex);
+    if (!CenterOpt.has_value() || !GridOpt.has_value())
+    {
+        return;
+    }
+
+    const int32 SafeProfile = (OwnerProfileIndex >= 0 && OwnerProfileIndex < CityGames::MaxPawnPlayers)
+        ? OwnerProfileIndex
+        : (OwnerPlayerId % CityGames::MaxPawnPlayers);
+    FLinearColor OwnerColor(0.20f, 0.62f, 0.94f);
+    if (const auto Profile = CityGames::GetPawnVisualProfile(SafeProfile); Profile.has_value())
+    {
+        OwnerColor = FLinearColor(Profile->Color.R, Profile->Color.G, Profile->Color.B);
+    }
+
+    TObjectPtr<UMaterialInstanceDynamic>& OwnerMat = TileOwnershipMaterials.FindOrAdd(TileIndex);
+    if (!OwnerMat)
+    {
+        if (UMaterialInterface* BasePawnMat = ResolveOptionalBoardMaterial(MatBoardPawnPath))
+        {
+            OwnerMat = UMaterialInstanceDynamic::Create(BasePawnMat, this);
+        }
+    }
+    if (OwnerMat)
+    {
+        OwnerMat->SetVectorParameterValue(TEXT("Color"), OwnerColor);
+    }
+    TileOwnerPlayerIds.Add(TileIndex, OwnerPlayerId);
+
+    double OutDirX = 0.0, OutDirY = 0.0;
+    double TanDirX = 0.0, TanDirY = 0.0;
+    bool bHorizontalEdge = false;
+    float FlagYaw = 0.0f;
+    if (GridOpt->Y == 0) { OutDirY = -1.0; TanDirX = 1.0; bHorizontalEdge = true; FlagYaw = 0.0f; }
+    else if (GridOpt->X == 10) { OutDirX = 1.0; TanDirY = 1.0; FlagYaw = 90.0f; }
+    else if (GridOpt->Y == 10) { OutDirY = 1.0; TanDirX = -1.0; bHorizontalEdge = true; FlagYaw = 180.0f; }
+    else { OutDirX = -1.0; TanDirY = -1.0; FlagYaw = -90.0f; }
+
+    UStaticMesh* FlagMesh = CachedOwnerFlagMesh ? CachedOwnerFlagMesh.Get() : (CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath));
+    UStaticMeshComponent* FlagComp = TileOwnershipFlags.FindRef(TileIndex).Get();
+    if (!FlagComp || !IsValid(FlagComp))
+    {
+        const FName BaseName(*FString::Printf(TEXT("OwnerFlag_%d"), TileIndex));
+        FlagComp = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), BaseName));
+        if (FlagComp)
+        {
+            FlagComp->SetupAttachment(SceneRoot);
+            FlagComp->SetMobility(EComponentMobility::Movable);
+            FlagComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            FlagComp->RegisterComponent();
+            TileOwnershipFlags.Add(TileIndex, FlagComp);
+        }
+    }
+    FVector DesiredFlagScale = FVector::OneVector;
+    if (FlagComp && FlagMesh)
+    {
+        FlagComp->SetStaticMesh(FlagMesh);
+        if (OwnerMat) { FlagComp->SetMaterial(0, OwnerMat); }
+        const double OutOff = 0.30 * TileSize;
+        const double TanOff = 0.34 * TileSize;
+        if (CachedOwnerFlagMesh)
+        {
+            DesiredFlagScale = FVector(0.92 * (TileSize / 200.0));
+            FlagComp->SetRelativeLocation(FVector(CenterOpt->X + OutDirX * OutOff + TanDirX * TanOff, CenterOpt->Y + OutDirY * OutOff + TanDirY * TanOff, TileHeight));
+        }
+        else
+        {
+            DesiredFlagScale = FVector(0.14 * (TileSize / 200.0), 0.14 * (TileSize / 200.0), 0.55 * (TileSize / 200.0));
+            FlagComp->SetRelativeLocation(FVector(CenterOpt->X + OutDirX * OutOff + TanDirX * TanOff, CenterOpt->Y + OutDirY * OutOff + TanDirY * TanOff, TileHeight + 27.5 * (TileSize / 200.0)));
+        }
+        FlagComp->SetRelativeRotation(FRotator(0.0f, FlagYaw, 0.0f));
+        FlagComp->SetRelativeScale3D(DesiredFlagScale);
+    }
+
+    // Outer rim colored ownership border bar
+    UStaticMesh* CubeMesh = CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
+    UStaticMeshComponent* BorderComp = TileOwnershipBorders.FindRef(TileIndex).Get();
+    if (!BorderComp || !IsValid(BorderComp))
+    {
+        const FName BaseName(*FString::Printf(TEXT("OwnerBorder_%d"), TileIndex));
+        BorderComp = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), BaseName));
+        if (BorderComp)
+        {
+            BorderComp->SetupAttachment(SceneRoot);
+            BorderComp->SetMobility(EComponentMobility::Movable);
+            BorderComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            BorderComp->SetCastShadow(false);
+            BorderComp->RegisterComponent();
+            TileOwnershipBorders.Add(TileIndex, BorderComp);
+        }
+    }
+    if (BorderComp && CubeMesh)
+    {
+        BorderComp->SetStaticMesh(CubeMesh);
+        if (OwnerMat) { BorderComp->SetMaterial(0, OwnerMat); }
+        const double RimOff = 0.455 * TileSize;
+        BorderComp->SetRelativeLocation(FVector(CenterOpt->X + OutDirX * RimOff, CenterOpt->Y + OutDirY * RimOff, TileHeight + 1.4));
+        BorderComp->SetRelativeRotation(FRotator::ZeroRotator);
+        BorderComp->SetRelativeScale3D(bHorizontalEdge
+            ? FVector((0.94 * TileSize) / BasicCubeSizeCm, (0.065 * TileSize) / BasicCubeSizeCm, 0.03)
+            : FVector((0.065 * TileSize) / BasicCubeSizeCm, (0.94 * TileSize) / BasicCubeSizeCm, 0.03));
+    }
+
+    if (bAnimate && FlagComp)
+    {
+        FCityBuildingAnimState Pop;
+        Pop.Component = FlagComp;
+        Pop.TargetScale = DesiredFlagScale;
+        Pop.ElapsedSec = 0.0;
+        Pop.DurationSec = 0.36;
+        FlagComp->SetRelativeScale3D(DesiredFlagScale * 0.2);
+        FlagAnims.Add(TileIndex, Pop);
+    }
+}
+
+void ABoardGenerator::SyncMonopolyTilesFromSnapshot(const TArray<FCityMonopolyTileState>& Tiles)
+{
+    for (const FCityMonopolyTileState& T : Tiles)
+    {
+        const int32 ExistingOwner = GetTileOwnerVisualPlayerId(T.TileIndex);
+        if (ExistingOwner != T.OwnerPlayerId)
+        {
+            UpdateTileOwnershipVisual(T.TileIndex, T.OwnerPlayerId, T.OwnerProfileIndex, T.OwnerPlayerId >= 0);
+        }
+        if (GetTileBuildingTier(T.TileIndex) != T.Tier)
+        {
+            UpdateTileBuildingVisual(T.TileIndex, T.Tier, /*bAnimate=*/false);
+        }
+        if (IsTileMortgaged(T.TileIndex) != T.bMortgaged)
+        {
+            UpdateTileMortgageVisual(T.TileIndex, T.bMortgaged);
         }
     }
 }

@@ -5,6 +5,7 @@
 #include "Board/BoardGenerator.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
@@ -720,6 +721,99 @@ bool FCityGamesIssue69DiceHopAndBuildingAnimsTest::RunTest(const FString&)
         TestEqual(TEXT("Spawned P4 configured before placement (profile 4)"), (*Spawn4)->GetVisualProfileId(), 4);
         TestTrue(TEXT("Spawned P4 scale configured (not 1,1,1 default)"), (*Spawn4)->PawnMesh->GetRelativeScale3D().X < 0.9);
     }
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue89BoardPropsOwnershipAndNarrowIsoTest,
+    "CityGames.Issue89.BoardPropsOwnershipAndNarrowIso",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue89BoardPropsOwnershipAndNarrowIsoTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue89World"));
+    if (!TestNotNull(TEXT("Issue89 world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+    Board->RebuildBoard();
+
+    // 1. Narrow telephoto/isometric FOV (24..32 deg) frames all 40 tiles and 4 corners on 16:9.
+    TestTrue(
+        *FString::Printf(TEXT("VerticalFovDeg (%.1f) within [24, 32]"), Board->VerticalFovDeg),
+        Board->VerticalFovDeg >= 24.0 && Board->VerticalFovDeg <= 32.0);
+    TestTrue(TEXT("40 tiles & 4 corners framed at 16:9"), Board->AreAllFortyTilesAndFourCornersFramed(16.0 / 9.0));
+
+    // 2. Zero pre-built landmarks visible at match start; 22 city strips + 18 special props present.
+    TestEqual(TEXT("Zero prebuilt landmarks visible at match start"), Board->GetVisiblePrebuiltLandmarkCount(), 0);
+    TestEqual(TEXT("22 city color strips populated"), Board->GetCityColorStripCount(), 22);
+    TestEqual(TEXT("18 special & corner tile props populated"), Board->GetSpecialTilePropCount(), 18);
+
+    // 3. All 22 CityLabelComponents stay strictly inside their own tile's HalfTile XY box.
+    const double HalfTile = Board->GetTileSize() * 0.5;
+    for (const auto& Pair : Board->CityLabelComponents)
+    {
+        if (!TestNotNull(*FString::Printf(TEXT("Label %d valid"), Pair.Key), Pair.Value.Get()))
+        {
+            continue;
+        }
+        FVector TileCenter = FVector::ZeroVector;
+        TestTrue(*FString::Printf(TEXT("Tile %d center valid"), Pair.Key), Board->GetTileWorldCenter(Pair.Key, TileCenter));
+        const FVector LabelLoc = Pair.Value->GetComponentLocation();
+        TestTrue(
+            *FString::Printf(TEXT("Label %d X inside tile (dx=%.1f)"), Pair.Key, FMath::Abs(LabelLoc.X - TileCenter.X)),
+            FMath::Abs(LabelLoc.X - TileCenter.X) <= HalfTile + 1.0);
+        TestTrue(
+            *FString::Printf(TEXT("Label %d Y inside tile (dy=%.1f)"), Pair.Key, FMath::Abs(LabelLoc.Y - TileCenter.Y)),
+            FMath::Abs(LabelLoc.Y - TileCenter.Y) <= HalfTile + 1.0);
+    }
+
+    // 4. PropertyPurchased creates ownership flag & border; Tier 1..4 upgrades cleanly; Sold/MatchStarted clear.
+    FCityMonopolyVisualEvent BuyEv;
+    BuyEv.Seq = 10;
+    BuyEv.Kind = ECityMonopolyVisualEventKind::PropertyPurchased;
+    BuyEv.PrimaryPlayerId = 0;
+    BuyEv.TileIndex = 3;
+    Board->ApplyMonopolyVisualEvents({ BuyEv });
+    TestEqual(TEXT("Ownership marker created on purchase"), Board->GetOwnedTileMarkerCount(), 1);
+    TestEqual(TEXT("Tile 3 visual owner is player 0"), Board->GetTileOwnerVisualPlayerId(3), 0);
+
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::House, false);
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::Apartment, false);
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::Complex, false);
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::Skyscraper, false);
+    TestEqual(TEXT("Tile 3 reached Skyscraper tier"), Board->GetTileBuildingTier(3), ECityBuildingTier::Skyscraper);
+
+    FCityMonopolyVisualEvent SellEv;
+    SellEv.Seq = 11;
+    SellEv.Kind = ECityMonopolyVisualEventKind::PropertySoldToBank;
+    SellEv.PrimaryPlayerId = 0;
+    SellEv.TileIndex = 3;
+    Board->ApplyMonopolyVisualEvents({ SellEv });
+    Board->AdvanceVisualAnimationsForTest(0.5);
+    TestEqual(TEXT("Ownership marker cleared on PropertySoldToBank"), Board->GetOwnedTileMarkerCount(), 0);
+    TestEqual(TEXT("Building tier reset to Land on PropertySoldToBank"), Board->GetTileBuildingTier(3), ECityBuildingTier::Land);
+
+    // Re-add then verify MatchStarted clears markers immediately.
+    BuyEv.Seq = 12;
+    Board->ApplyMonopolyVisualEvents({ BuyEv });
+    TestEqual(TEXT("Ownership marker re-created"), Board->GetOwnedTileMarkerCount(), 1);
+    FCityMonopolyVisualEvent ResetEv;
+    ResetEv.Seq = 1;
+    ResetEv.Kind = ECityMonopolyVisualEventKind::MatchStarted;
+    Board->ApplyMonopolyVisualEvents({ ResetEv });
+    TestEqual(TEXT("MatchStarted cleared ownership markers"), Board->GetOwnedTileMarkerCount(), 0);
 
     return true;
 }

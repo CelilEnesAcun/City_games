@@ -173,6 +173,7 @@ void ACityGameState::OnRep_MonopolySnapshot()
         if (ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass())))
         {
             Board->SetBoardTheme(MonopolySnapshot.Theme);
+            Board->SyncMonopolyTilesFromSnapshot(MonopolySnapshot.Tiles);
         }
     }
 }
