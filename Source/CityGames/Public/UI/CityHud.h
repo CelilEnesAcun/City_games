@@ -36,6 +36,9 @@ public:
     FString BannerMessage;
 
     UPROPERTY(BlueprintReadOnly, Category = "CityGames|UI")
+    FString RentModalMessage;
+
+    UPROPERTY(BlueprintReadOnly, Category = "CityGames|UI")
     FCityPendingOffer ActiveOffer;
 
     UPROPERTY(BlueprintReadOnly, Category = "CityGames|UI")
@@ -53,8 +56,29 @@ public:
     UPROPERTY(BlueprintReadOnly, Category = "CityGames|UI")
     int32 ActivePlayerId = -1;
 
+    UPROPERTY(BlueprintReadOnly, Category = "CityGames|Monopoly")
+    FCityMonopolyHudSnapshot ActiveMonopolySnapshot;
+
+    UPROPERTY(BlueprintReadOnly, Category = "CityGames|Monopoly")
+    FString LastCardDrawnBanner;
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
+    void ApplyMonopolySnapshot(const FCityMonopolyHudSnapshot& Snapshot);
+
     virtual void DrawHUD() override;
+    virtual void NotifyHitBoxClick(FName BoxName) override;
+    virtual void NotifyHitBoxBeginCursorOver(FName BoxName) override;
+    virtual void NotifyHitBoxEndCursorOver(FName BoxName) override;
     void SyncFromGameState();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool HandleHudButtonClick(FName BoxName);
+
+    static TArray<FBox2D> ComputeCornerPlayerCardRects(int32 ViewportWidth, int32 ViewportHeight, int32 PlayerCount);
+    static FBox2D ComputeActionPanelRect(int32 ViewportWidth, int32 ViewportHeight);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|UI")
+    bool VerifyCornerPlayerCardsLayout(int32 ViewportWidth, int32 ViewportHeight, int32 PlayerCount) const;
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
     bool ComputeAndVerifyLayout(int32 ViewportWidth, int32 ViewportHeight) const;
@@ -73,6 +97,9 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
     void OpenRentModal(const FString& Banner);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    void CloseRentModal();
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
     void CloseAllModals();
@@ -111,6 +138,9 @@ public:
     FString GetBannerMessage() const { return BannerMessage; }
 
     UFUNCTION(BlueprintPure, Category = "CityGames|UI")
+    FString GetRentModalMessage() const { return RentModalMessage; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|UI")
     TArray<FCityPlayerSummary> GetSortedStandings() const { return SortedStandings; }
 
     UFUNCTION(BlueprintPure, Category = "CityGames|UI")
@@ -118,4 +148,6 @@ public:
 
 private:
     uint32 LastSyncedStateHash = 0;
+    double RentModalExpireWorldTime = 0.0;
+    FName HoveredHitBoxName = NAME_None;
 };

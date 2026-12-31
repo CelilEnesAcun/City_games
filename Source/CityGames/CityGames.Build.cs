@@ -18,9 +18,22 @@ public class CityGames : ModuleRules
             "UMG"
         });
 
+        PrivateDependencyModuleNames.AddRange(new[]
+        {
+            "Json",
+            "JsonUtilities",
+            "NetCore",
+            "Networking",
+            "Sockets"
+        });
+
         if (target.bBuildEditor)
         {
-            PrivateDependencyModuleNames.Add("UnrealEd");
+            PrivateDependencyModuleNames.AddRange(new[]
+            {
+                "UnrealEd",
+                "AssetTools"
+            });
         }
     }
 }

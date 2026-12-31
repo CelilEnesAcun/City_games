@@ -4,15 +4,16 @@ Windows için Unreal Engine 5 ve C++ ile geliştireceğimiz sıra tabanlı bir �
 
 **Ekibe yeni katıldıysan bu depoyu kendi bilgisayarına SSH ile bir kez klonla.** Herkes kendi GitHub hesabını ve kendi bilgisayarındaki SSH anahtarını kullanır. Klonlama, proje dosyalarını ve sürüm geçmişini indirir. Sonraki güncellemeleri aynı klasörde `git pull` ile alırsın. ZIP indirmen veya yeni bir GitHub deposu açman gerekmez.
 
-Proje planı ve kişisel görev listeleri `Docs/` klasöründe. Unreal projesinin ilk inceleme dalı `setup/ue-project`. Windows'ta 1–4. adımları izle. **Ubuntu kullanıyorsan doğrudan [Cüneyt'in kurulum ve görev rehberine](Docs/Cuneyt.md) geç.**
+**Güncel çalışmalar** · [Görev planı](Docs/Plan.md) · [İki bilgisayarda LAN testi](Docs/LanTesti.md) · [Ubuntu ve C++ testleri](Docs/Cuneyt.md)
+
+Ortak harita `Content/Maps/CityBoardMap.umap` Git LFS ile gelir. Kaynak kod ve [yayımlanan oyun paketi](https://github.com/CelilEnesAcun/City_games/releases) farklı sürümlerde olabilir.
 
 ## Windows için ortak sürüm · Unreal Engine 5.6.1
 
 Windows üzerinde derleme ve kabul testi için **Unreal Engine 5.6.1** kullanıyoruz. Proje ve C++ modül adı `CityGames`. Ortak proje dosyası depo kökündeki `CityGames.uproject`. İkinci bir proje oluşturma veya projeyi daha yeni bir motor sürümüne dönüştürme.
 
 - Windows araçları — Visual Studio 2022 Build Tools 17.14, MSVC v143 x64/x86 ve Windows SDK 10.0.22621.0. Kod editörü VS Code.
-- **Furkan** — İlk Editor kontrolü için [FU9 görevini aç](Docs/Furkan.md). Ardından aşağıdaki Windows derleme adımlarını uygula.
-- **Cüneyt** — Ubuntu'daki C++17 ve G++ testleri aynı şekilde devam ediyor.
+- Ortak C++17 testleri Unreal Editor olmadan da çalıştırılabilir.
 
 [UE 5.6.1 sürüm duyurusu](https://forums.unrealengine.com/t/5-6-1-hotfix-released/2639316) · [Epic'in Windows araçları tablosu](https://dev.epicgames.com/documentation/en-us/unreal-engine/setting-up-visual-studio-development-environment-for-cplusplus-projects-in-unreal-engine?application_version=5.6)
 
@@ -42,16 +43,10 @@ $project = (Resolve-Path .\CityGames.uproject).Path
 ### CE0 kontrolü
 
 - `CityGamesEditor` derlemesi hatasız bitmeli. [Oyun hedefi](Source/CityGames.Target.cs) ve [Editor hedefi](Source/CityGamesEditor.Target.cs) aynı [CityGames modülünü](Source/CityGames/CityGames.Build.cs) kullanır.
-- Editor açıldığında motorun boş `Entry` haritasını görmelisin. Tahta ve ortak oyun haritası sonraki aşamada eklenecek. Bu aşamada motor haritasını değiştirme.
+- Editor açıldığında `CityBoardMap` haritasını ve tahtayı kontrol et.
 - Editor'de **Output Log** komut alanına `Automation RunTests CityGames.Shared.PurchaseAndRent` yaz. [Ortak kural testi](Source/CityGames/Private/Tests/CityGamesSharedTurnTest.cpp) iki oyuncunun aynı kareye gelmesini, satın alma bedelini, kirayı ve tur sayısını doğrular. Test sonucunu derleme sonucundan ayrı kaydet. Bu kontrol tek Editor sürecinde çalışır. LAN testi ayrıca yapılacak.
 - Editor'ü kapatıp `git status -sb` çalıştır. `Binaries/`, `Intermediate/`, `Saved/` ve `DerivedDataCache/` değişiklik listesinde görünmemeli.
-- Furkan, FU9 incelemesine motor sürümünü, derleme sonucunu ve Editor'ün açılıp açılmadığını yaz. Hata aldıysan ilk hata satırını da ekle. Rota testleri ve Unreal derlemesi ayrı ayrı doğrulanır.
-
-## Üç kişilik çalışma planı
-
-[Ortak hedefler ve birleştirme sırası](Docs/Plan.md) · [Celil'in görevleri](Docs/Celil.md) · [Cüneyt'in görevleri](Docs/Cuneyt.md) · [Furkan'ın görevleri](Docs/Furkan.md)
-
-**Celil** teslimleri denetler, testleri doğrular ve birleştirme kararı verir. **Cüneyt** ortak oyun kurallarını ve Ubuntu testlerini, **Furkan** Unreal projesini, ağ bağlantılarını ve arayüzü geliştirir. [İlk teslimler ve kabul ölçütleri](Docs/Plan.md).
+- Motor sürümünü, test edilen commit'i, derleme ve Editor sonuçlarını ayrı kaydet. Kalan işler [Celil'in listesinde](Docs/Celil.md).
 
 ## İlk çalışan kod · Şehir rotası
 

@@ -163,16 +163,30 @@ int main()
     assert(HostState.Screen == ELanScreenState::InGame);
     assert(HostState.ActivePlayerId == 1);
 
-    // Disconnected host cannot start even when >= MinLanPlayers guests are connected
+    // Issue #27: Disconnected sole host roster must be rejected without corrupting prior state.
     const std::vector<FLanPlayerSlot> DisconnectedHostRoster = {
         {1, "Ayse", true, false, false},
         {2, "Mehmet", false, false, true},
         {3, "Deniz", false, false, true}
     };
-    assert(ApplyServerRosterSnapshot(HostState, DisconnectedHostRoster, 2, false));
-    assert(!HostState.bCanStartMatch);
-    assert(ApplyServerRosterSnapshot(ClientState, DisconnectedHostRoster, 2, false));
-    assert(!ClientState.bCanStartMatch);
+    assert(!ApplyServerRosterSnapshot(HostState, DisconnectedHostRoster, 2, false));
+    assert(!ApplyServerRosterSnapshot(ClientState, DisconnectedHostRoster, 2, false));
+    assert(HostState.Players.size() == 2);
+    assert(HostState.Screen == ELanScreenState::InGame);
+    assert(AreClientLobbyViewsConsistent(HostState, ClientState));
+
+    // Valid host handoff (departing host removed, player 2 promoted while connected) must succeed.
+    const std::vector<FLanPlayerSlot> HandoffLobbyRoster = {
+        {2, "Mehmet", true, false, true},
+        {3, "Deniz", false, false, true}
+    };
+    HostState.LocalPlayerId = 1;
+    ClientState.LocalPlayerId = 2;
+    assert(ApplyServerRosterSnapshot(HostState, HandoffLobbyRoster, 2, false));
+    assert(ApplyServerRosterSnapshot(ClientState, HandoffLobbyRoster, 2, false));
+    assert(HostState.Screen == ELanScreenState::ConnectedLobby);
+    assert(!HostState.bCanStartMatch); // former host cannot start
+    assert(ClientState.bCanStartMatch); // new connected host can start
     assert(AreClientLobbyViewsConsistent(HostState, ClientState));
 
     // Issue #10: RFC 1035 DNS length limits (label <= 63, total <= 253) and 0-host roster rejection
@@ -196,7 +210,7 @@ int main()
         {2, "Mehmet", false, false, true}
     };
     assert(!ApplyServerRosterSnapshot(HostState, ZeroHostRoster, 2, false));
-    assert(HostState.Players.size() == 3);
+    assert(HostState.Players.size() == 2);
 
     std::cout << "PASS: FU5 LAN lobby UI, two-client consistency, and error recovery verified.\n";
     return 0;

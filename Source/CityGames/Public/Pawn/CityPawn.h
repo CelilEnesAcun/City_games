@@ -6,7 +6,9 @@
 
 class ABoardGenerator;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class USceneComponent;
+class UStaticMesh;
 class UStaticMeshComponent;
 class UTextRenderComponent;
 
@@ -15,11 +17,17 @@ class CITYGAMES_API ACityPawn : public APawn
 {
     GENERATED_BODY()
 
+private:
+    int32 VisualProfileId = 0;
+
 public:
     ACityPawn();
 
     UFUNCTION(BlueprintCallable, Category = "Pawn")
     bool ConfigureForPlayer(int32 InPlayerId);
+
+    bool ConfigureForRosterPlayer(int32 NetworkId, int32 ProfileId);
+    int32 GetVisualProfileId() const { return VisualProfileId; }
 
     UFUNCTION(BlueprintCallable, Category = "Pawn")
     bool PlaceOnBoardTile(const ABoardGenerator* Board, int32 TileIndex, int32 SlotInTile = 0, int32 TotalOnTile = 1);
@@ -63,4 +71,20 @@ public:
 
     UPROPERTY(BlueprintReadOnly, Category = "Pawn")
     double MoveStepDurationSec = 0.18;
+
+private:
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CylinderMesh;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CubeMesh;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> ConeMesh;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> SphereMesh;
+
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> CachedBaseShapeMaterial;
 };

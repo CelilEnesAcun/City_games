@@ -1,11 +1,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineBaseTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "CityPlayerController.generated.h"
 
 class ABoardGenerator;
 class ACityGameState;
+class FCityLanDiscovery;
+class SCityMenuOverlay;
+class UNetDriver;
 struct FCityLanClientState;
 
 UCLASS()
@@ -25,8 +29,14 @@ public:
     int32 GetEffectiveCityPlayerId() const;
 
     virtual void BeginPlay() override;
+    virtual void SetupInputComponent() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void PlayerTick(float DeltaTime) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+    void HandleNetworkFailure(UWorld* InWorld, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString);
+    void HandleTravelFailure(UWorld* InWorld, ETravelFailure::Type FailureType, const FString& ErrorString);
+    void HandleHostNetworkFailure(const FString& Reason);
 
     UPROPERTY(BlueprintReadOnly, Category = "CityGames|LAN")
     FString LastLanError;
@@ -43,6 +53,15 @@ public:
     UFUNCTION(BlueprintCallable, Category = "CityGames|LAN")
     void NotifyConnectionFailed(const FString& Reason);
 
+    FCityLanDiscovery& GetLanDiscovery();
+    bool ConnectToLanRoom(const FString& Address, int32 Port, FString& OutError);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|LAN")
+    bool SyncLobbyRosterFromGameState(const ACityGameState* State);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|LAN")
+    bool CanLocalStartLanMatch() const;
+
     UFUNCTION(BlueprintPure, Category = "CityGames|LAN")
     FString GetLastLanError() const { return LastLanError; }
 
@@ -54,6 +73,29 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "CityGames|UI")
     bool CanLocalPlayerBuy(const ACityGameState* State) const;
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|UI")
+    bool CanLocalPlayerPass(const ACityGameState* State) const;
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerHostLanAction();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerStartLanMatchAction();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerRollAction();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerBuyAction();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerPassAction();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerReturnToLobbyAction();
+
+    void SyncActionGuards(const ACityGameState* State);
 
     UFUNCTION(Server, Reliable)
     void ServerRequestRollDice();
@@ -69,6 +111,102 @@ public:
 
     UFUNCTION(Server, Reliable)
     void ServerStartLanMatch(int32 InitialBalance, int32 MaxTurns);
+
+    UFUNCTION(Server, Reliable)
+    void ServerSetPlayerDisplayName(const FString& DisplayName);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|LAN")
+    void ClearConnectionError();
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|LAN")
+    int32 GetActiveHostPort() const { return ActiveHostPort; }
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Menu")
+    void ExitGameFromMenu();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Menu")
+    void ReturnToMainMenuFromEndScreen();
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|LAN")
+    FString GetLocalLanIpv4Address() const;
+
+    UFUNCTION(Server, Reliable)
+    void ServerConfigureMonopolyLobby(const FCityMonopolyLobbyConfig& Config);
+
+    UFUNCTION(Server, Reliable)
+    void ServerStartMonopolyMatch();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyRollDice();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyPayJailBail();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyUseFreeJailCard();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyPurchaseDecision(bool bWantsToBuy);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyAuctionBid(int32 Amount);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyAuctionPass();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyBuildProperty(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyDowngradeProperty(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolySellPropertyToBank(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyMortgageProperty(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyUnmortgageProperty(int32 TileIndex);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyTrade(const FCityMonopolyTradeOffer& Offer);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyTransferCashToTeammate(int32 ToPlayerId, int32 Amount);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolySettlePendingDebt();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyDeclareBankruptcy();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyEndTurn();
+
+    UFUNCTION(Exec)
+    void CityMonopolyDemo(int32 PlayerCount = 4, bool bEuropeTheme = false, bool bTeams2v2 = false, bool bAuctions = true);
+
+    UFUNCTION(Exec)
+    void CityMonopolyRoll();
+
+    UFUNCTION(Exec)
+    void CityMonopolyBuy();
+
+    UFUNCTION(Exec)
+    void CityMonopolyPass();
+
+    UFUNCTION(Exec)
+    void CityMonopolyBid(int32 Amount);
+
+    UFUNCTION(Exec)
+    void CityMonopolyAuctionPass();
+
+    UFUNCTION(Exec)
+    void CityMonopolyBuild(int32 TileIndex);
+
+    UFUNCTION(Exec)
+    void CityMonopolyEndTurn();
 
     UFUNCTION(Exec)
     void CityStartMatch(int32 InitialBalance = 1500, int32 MaxTurns = 40);
@@ -98,13 +236,36 @@ public:
     static FString SanitizeExportLogFileName(const FString& FileName);
 
 private:
+    const ACityGameState* GetClassicGameState() const;
+    void HostLanFromKeyboard();
+    void StartLanMatchFromKeyboard();
+    void RollFromKeyboard();
+    void BuyFromKeyboard();
+    void PassFromKeyboard();
+    void ReturnToLobbyFromKeyboard();
     int32 ResolveEffectivePlayerId() const;
     void HandleAutomationTick(float DeltaTime);
+    void AttachMenuOverlay();
+    void RemoveMenuOverlay();
 
     TUniquePtr<FCityLanClientState> LanClientState;
+    TSharedPtr<SCityMenuOverlay> MenuOverlayWidget;
     TWeakObjectPtr<ABoardGenerator> CachedBoard;
+    bool bPendingMenuJoin = false;
+    FDelegateHandle NetworkFailureHandle;
+    FDelegateHandle TravelFailureHandle;
     bool bShowcasePawnsLocked = false;
     uint32 LastSyncedSummaryHash = 0;
+    int32 ActiveHostPort = 7777;
+    bool bDisplayNameSyncedToServer = false;
+    FString LastSyncedDisplayName;
+
+    bool bRollRequestInFlight = false;
+    int32 RollInFlightTurnNumber = -1;
+    int32 RollInFlightPlayerId = -1;
+    bool bPurchaseDecisionInFlight = false;
+    int32 PurchaseInFlightTurnNumber = -1;
+    int32 PurchaseInFlightTileIndex = -1;
 
     bool bCaptureActive = false;
     bool bCaptureScenePrepared = false;

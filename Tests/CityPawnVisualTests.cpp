@@ -59,6 +59,23 @@ namespace
         return true;
     }
 
+    bool CheckReplacementProfiles()
+    {
+        using CityGames::AssignPawnProfiles;
+        const auto Expected = CityGames::FPawnProfileOwners{0, 5, 2, 3, 4};
+        if (AssignPawnProfiles({0, 2, 3, 4, 5}) != Expected ||
+            AssignPawnProfiles({5, 4, 0, 3, 2}) != Expected ||
+            AssignPawnProfiles({52, 15, 20, 11, 7}) != CityGames::FPawnProfileOwners{7, 11, 15, 20, 52} ||
+            AssignPawnProfiles({1, 6}) != CityGames::FPawnProfileOwners{6, 1, -1, -1, -1} ||
+            AssignPawnProfiles({0, 0}) || AssignPawnProfiles({-1, 2}) ||
+            AssignPawnProfiles({0, 1, 2, 3, 4, 5}))
+        {
+            std::cerr << "Incorrect profile assignment after lobby turnover\n";
+            return false;
+        }
+        return true;
+    }
+
     bool CheckPlayerProfilesUnique()
     {
         constexpr std::string_view ExpectedTags[MaxPawnPlayers] = {"P1", "P2", "P3", "P4", "P5"};
@@ -155,6 +172,16 @@ namespace
             }
         }
 
+        // Issue #26: tiny TileSize must reject overlapping pawns using relative tolerance.
+        FBoardLayoutConfig TinyConfig{};
+        TinyConfig.TileSize = 1e-5;
+        if (ComputePawnPlacement(0, 0, 0, 2, 1e-5, 2.5e-6, TinyConfig).has_value() ||
+            ComputePawnPlacement(1, 0, 1, 2, 1e-5, 2.5e-6, TinyConfig).has_value())
+        {
+            std::cerr << "Accepted overlapping pawns at tiny TileSize=1e-5\n";
+            return false;
+        }
+
         if (ComputePawnPlacement(0, 0, 0, 0).has_value() ||
             ComputePawnPlacement(0, 0, -1, 2).has_value() ||
             ComputePawnPlacement(0, 0, 2, 2).has_value() ||
@@ -194,6 +221,7 @@ int main()
 {
     if (!CheckSinglePawnCenters() ||
         !CheckPlayerProfilesUnique() ||
+        !CheckReplacementProfiles() ||
         !CheckMultiPawnSeparation() ||
         !CheckInvalidInputs())
     {

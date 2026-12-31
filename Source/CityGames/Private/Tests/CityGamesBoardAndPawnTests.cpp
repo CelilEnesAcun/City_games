@@ -3,6 +3,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Board/BoardGenerator.h"
+#include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
 #include "Pawn/CityPawn.h"
@@ -64,6 +67,30 @@ bool FCityGamesBoardGeneratorBuildAndResizeTest::RunTest(const FString&)
 
     TestTrue(TEXT("Framed at 1280x720"), Board->AreAllFortyTilesAndFourCornersFramed(1280.0 / 720.0));
     TestTrue(TEXT("Framed at 1920x1080"), Board->AreAllFortyTilesAndFourCornersFramed(1920.0 / 1080.0));
+
+    // Narrow/portrait viewport pulls camera farther back and restores cleanly for landscape.
+    Board->UpdateCameraForViewport(1280, 720);
+    const double WideCamZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    Board->UpdateCameraForViewport(720, 960);
+    const double NarrowCamZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    TestTrue(TEXT("Narrow 720x960 pulls camera farther back than 1280x720"), NarrowCamZ > WideCamZ);
+    Board->UpdateCameraForViewport(1280, 720);
+    const double RestoredWideZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    TestEqual(TEXT("Camera Z restored on switch back to 1280x720"), RestoredWideZ, WideCamZ, 1e-3);
+
+    // Issue #42 (2): SafeMarginRatio > 0.85 or NaN must not hit FMath::Clamp Min > Max or propagate NaN.
+    Board->SafeMarginRatio = 0.95;
+    Board->UpdateCameraForViewport(720, 960);
+    const double ClampedNarrowZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    TestTrue(TEXT("SafeMarginRatio > 0.85 produces finite positive camera Z"), FMath::IsFinite(ClampedNarrowZ) && ClampedNarrowZ > 0.0);
+    Board->SafeMarginRatio = std::numeric_limits<double>::quiet_NaN();
+    Board->UpdateCameraForViewport(720, 960);
+    const double NanNarrowZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    TestTrue(TEXT("NaN SafeMarginRatio (narrow) falls back to finite positive camera Z"), FMath::IsFinite(NanNarrowZ) && NanNarrowZ > 0.0);
+    Board->UpdateCameraForViewport(1280, 720);
+    const double NanWideZ = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation().Z : 0.0;
+    TestTrue(TEXT("NaN SafeMarginRatio (wide) falls back to finite positive camera Z"), FMath::IsFinite(NanWideZ) && NanWideZ > 0.0);
+    Board->SafeMarginRatio = 0.14;
 
     // Issue #15: invalid BaseThickness must not wipe existing 40 tiles.
     for (const double BadThickness : { 0.0, -5.0, std::numeric_limits<double>::quiet_NaN() })
@@ -227,6 +254,38 @@ bool FCityGamesPawnPlacementAndMultiPawnTest::RunTest(const FString&)
     Board->TileSize = 200.0;
     Board->ClearVisualPawns();
 
+    // Lobby player 1 left, so the replacement has ID 5 while ID 0 is still connected.
+    TArray<FCityPlayerSummary> Rejoined;
+    for (const int32 Id : { 5, 0, 4, 2, 3 })
+    {
+        FCityPlayerSummary Member;
+        Member.PlayerId = Id;
+        Member.TileIndex = 10;
+        Rejoined.Add(Member);
+    }
+    Board->SyncVisualPawnsFromSummaries(Rejoined);
+    TestEqual(TEXT("Five pawns after replacement"), Board->VisualPawns.Num(), 5);
+    TSet<FString> RosterTags;
+    for (const auto& Pair : Board->VisualPawns)
+    {
+        if (TestNotNull(TEXT("Roster pawn exists"), Pair.Value.Get()))
+        {
+            TestEqual(TEXT("Network ID preserved"), Pair.Value->PlayerId, Pair.Key);
+            RosterTags.Add(Pair.Value->ShortTag);
+        }
+    }
+    TestEqual(TEXT("Distinct tags after replacement"), RosterTags.Num(), 5);
+    Rejoined[1].bDisconnected = true;
+    Rejoined.Swap(0, 4);
+    Board->SyncVisualPawnsFromSummaries(Rejoined);
+    TestEqual(TEXT("Disconnected pawn removed"), Board->VisualPawns.Num(), 4);
+    ACityPawn* Replacement = Board->VisualPawns.FindRef(5).Get();
+    if (TestNotNull(TEXT("Replacement remains visible"), Replacement))
+    {
+        TestEqual(TEXT("Replacement still owns vacated profile"), Replacement->ShortTag, FString(TEXT("P2")));
+    }
+    Board->ClearVisualPawns();
+
     // Issue #20: invalid TileIndex must not leave orphan pawns at (0,0,0).
     TArray<FCityPlayerSummary> InvalidList;
     FCityPlayerSummary BadTileHigh;
@@ -241,6 +300,190 @@ bool FCityGamesPawnPlacementAndMultiPawnTest::RunTest(const FString&)
     InvalidList.Add(BadTileLow);
     Board->SyncVisualPawnsFromSummaries(InvalidList);
     TestEqual(TEXT("Invalid TileIndex spawns zero orphan pawns"), Board->VisualPawns.Num(), 0);
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesWorldTourLandmarksTest,
+    "CityGames.WorldTour.CityLandmarksPlacement",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesWorldTourLandmarksTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesWorldTourLandmarksWorld"));
+    if (!TestNotNull(TEXT("Transient world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+
+    Board->TileSize = 200.0;
+    Board->TileHeight = 20.0;
+    Board->RebuildBoard();
+
+    TestEqual(TEXT("All 22 World Tour city landmarks spawned"), Board->GetCityLandmarkCount(), 22);
+    const int32 ExpectedTiles[22] = {
+         1,  3,  6,  8,  9,
+        11, 13, 14, 16, 18, 19,
+        21, 23, 24, 26, 27, 29,
+        31, 32, 34, 37, 39
+    };
+    const double HalfTile = Board->GetTileSize() * 0.5;
+    constexpr double PawnRadius = 22.0;
+
+    for (const int32 TileIdx : ExpectedTiles)
+    {
+        const TObjectPtr<UStaticMeshComponent>* CompPtr = Board->CityLandmarkComponents.Find(TileIdx);
+        if (!TestNotNull(*FString::Printf(TEXT("Landmark component exists for tile %d"), TileIdx), CompPtr))
+        {
+            continue;
+        }
+        UStaticMeshComponent* Comp = CompPtr->Get();
+        if (!TestNotNull(*FString::Printf(TEXT("Landmark component valid for tile %d"), TileIdx), Comp))
+        {
+            continue;
+        }
+        TestNotNull(*FString::Printf(TEXT("Landmark mesh assigned for tile %d"), TileIdx), static_cast<UStaticMesh*>(Comp->GetStaticMesh()));
+
+        FVector TileCenter = FVector::ZeroVector;
+        TestTrue(*FString::Printf(TEXT("Tile %d center valid"), TileIdx), Board->GetTileWorldCenter(TileIdx, TileCenter));
+
+        const FBox Bounds = Comp->Bounds.GetBox();
+        TestTrue(
+            *FString::Printf(TEXT("Tile %d landmark fits X bounds (min=%.1f max=%.1f tile=%.1f+-%.1f)"),
+                TileIdx, Bounds.Min.X, Bounds.Max.X, TileCenter.X, HalfTile),
+            Bounds.Min.X >= TileCenter.X - HalfTile - 1.0 && Bounds.Max.X <= TileCenter.X + HalfTile + 1.0);
+        TestTrue(
+            *FString::Printf(TEXT("Tile %d landmark fits Y bounds (min=%.1f max=%.1f tile=%.1f+-%.1f)"),
+                TileIdx, Bounds.Min.Y, Bounds.Max.Y, TileCenter.Y, HalfTile),
+            Bounds.Min.Y >= TileCenter.Y - HalfTile - 1.0 && Bounds.Max.Y <= TileCenter.Y + HalfTile + 1.0);
+
+        // Ensure center pawn footprint (radius 22 cm) does not overlap the landmark plinth XY box.
+        const double ClosestX = FMath::Clamp(TileCenter.X, Bounds.Min.X, Bounds.Max.X);
+        const double ClosestY = FMath::Clamp(TileCenter.Y, Bounds.Min.Y, Bounds.Max.Y);
+        const double DistSq = FMath::Square(ClosestX - TileCenter.X) + FMath::Square(ClosestY - TileCenter.Y);
+        TestTrue(
+            *FString::Printf(TEXT("Tile %d landmark leaves center pawn clear (dist=%.1f)"), TileIdx, FMath::Sqrt(DistSq)),
+            DistSq >= FMath::Square(PawnRadius - 0.5));
+    }
+
+    // PR #39 review regression: repeated RebuildBoard() reuses existing components, and Clear+Rebuild allocates unique FNames without collision.
+    UStaticMeshComponent* FirstIstanbulComp = Board->CityLandmarkComponents.FindRef(19).Get();
+    const FName FirstIstanbulName = FirstIstanbulComp ? FirstIstanbulComp->GetFName() : NAME_None;
+    Board->RebuildBoard();
+    Board->RebuildBoard();
+    TestEqual(TEXT("Repeated RebuildBoard keeps 22 landmarks"), Board->GetCityLandmarkCount(), 22);
+    TestEqual(TEXT("Repeated RebuildBoard keeps 22 labels"), Board->CityLabelComponents.Num(), 22);
+    TestEqual(TEXT("Repeated RebuildBoard reuses tile 19 component"), Board->CityLandmarkComponents.FindRef(19).Get(), FirstIstanbulComp);
+
+    Board->ClearCityLandmarks();
+    TestEqual(TEXT("ClearCityLandmarks empties landmarks"), Board->GetCityLandmarkCount(), 0);
+    Board->RebuildBoard();
+    TestEqual(TEXT("RebuildBoard after Clear recreates 22 landmarks"), Board->GetCityLandmarkCount(), 22);
+    UStaticMeshComponent* RecreatedIstanbulComp = Board->CityLandmarkComponents.FindRef(19).Get();
+    if (TestNotNull(TEXT("Recreated tile 19 component valid"), RecreatedIstanbulComp))
+    {
+        TestTrue(TEXT("Recreated tile 19 component has unique FName before GC"), RecreatedIstanbulComp->GetFName() != FirstIstanbulName);
+    }
+
+    // Issue #42 (3): non-positive TileHeight clears landmarks instead of burying models at Z <= 0.
+    Board->TileHeight = 0.0;
+    Board->RebuildCityLandmarks();
+    TestEqual(TEXT("Non-positive TileHeight clears all 22 landmarks"), Board->GetCityLandmarkCount(), 0);
+    Board->TileHeight = 20.0;
+    Board->RebuildCityLandmarks();
+    TestEqual(TEXT("Restored TileHeight rebuilds all 22 landmarks"), Board->GetCityLandmarkCount(), 22);
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesEuropeLandmarksTest,
+    "CityGames.Europe.CityLandmarksPlacement",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesEuropeLandmarksTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesEuropeLandmarksWorld"));
+    if (!TestNotNull(TEXT("Transient EU world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("EU BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+
+    Board->TileSize = 200.0;
+    Board->TileHeight = 20.0;
+    Board->RebuildBoard();
+    Board->SetBoardTheme(ECityBoardTheme::Europe);
+
+    TestTrue(TEXT("Board switched to Europe theme"), Board->IsUsingEuropeThemeLandmarks());
+    TestEqual(TEXT("All 22 Europe city landmarks spawned (17 new + 5 shared)"), Board->GetCityLandmarkCount(), 22);
+
+    const int32 ExpectedTiles[22] = {
+         1,  3,  6,  8,  9,
+        11, 13, 14, 16, 18, 19,
+        21, 23, 24, 26, 27, 29,
+        31, 32, 34, 37, 39
+    };
+    const double HalfTile = Board->GetTileSize() * 0.5;
+    constexpr double PawnRadius = 22.0;
+
+    for (const int32 TileIdx : ExpectedTiles)
+    {
+        UStaticMeshComponent* Comp = Board->CityLandmarkComponents.FindRef(TileIdx).Get();
+        if (!TestNotNull(*FString::Printf(TEXT("EU landmark valid for tile %d"), TileIdx), Comp))
+        {
+            continue;
+        }
+        TestNotNull(*FString::Printf(TEXT("EU landmark mesh valid for tile %d"), TileIdx), static_cast<UStaticMesh*>(Comp->GetStaticMesh()));
+        FVector TileCenter = FVector::ZeroVector;
+        Board->GetTileWorldCenter(TileIdx, TileCenter);
+        const FBox Bounds = Comp->Bounds.GetBox();
+        TestTrue(*FString::Printf(TEXT("EU tile %d fits X bounds"), TileIdx), Bounds.Min.X >= TileCenter.X - HalfTile - 1.0 && Bounds.Max.X <= TileCenter.X + HalfTile + 1.0);
+        TestTrue(*FString::Printf(TEXT("EU tile %d fits Y bounds"), TileIdx), Bounds.Min.Y >= TileCenter.Y - HalfTile - 1.0 && Bounds.Max.Y <= TileCenter.Y + HalfTile + 1.0);
+        const double ClosestX = FMath::Clamp(TileCenter.X, Bounds.Min.X, Bounds.Max.X);
+        const double ClosestY = FMath::Clamp(TileCenter.Y, Bounds.Min.Y, Bounds.Max.Y);
+        const double DistSq = FMath::Square(ClosestX - TileCenter.X) + FMath::Square(ClosestY - TileCenter.Y);
+        TestTrue(*FString::Printf(TEXT("EU tile %d leaves center pawn clear"), TileIdx), DistSq >= FMath::Square(PawnRadius - 0.5));
+    }
+
+    // Verify shared city mappings (#16 Atina, #19 Roma, #32 Amsterdam, #34 Paris, #39 Londra).
+    const auto CheckLandmark = [this, Board](int32 TileIndex, const TCHAR* MeshName)
+    {
+        const UStaticMeshComponent* Component = Board->CityLandmarkComponents.FindRef(TileIndex).Get();
+        const UStaticMesh* Mesh = Component ? Component->GetStaticMesh() : nullptr;
+        TestTrue(MeshName, Mesh && Mesh->GetName() == MeshName);
+    };
+    CheckLandmark(16, TEXT("SM_City_16_Atina"));
+    CheckLandmark(19, TEXT("SM_City_18_Roma"));
+    CheckLandmark(32, TEXT("SM_City_31_Amsterdam"));
+    CheckLandmark(34, TEXT("SM_City_32_Paris"));
+    CheckLandmark(39, TEXT("SM_City_34_Londra"));
+
+    Board->SetBoardTheme(ECityBoardTheme::WorldTour);
+    TestFalse(TEXT("Board switched back to WorldTour"), Board->IsUsingEuropeThemeLandmarks());
+    TestEqual(TEXT("Switching back restores all 22 WorldTour landmarks"), Board->GetCityLandmarkCount(), 22);
+    CheckLandmark(19, TEXT("SM_City_19_Istanbul"));
+    CheckLandmark(39, TEXT("SM_City_39_Tokyo"));
 
     return true;
 }

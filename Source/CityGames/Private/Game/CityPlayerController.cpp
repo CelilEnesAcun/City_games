@@ -3,27 +3,90 @@
 #include "Board/BoardGenerator.h"
 #include "Game/CityGameMode.h"
 #include "Game/CityGameState.h"
+#include "Game/CityLanDiscovery.h"
 #include "Game/CityPlayerState.h"
 #include "UI/CityHud.h"
+#include "UI/CityProfileSubsystem.h"
+#include "UI/SCityMenuOverlay.h"
 #include "CityEconomyHud.h"
 #include "CityLanLobbyUi.h"
 #include "CityTurnHud.h"
 
+#include "Camera/CameraActor.h"
+#include "Components/InputComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
 #include "Engine/World.h"
+#include "GameFramework/GameSession.h"
 #include "HAL/PlatformMisc.h"
+#include "IPAddress.h"
+#include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CommandLine.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Net/UnrealNetwork.h"
+#include "SocketSubsystem.h"
 #include "UnrealClient.h"
 
 #include <string>
 
+namespace
+{
+    void ExitLanAutoWithError(UWorld* World, uint8 StatusCode)
+    {
+        if (World)
+        {
+            if (UNetDriver* NetDriver = World->GetNetDriver())
+            {
+                NetDriver->Shutdown();
+            }
+        }
+        if (GLog)
+        {
+            GLog->Flush();
+        }
+        // UE 5.6.1 Windows -NullRHI swallows exit status 1 with Force=false (returns 0),
+        // so flush logs and shut down the NetDriver first, then force-exit with StatusCode.
+        FPlatformMisc::RequestExitWithStatus(true, StatusCode);
+    }
+
+    FString UrlEncodeQueryValue(const FString& Value)
+    {
+        const FTCHARToUTF8 Utf8(*Value);
+        FString Out;
+        Out.Reserve(Utf8.Length() * 3);
+        const char* Bytes = Utf8.Get();
+        for (int32 i = 0; i < Utf8.Length(); ++i)
+        {
+            const uint8 Ch = static_cast<uint8>(Bytes[i]);
+            const bool bUnreserved =
+                (Ch >= 'A' && Ch <= 'Z') ||
+                (Ch >= 'a' && Ch <= 'z') ||
+                (Ch >= '0' && Ch <= '9') ||
+                Ch == '-' || Ch == '_' || Ch == '.' || Ch == '~';
+            if (bUnreserved)
+            {
+                Out.AppendChar(static_cast<TCHAR>(Ch));
+            }
+            else
+            {
+                Out.Append(FString::Printf(TEXT("%%%02X"), Ch));
+            }
+        }
+        return Out;
+    }
+}
+
 struct FCityLanClientState
 {
     CityGames::FLanSessionUiState UiState;
+    FCityLanDiscovery Discovery;
 };
 
 ACityPlayerController::ACityPlayerController()
@@ -47,6 +110,20 @@ void ACityPlayerController::BeginPlay()
     {
         bAutoManageActiveCameraTarget = false;
         bShowMouseCursor = true;
+        bEnableClickEvents = true;
+        bEnableMouseOverEvents = true;
+
+        if (GEngine)
+        {
+            if (!NetworkFailureHandle.IsValid())
+            {
+                NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(this, &ACityPlayerController::HandleNetworkFailure);
+            }
+            if (!TravelFailureHandle.IsValid())
+            {
+                TravelFailureHandle = GEngine->OnTravelFailure().AddUObject(this, &ACityPlayerController::HandleTravelFailure);
+            }
+        }
 
         if (ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(GetWorld(), ABoardGenerator::StaticClass())))
         {
@@ -78,6 +155,278 @@ void ACityPlayerController::BeginPlay()
             UE_LOG(LogTemp, Log, TEXT("CityLanAuto enabled: role=%s out=%s"), *LanAutoRole, *LanAutoLogOutPath);
         }
 #endif
+
+        if (UGameInstance* GI = GetGameInstance())
+        {
+            if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+            {
+                if (GetNetMode() == NM_Client && Profile->GetCurrentMenuScreen() == ECityMenuScreen::Auth)
+                {
+                    Profile->SetCurrentMenuScreen(ECityMenuScreen::Lobby);
+                }
+            }
+        }
+        bDisplayNameSyncedToServer = false;
+        LastSyncedDisplayName.Reset();
+
+        const bool bSkipOverlayForCapture = bCaptureActive && !CaptureMode.StartsWith(TEXT("issue57_"), ESearchCase::IgnoreCase);
+        if (!bLanAutoActive && !bSkipOverlayForCapture)
+        {
+            AttachMenuOverlay();
+        }
+    }
+}
+
+void ACityPlayerController::SetupInputComponent()
+{
+    Super::SetupInputComponent();
+
+    if (!InputComponent)
+    {
+        return;
+    }
+
+    InputComponent->BindKey(EKeys::F5, IE_Pressed, this, &ACityPlayerController::HostLanFromKeyboard);
+    InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ACityPlayerController::StartLanMatchFromKeyboard);
+    InputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ACityPlayerController::RollFromKeyboard);
+    InputComponent->BindKey(EKeys::B, IE_Pressed, this, &ACityPlayerController::BuyFromKeyboard);
+    InputComponent->BindKey(EKeys::P, IE_Pressed, this, &ACityPlayerController::PassFromKeyboard);
+    InputComponent->BindKey(EKeys::BackSpace, IE_Pressed, this, &ACityPlayerController::ReturnToLobbyFromKeyboard);
+}
+
+const ACityGameState* ACityPlayerController::GetClassicGameState() const
+{
+    const UWorld* World = GetWorld();
+    const ACityGameState* State = World ? World->GetGameState<ACityGameState>() : nullptr;
+    return State && !State->bMonopolyModeActive ? State : nullptr;
+}
+
+void ACityPlayerController::SyncActionGuards(const ACityGameState* State)
+{
+    if (!State || State->bMonopolyModeActive || State->MatchPhase != ECityMatchPhase::InGame)
+    {
+        bRollRequestInFlight = false;
+        RollInFlightTurnNumber = -1;
+        RollInFlightPlayerId = -1;
+        bPurchaseDecisionInFlight = false;
+        PurchaseInFlightTurnNumber = -1;
+        PurchaseInFlightTileIndex = -1;
+        return;
+    }
+
+    if (bRollRequestInFlight &&
+        (State->CompletedTurns != RollInFlightTurnNumber ||
+         State->ActivePlayerId != RollInFlightPlayerId ||
+         State->PendingOffer.bVisible))
+    {
+        bRollRequestInFlight = false;
+        RollInFlightTurnNumber = -1;
+        RollInFlightPlayerId = -1;
+    }
+
+    if (bPurchaseDecisionInFlight &&
+        (State->CompletedTurns != PurchaseInFlightTurnNumber ||
+         !State->PendingOffer.bVisible ||
+         State->PendingOffer.TileIndex != PurchaseInFlightTileIndex))
+    {
+        bPurchaseDecisionInFlight = false;
+        PurchaseInFlightTurnNumber = -1;
+        PurchaseInFlightTileIndex = -1;
+    }
+}
+
+bool ACityPlayerController::TriggerHostLanAction()
+{
+    const ACityGameState* State = GetClassicGameState();
+    if (!State || GetNetMode() != NM_Standalone ||
+        (State->MatchPhase != ECityMatchPhase::MainMenu && State->MatchPhase != ECityMatchPhase::Lobby))
+    {
+        return false;
+    }
+
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (const UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+        {
+            if (!Profile->IsSignedIn())
+            {
+                NotifyConnectionFailed(TEXT("Oda kurmadan önce oyuncu adınızı girin."));
+                return false;
+            }
+        }
+    }
+
+    CityHostLan(ActiveHostPort);
+    return !bInConnectionError && (GetNetMode() == NM_ListenServer || (GetWorld() && GetWorld()->GetNetDriver() != nullptr));
+}
+
+bool ACityPlayerController::TriggerStartLanMatchAction()
+{
+    const ACityGameState* State = GetClassicGameState();
+    if (State && State->MatchPhase == ECityMatchPhase::Lobby &&
+        GetNetMode() == NM_ListenServer && CanLocalStartLanMatch())
+    {
+        CityStartMatch(500, 40);
+        return true;
+    }
+    return false;
+}
+
+bool ACityPlayerController::TriggerRollAction()
+{
+    const ACityGameState* State = GetClassicGameState();
+    SyncActionGuards(State);
+    if (!CanLocalPlayerRoll(State))
+    {
+        return false;
+    }
+    bRollRequestInFlight = true;
+    RollInFlightTurnNumber = State->CompletedTurns;
+    RollInFlightPlayerId = State->ActivePlayerId;
+    CityRoll();
+    return true;
+}
+
+bool ACityPlayerController::TriggerBuyAction()
+{
+    const ACityGameState* State = GetClassicGameState();
+    SyncActionGuards(State);
+    if (!CanLocalPlayerBuy(State))
+    {
+        return false;
+    }
+    bPurchaseDecisionInFlight = true;
+    PurchaseInFlightTurnNumber = State->CompletedTurns;
+    PurchaseInFlightTileIndex = State->PendingOffer.TileIndex;
+    CityBuy();
+    return true;
+}
+
+bool ACityPlayerController::TriggerPassAction()
+{
+    const ACityGameState* State = GetClassicGameState();
+    SyncActionGuards(State);
+    if (!CanLocalPlayerPass(State))
+    {
+        return false;
+    }
+    bPurchaseDecisionInFlight = true;
+    PurchaseInFlightTurnNumber = State->CompletedTurns;
+    PurchaseInFlightTileIndex = State->PendingOffer.TileIndex;
+    CityPass();
+    return true;
+}
+
+bool ACityPlayerController::TriggerReturnToLobbyAction()
+{
+    const ACityGameState* State = GetClassicGameState();
+    if (State && State->MatchPhase == ECityMatchPhase::Finished)
+    {
+        ReturnToMainMenuFromEndScreen();
+        return true;
+    }
+    return false;
+}
+
+void ACityPlayerController::HostLanFromKeyboard() { TriggerHostLanAction(); }
+void ACityPlayerController::StartLanMatchFromKeyboard() { TriggerStartLanMatchAction(); }
+void ACityPlayerController::RollFromKeyboard() { TriggerRollAction(); }
+void ACityPlayerController::BuyFromKeyboard() { TriggerBuyAction(); }
+void ACityPlayerController::PassFromKeyboard() { TriggerPassAction(); }
+void ACityPlayerController::ReturnToLobbyFromKeyboard() { TriggerReturnToLobbyAction(); }
+
+void ACityPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    RemoveMenuOverlay();
+    GetLanDiscovery().CancelSearch();
+    GetLanDiscovery().TickHost(0);
+
+    if (GEngine)
+    {
+        if (NetworkFailureHandle.IsValid())
+        {
+            GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
+            NetworkFailureHandle.Reset();
+        }
+        if (TravelFailureHandle.IsValid())
+        {
+            GEngine->OnTravelFailure().Remove(TravelFailureHandle);
+            TravelFailureHandle.Reset();
+        }
+    }
+
+    Super::EndPlay(EndPlayReason);
+}
+
+void ACityPlayerController::HandleNetworkFailure(UWorld* InWorld, UNetDriver* /*NetDriver*/, ENetworkFailure::Type FailureType, const FString& ErrorString)
+{
+    if (InWorld != GetWorld())
+    {
+        return;
+    }
+    const FString Reason = ErrorString.IsEmpty() ? FString(ENetworkFailure::ToString(FailureType)) : ErrorString;
+    UE_LOG(LogTemp, Warning, TEXT("CityGames network failure: %s"), *Reason);
+    if (GetNetMode() == NM_Client)
+    {
+        HandleHostNetworkFailure(Reason);
+    }
+    else if (GetNetMode() == NM_Standalone &&
+             (FailureType == ENetworkFailure::PendingConnectionFailure ||
+              (bPendingMenuJoin &&
+               (FailureType == ENetworkFailure::ConnectionTimeout ||
+                FailureType == ENetworkFailure::ConnectionLost ||
+                FailureType == ENetworkFailure::FailureReceived))))
+    {
+        NotifyConnectionFailed(Reason);
+    }
+}
+
+void ACityPlayerController::HandleTravelFailure(UWorld* InWorld, ETravelFailure::Type FailureType, const FString& ErrorString)
+{
+    if (InWorld != GetWorld())
+    {
+        return;
+    }
+    const FString Reason = ErrorString.IsEmpty() ? FString(ETravelFailure::ToString(FailureType)) : ErrorString;
+    UE_LOG(LogTemp, Warning, TEXT("CityGames travel failure: %s"), *Reason);
+    if (GetNetMode() == NM_Client)
+    {
+        HandleHostNetworkFailure(Reason);
+    }
+    else if (GetNetMode() == NM_Standalone &&
+             (FailureType == ETravelFailure::PendingNetGameCreateFailure || FailureType == ETravelFailure::ClientTravelFailure))
+    {
+        NotifyConnectionFailed(Reason);
+    }
+}
+
+void ACityPlayerController::HandleHostNetworkFailure(const FString& Reason)
+{
+    if (GetNetMode() == NM_ListenServer || GetNetMode() == NM_DedicatedServer)
+    {
+        return;
+    }
+
+    UWorld* World = GetWorld();
+    ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (GS && GS->MatchPhase == ECityMatchPhase::Finished)
+    {
+        return;
+    }
+
+    NotifyConnectionFailed(Reason);
+
+    if (GS && GS->MatchPhase == ECityMatchPhase::InGame)
+    {
+        GS->MatchPhase = ECityMatchPhase::Finished;
+        GS->EndReason = ECityEndReason::HostDisconnected;
+        GS->WinnerPlayerId = -1;
+        GS->PendingOffer.bVisible = false;
+
+        if (ACityHud* Hud = Cast<ACityHud>(GetHUD()); Hud && GS->PlayerSummaries.Num() > 0)
+        {
+            Hud->ApplyEndGameSnapshot(ECityEndReason::HostDisconnected, GS->PlayerSummaries);
+        }
     }
 }
 
@@ -96,18 +445,80 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
         CachedBoard = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass()));
     }
 
-    if (AActor* CurrentTarget = GetViewTarget(); !Cast<ABoardGenerator>(CurrentTarget))
+    if (!bCaptureActive)
     {
-        if (CachedBoard.IsValid())
+        if (AActor* CurrentTarget = GetViewTarget(); !Cast<ABoardGenerator>(CurrentTarget))
         {
-            bAutoManageActiveCameraTarget = false;
-            SetViewTarget(CachedBoard.Get());
+            if (CachedBoard.IsValid())
+            {
+                bAutoManageActiveCameraTarget = false;
+                SetViewTarget(CachedBoard.Get());
+            }
         }
+    }
+
+    if (CachedBoard.IsValid() && GEngine && GEngine->GameViewport)
+    {
+        FVector2D ViewportSize = FVector2D::ZeroVector;
+        GEngine->GameViewport->GetViewportSize(ViewportSize);
+        if (ViewportSize.X > 0.0f && ViewportSize.Y > 0.0f)
+        {
+            CachedBoard->UpdateCameraForViewport(FMath::RoundToInt(ViewportSize.X), FMath::RoundToInt(ViewportSize.Y));
+        }
+    }
+
+    ACityGameState* TickGS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    SyncActionGuards(TickGS);
+    int32 DiscoveryGamePort = 0;
+    if (GetNetMode() == NM_ListenServer && TickGS && TickGS->MatchPhase == ECityMatchPhase::Lobby &&
+        TickGS->PlayerSummaries.Num() < CityGames::MaxLanPlayers && !bLanAutoActive && !bCaptureActive)
+    {
+        if (UNetDriver* Driver = World->GetNetDriver())
+        {
+            if (const auto Address = Driver->GetLocalAddr())
+            {
+                DiscoveryGamePort = Address->GetPort();
+            }
+        }
+    }
+    GetLanDiscovery().TickHost(DiscoveryGamePort);
+    GetLanDiscovery().TickSearch();
+    if (TickGS &&
+        (TickGS->MatchPhase == ECityMatchPhase::Lobby || TickGS->MatchPhase == ECityMatchPhase::InGame) &&
+        TickGS->PlayerSummaries.Num() > 0)
+    {
+        SyncLobbyRosterFromGameState(TickGS);
+    }
+
+    // Bug Hunter #2: sync display name only after CityPlayerId is replicated and before match starts.
+    if (!bCaptureActive &&
+        TickGS &&
+        (TickGS->MatchPhase == ECityMatchPhase::Lobby || TickGS->MatchPhase == ECityMatchPhase::MainMenu) &&
+        ResolveEffectivePlayerId() >= 0)
+    {
+        if (UGameInstance* GI = GetGameInstance())
+        {
+            if (const UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>(); Profile && Profile->IsSignedIn())
+            {
+                const FString DesiredName = Profile->GetSignedInDisplayName();
+                if (!bDisplayNameSyncedToServer || LastSyncedDisplayName != DesiredName)
+                {
+                    ServerSetPlayerDisplayName(DesiredName);
+                    bDisplayNameSyncedToServer = true;
+                    LastSyncedDisplayName = DesiredName;
+                }
+            }
+        }
+    }
+
+    if (MenuOverlayWidget.IsValid())
+    {
+        MenuOverlayWidget->RefreshState();
     }
 
     if (!bShowcasePawnsLocked)
     {
-        ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+        ACityGameState* GS = TickGS;
         ABoardGenerator* Board = CachedBoard.Get();
         if (GS && Board && GS->PlayerSummaries.Num() > 0)
         {
@@ -216,6 +627,243 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 GS->EndReason = ECityEndReason::MaxRoundsReached;
                 GS->WinnerPlayerId = Hud->WinnerPlayerId;
             }
+            else if (CaptureMode.Equals(TEXT("issue56_hud_5p_wide"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue56_hud_5p_narrow"), ESearchCase::IgnoreCase))
+            {
+                Board->RebuildCityLandmarks();
+                if (GM)
+                {
+                    const TArray<FString> DisplayNames = { TEXT("Furkan"), TEXT("Cüneyt"), TEXT("Celil"), TEXT("Ayşe"), TEXT("Mehmet") };
+                    GM->StartMatchWithPlayers(DisplayNames, 500, 40);
+                    GM->HandleRollDiceRequest(0, 1, 2);
+                    GM->HandlePurchaseDecision(0, true);
+                    GM->HandleRollDiceRequest(1, 1, 2);
+                }
+                if (ACityPlayerState* CityPS = GetPlayerState<ACityPlayerState>())
+                {
+                    CityPS->CityPlayerId = 2;
+                    CityPS->bIsHost = false;
+                }
+                LocalCityPlayerId = 2;
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+                if (Hud)
+                {
+                    Hud->bShowHUD = true;
+                }
+            }
+            else if (CaptureMode.Equals(TEXT("issue56_offer_affordable"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue56_offer_insufficient"), ESearchCase::IgnoreCase))
+            {
+                Board->RebuildCityLandmarks();
+                const bool bAffordable = CaptureMode.Equals(TEXT("issue56_offer_affordable"), ESearchCase::IgnoreCase);
+                if (GM)
+                {
+                    const TArray<FString> TwoNames = { TEXT("Furkan"), TEXT("Celil") };
+                    GM->StartMatchWithPlayers(TwoNames, bAffordable ? 500 : 40, 40);
+                    GM->HandleRollDiceRequest(0, 1, 2); // Tile 3 (price 60)
+                }
+                if (ACityPlayerState* CityPS = GetPlayerState<ACityPlayerState>())
+                {
+                    CityPS->CityPlayerId = 0;
+                    CityPS->bIsHost = true;
+                }
+                LocalCityPlayerId = 0;
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+                if (Hud)
+                {
+                    Hud->bShowHUD = true;
+                }
+            }
+            else if (CaptureMode.Equals(TEXT("issue57_auth"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue57_main_menu"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue57_join_lan"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue57_lobby"), ESearchCase::IgnoreCase))
+            {
+                Board->RebuildCityLandmarks();
+                if (Hud)
+                {
+                    Hud->bShowHUD = false;
+                }
+                if (UGameInstance* GI = GetGameInstance())
+                {
+                    if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+                    {
+                        const FString CaptureStore = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("CityGamesProfiles"), TEXT("capture_profiles.json"));
+                        Profile->SetStoreFilePathForTest(CaptureStore);
+                        FString AuthErr;
+                        if (CaptureMode.Equals(TEXT("issue57_auth"), ESearchCase::IgnoreCase))
+                        {
+                            Profile->SignOut();
+                            Profile->SetCurrentMenuScreen(ECityMenuScreen::Auth);
+                        }
+                        else
+                        {
+                            Profile->EnterWithDisplayName(TEXT("Furkan Ş."), AuthErr);
+                            if (CaptureMode.Equals(TEXT("issue57_main_menu"), ESearchCase::IgnoreCase))
+                            {
+                                Profile->SetCurrentMenuScreen(ECityMenuScreen::MainMenu);
+                            }
+                            else if (CaptureMode.Equals(TEXT("issue57_join_lan"), ESearchCase::IgnoreCase))
+                            {
+                                Profile->SetLastJoinTarget(TEXT("192.168.1.101"), 7777);
+                                Profile->SetCurrentMenuScreen(ECityMenuScreen::JoinLan);
+                            }
+                            else if (CaptureMode.Equals(TEXT("issue57_lobby"), ESearchCase::IgnoreCase))
+                            {
+                                GS->MatchPhase = ECityMatchPhase::Lobby;
+                                GS->PlayerSummaries.Reset();
+                                const TArray<FString> LobbyNames = { TEXT("Furkan Ş."), TEXT("Cüneyt"), TEXT("Celil") };
+                                for (int32 i = 0; i < LobbyNames.Num(); ++i)
+                                {
+                                    FCityPlayerSummary Summary;
+                                    Summary.PlayerId = i;
+                                    Summary.DisplayName = LobbyNames[i];
+                                    Summary.Balance = 1500;
+                                    Summary.TileIndex = 0;
+                                    Summary.bIsHost = (i == 0);
+                                    Summary.bDisconnected = false;
+                                    GS->PlayerSummaries.Add(Summary);
+                                }
+                                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+                                SyncLobbyRosterFromGameState(GS);
+                                Profile->SetCurrentMenuScreen(ECityMenuScreen::Lobby);
+                            }
+                        }
+                    }
+                }
+                AttachMenuOverlay();
+                if (MenuOverlayWidget.IsValid())
+                {
+                    MenuOverlayWidget->SyncJoinInputsFromProfile();
+                    MenuOverlayWidget->RefreshState();
+                }
+            }
+            else if (CaptureMode.Equals(TEXT("worldtour_monopoly_hud"), ESearchCase::IgnoreCase))
+            {
+                Board->RebuildCityLandmarks();
+                if (GM)
+                {
+                    FString DemoErr;
+                    GM->StartMonopolyDemoMatch(ECityBoardTheme::WorldTour, 4, true, ECityMatchPlayMode::FreeForAll, DemoErr);
+                    const int32 Active0 = GS->ActivePlayerId;
+                    GM->HandleMonopolyRollDice(Active0, 1, 2, DemoErr);
+                    GM->HandleMonopolyPurchaseDecision(Active0, true, DemoErr);
+                    GM->HandleMonopolyEndTurn(Active0, DemoErr);
+                    const int32 Active1 = GS->ActivePlayerId;
+                    GM->HandleMonopolyRollDice(Active1, 1, 1, DemoErr);
+                }
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+                if (Hud)
+                {
+                    Hud->bShowHUD = true;
+                    Hud->ApplyMonopolySnapshot(GS->BuildLocalMonopolyHudSnapshot(GS->ActivePlayerId));
+                }
+            }
+            else if (CaptureMode.Equals(TEXT("worldtour_board"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("worldtour_all22_board"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("europe_all22_board"), ESearchCase::IgnoreCase))
+            {
+                if (Hud)
+                {
+                    Hud->bShowHUD = false;
+                }
+                if (CaptureMode.StartsWith(TEXT("europe_"), ESearchCase::IgnoreCase))
+                {
+                    Board->SetUseEuropeThemeLandmarks(true);
+                }
+                Board->RebuildCityLandmarks();
+                if (GM)
+                {
+                    GM->StartMatchWithPlayers(FiveNames, 1500, 40);
+                    GM->SetPlayerTileIndexForTest(0, 19);
+                    GM->SetPlayerTileIndexForTest(1, 32);
+                    GM->SetPlayerTileIndexForTest(2, 34);
+                    GM->SetPlayerTileIndexForTest(3, 1);
+                    GM->SetPlayerTileIndexForTest(4, 29);
+                }
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+            }
+            else if (CaptureMode.StartsWith(TEXT("worldtour_all22_edge"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.StartsWith(TEXT("europe_all22_edge"), ESearchCase::IgnoreCase))
+            {
+                if (Hud)
+                {
+                    Hud->bShowHUD = false;
+                }
+                if (CaptureMode.StartsWith(TEXT("europe_"), ESearchCase::IgnoreCase))
+                {
+                    Board->SetUseEuropeThemeLandmarks(true);
+                }
+                Board->RebuildCityLandmarks();
+                int32 Edge = 0;
+                if (CaptureMode.EndsWith(TEXT("1"))) Edge = 1;
+                else if (CaptureMode.EndsWith(TEXT("2"))) Edge = 2;
+                else if (CaptureMode.EndsWith(TEXT("3"))) Edge = 3;
+
+                const FVector LookTargets[4] = {
+                    FVector(   0.0, -1000.0, 50.0),
+                    FVector(1000.0,     0.0, 50.0),
+                    FVector(   0.0,  1000.0, 50.0),
+                    FVector(-1000.0,    0.0, 50.0),
+                };
+                const FVector CamLocs[4] = {
+                    FVector(-620.0,  -380.0, 440.0),
+                    FVector( 380.0,  -620.0, 440.0),
+                    FVector( 620.0,   380.0, 440.0),
+                    FVector(-380.0,   620.0, 440.0),
+                };
+                const FRotator CamRot = (LookTargets[Edge] - CamLocs[Edge]).Rotation();
+                if (ACameraActor* CamActor = World->SpawnActor<ACameraActor>(CamLocs[Edge], CamRot))
+                {
+                    bAutoManageActiveCameraTarget = false;
+                    SetViewTarget(CamActor);
+                }
+            }
+            else if (CaptureMode.StartsWith(TEXT("worldtour_closeup_"), ESearchCase::IgnoreCase))
+            {
+                if (Hud)
+                {
+                    Hud->bShowHUD = false;
+                }
+                Board->RebuildCityLandmarks();
+                int32 TargetTile = 19;
+                double SideSign = 1.0; // Istanbul on right edge (+X); Paris/Londra on left edge (-X)
+                if (CaptureMode.EndsWith(TEXT("paris"), ESearchCase::IgnoreCase))
+                {
+                    TargetTile = 32;
+                    SideSign = -1.0;
+                }
+                else if (CaptureMode.EndsWith(TEXT("londra"), ESearchCase::IgnoreCase))
+                {
+                    TargetTile = 34;
+                    SideSign = -1.0;
+                }
+
+                if (GM)
+                {
+                    GM->StartMatchWithPlayers(FiveNames, 1500, 40);
+                    GM->SetPlayerTileIndexForTest(0, TargetTile);
+                    GM->SetPlayerTileIndexForTest(1, 0);
+                    GM->SetPlayerTileIndexForTest(2, 10);
+                    GM->SetPlayerTileIndexForTest(3, 20);
+                    GM->SetPlayerTileIndexForTest(4, 30);
+                }
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+
+                FVector TileCenter = FVector::ZeroVector;
+                if (Board->GetTileWorldCenter(TargetTile, TileCenter))
+                {
+                    // Oblique 3/4 view from inside the board showing landmark facade, P1 pawn, and city label side-by-side.
+                    const FVector LookTarget = TileCenter + FVector(SideSign * 14.0, -8.0, 48.0);
+                    const FVector CamLoc = TileCenter + FVector(-SideSign * 185.0, -320.0, 175.0);
+                    const FRotator CamRot = (LookTarget - CamLoc).Rotation();
+                    if (ACameraActor* CamActor = World->SpawnActor<ACameraActor>(CamLoc, CamRot))
+                    {
+                        bAutoManageActiveCameraTarget = false;
+                        SetViewTarget(CamActor);
+                    }
+                }
+            }
 
             bCaptureScenePrepared = true;
             CaptureTimerSec = 0.0f;
@@ -223,7 +871,8 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
         }
 
         CaptureTimerSec += DeltaTime;
-        if (!bCaptureRequested && CaptureTimerSec >= 1.2f)
+        const float MinWaitSec = CaptureMode.StartsWith(TEXT("worldtour_"), ESearchCase::IgnoreCase) ? 3.0f : 1.2f;
+        if (!bCaptureRequested && CaptureTimerSec >= MinWaitSec)
         {
             FPaths::MakeStandardFilename(CaptureOutPath);
             FScreenshotRequest::RequestScreenshot(CaptureOutPath, /*bShowUI=*/true, /*bAddFilenameSuffix=*/false);
@@ -254,7 +903,7 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
             }
             UE_LOG(LogTemp, Warning, TEXT("CityLanAuto timeout on role=%s"), *LanAutoRole);
             bLanAutoActive = false;
-            FPlatformMisc::RequestExit(false);
+            ExitLanAutoWithError(World, 1);
             return;
         }
 
@@ -265,12 +914,20 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 if (GM->StartRegisteredLanMatch(500, 40))
                 {
                     // Deterministic CU10 sequence matching FU4/FU3 verification.
-                    GM->HandleRollDiceRequest(0, 1, 2);       // P0 -> tile 3 (Liman Yolu, 60)
-                    GM->HandlePurchaseDecision(0, true);      // P0 buys tile 3 (500 -> 440)
-                    GM->HandleRollDiceRequest(1, 1, 2);       // P1 -> tile 3 pays 12 rent (452 / 488)
-                    GM->SetPlayerTileIndexForTest(0, 39);     // Prepare 39 -> 0 -> 1 wrap-around
-                    GM->HandleRollDiceRequest(0, 1, 1);       // P0 -> tile 1 (+200 PassStartBonus -> 652)
-                    GM->HandlePurchaseDecision(0, false);     // Complete turn 3
+                    const bool bOk =
+                        GM->HandleRollDiceRequest(0, 1, 2) &&       // P0 -> tile 3 (Liman Yolu, 60)
+                        GM->HandlePurchaseDecision(0, true) &&      // P0 buys tile 3 (500 -> 440)
+                        GM->HandleRollDiceRequest(1, 1, 2) &&       // P1 -> tile 3 pays 12 rent (452 / 488)
+                        GM->SetPlayerTileIndexForTest(0, 39) &&     // Prepare 39 -> 0 -> 1 wrap-around
+                        GM->HandleRollDiceRequest(0, 1, 1) &&       // P0 -> tile 1 (+200 PassStartBonus -> 652)
+                        GM->HandlePurchaseDecision(0, false);       // Complete turn 3
+                    if (!bOk)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("CityLanAuto host deterministic turn sequence failed."));
+                        bLanAutoActive = false;
+                        ExitLanAutoWithError(World, 1);
+                        return;
+                    }
                     bLanAutoStarted = true;
                     LanAutoPostLogSec = 0.0f;
                     UE_LOG(LogTemp, Log, TEXT("CityLanAuto host completed 3 deterministic turns."));
@@ -283,6 +940,13 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 {
                     const bool bSaved = GS->SaveTurnLogReportToFile(LanAutoLogOutPath);
                     UE_LOG(LogTemp, Log, TEXT("CityLanAuto host saved log (%d): %s"), bSaved ? 1 : 0, *LanAutoLogOutPath);
+                    if (!bSaved)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("CityLanAuto host failed to save log: %s"), *LanAutoLogOutPath);
+                        bLanAutoActive = false;
+                        ExitLanAutoWithError(World, 1);
+                        return;
+                    }
                     bLanAutoLogWritten = true;
                     LanAutoPostLogSec = 0.0f;
                 }
@@ -302,6 +966,13 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 {
                     const bool bSaved = GS->SaveTurnLogReportToFile(LanAutoLogOutPath);
                     UE_LOG(LogTemp, Log, TEXT("CityLanAuto client saved log (%d): %s"), bSaved ? 1 : 0, *LanAutoLogOutPath);
+                    if (!bSaved)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("CityLanAuto client failed to save log: %s"), *LanAutoLogOutPath);
+                        bLanAutoActive = false;
+                        ExitLanAutoWithError(World, 1);
+                        return;
+                    }
                     bLanAutoLogWritten = true;
                     LanAutoPostLogSec = 0.0f;
                 }
@@ -319,6 +990,11 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
 bool ACityPlayerController::HostLanSession(const FString& HostName, int32 Port, FString& OutError)
 {
     OutError.Reset();
+    if (!LanClientState)
+    {
+        OutError = TEXT("LAN istemci durumu başlatılamadı.");
+        return false;
+    }
 
     const int32 HostId = LocalCityPlayerId >= 0 ? LocalCityPlayerId : 0;
     const std::string HostNameUtf8(TCHAR_TO_UTF8(*HostName));
@@ -334,6 +1010,7 @@ bool ACityPlayerController::HostLanSession(const FString& HostName, int32 Port, 
 
     bInConnectionError = false;
     LastLanError.Reset();
+    ActiveHostPort = Port;
     LocalCityPlayerId = LanClientState->UiState.LocalPlayerId;
     return true;
 }
@@ -341,6 +1018,11 @@ bool ACityPlayerController::HostLanSession(const FString& HostName, int32 Port, 
 bool ACityPlayerController::JoinLanSession(const FString& HostAddress, int32 Port, FString& OutError)
 {
     OutError.Reset();
+    if (!LanClientState)
+    {
+        OutError = TEXT("LAN istemci durumu başlatılamadı.");
+        return false;
+    }
 
     const std::string AddressUtf8(TCHAR_TO_UTF8(*HostAddress));
     LanClientState->UiState = CityGames::BeginJoinLanUi(AddressUtf8, Port);
@@ -358,12 +1040,79 @@ bool ACityPlayerController::JoinLanSession(const FString& HostAddress, int32 Por
     return true;
 }
 
+FCityLanDiscovery& ACityPlayerController::GetLanDiscovery()
+{
+    return LanClientState->Discovery;
+}
+
 void ACityPlayerController::NotifyConnectionFailed(const FString& Reason)
 {
+    if (bPendingMenuJoin)
+    {
+        bPendingMenuJoin = false;
+        if (UGameInstance* GI = GetGameInstance())
+        {
+            if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+            {
+                Profile->SetCurrentMenuScreen(ECityMenuScreen::JoinLan);
+            }
+        }
+    }
+    if (!LanClientState)
+    {
+        bInConnectionError = true;
+        LastLanError = Reason;
+        return;
+    }
     const std::string ReasonUtf8(TCHAR_TO_UTF8(*Reason));
     CityGames::ApplyConnectionFailure(LanClientState->UiState, ReasonUtf8);
     bInConnectionError = true;
     LastLanError = UTF8_TO_TCHAR(LanClientState->UiState.ErrorMessage.c_str());
+}
+
+void ACityPlayerController::ClearConnectionError()
+{
+    bInConnectionError = false;
+    LastLanError.Reset();
+}
+
+bool ACityPlayerController::SyncLobbyRosterFromGameState(const ACityGameState* State)
+{
+    if (!State || !LanClientState || State->PlayerSummaries.Num() == 0)
+    {
+        return false;
+    }
+
+    std::vector<CityGames::FLanPlayerSlot> Roster;
+    Roster.reserve(static_cast<std::size_t>(State->PlayerSummaries.Num()));
+    for (const FCityPlayerSummary& Summary : State->PlayerSummaries)
+    {
+        CityGames::FLanPlayerSlot Slot;
+        Slot.PlayerId = Summary.PlayerId;
+        Slot.Name = std::string(TCHAR_TO_UTF8(*Summary.DisplayName));
+        Slot.bIsHost = Summary.bIsHost;
+        Slot.bIsActiveTurn = Summary.bIsActiveTurn;
+        Slot.bConnected = !Summary.bDisconnected;
+        Roster.push_back(std::move(Slot));
+    }
+
+    LanClientState->UiState.LocalPlayerId = ResolveEffectivePlayerId();
+    const bool bApplied = CityGames::ApplyServerRosterSnapshot(
+        LanClientState->UiState,
+        Roster,
+        State->ActivePlayerId,
+        State->MatchPhase == ECityMatchPhase::InGame);
+    if (bApplied)
+    {
+        bInConnectionError = false;
+        LastLanError.Reset();
+    }
+    return bApplied;
+}
+
+bool ACityPlayerController::CanLocalStartLanMatch() const
+{
+    return LanClientState && LanClientState->UiState.bCanStartMatch;
 }
 
 bool ACityPlayerController::CanLocalPlayerRoll(const ACityGameState* State) const
@@ -374,11 +1123,15 @@ bool ACityPlayerController::CanLocalPlayerRoll(const ACityGameState* State) cons
     }
 
     const int32 EffectivePlayerId = ResolveEffectivePlayerId();
+    const bool bInFlight = bRollRequestInFlight &&
+        State->CompletedTurns == RollInFlightTurnNumber &&
+        State->ActivePlayerId == RollInFlightPlayerId;
+
     const CityGames::FTurnHudState Hud = CityGames::BuildTurnHudState(
         EffectivePlayerId,
         State->ActivePlayerId,
         State->CompletedTurns + 1,
-        State->PendingOffer.bVisible,
+        State->PendingOffer.bVisible || bInFlight,
         State->LastDie1,
         State->LastDie2);
 
@@ -388,6 +1141,13 @@ bool ACityPlayerController::CanLocalPlayerRoll(const ACityGameState* State) cons
 bool ACityPlayerController::CanLocalPlayerBuy(const ACityGameState* State) const
 {
     if (State == nullptr || State->MatchPhase != ECityMatchPhase::InGame || !State->PendingOffer.bVisible)
+    {
+        return false;
+    }
+
+    if (bPurchaseDecisionInFlight &&
+        State->CompletedTurns == PurchaseInFlightTurnNumber &&
+        State->PendingOffer.TileIndex == PurchaseInFlightTileIndex)
     {
         return false;
     }
@@ -424,6 +1184,24 @@ bool ACityPlayerController::CanLocalPlayerBuy(const ACityGameState* State) const
         false);
 
     return Prompt.bBuyButtonEnabled;
+}
+
+bool ACityPlayerController::CanLocalPlayerPass(const ACityGameState* State) const
+{
+    if (State == nullptr || State->bMonopolyModeActive || State->MatchPhase != ECityMatchPhase::InGame || !State->PendingOffer.bVisible)
+    {
+        return false;
+    }
+
+    if (bPurchaseDecisionInFlight &&
+        State->CompletedTurns == PurchaseInFlightTurnNumber &&
+        State->PendingOffer.TileIndex == PurchaseInFlightTileIndex)
+    {
+        return false;
+    }
+
+    const int32 EffectivePlayerId = ResolveEffectivePlayerId();
+    return EffectivePlayerId >= 0 && State->ActivePlayerId == EffectivePlayerId;
 }
 
 void ACityPlayerController::ServerRequestRollDice_Implementation()
@@ -469,7 +1247,26 @@ void ACityPlayerController::ServerNotifyDisconnect_Implementation()
         {
             bIsHost = CityPS->bIsHost;
         }
-        GM->HandlePlayerDisconnect(ResolveEffectivePlayerId(), bIsHost);
+        const int32 CallerId = ResolveEffectivePlayerId();
+        if (GM->IsMonopolyModeActive())
+        {
+            GM->HandleMonopolyDisconnect(CallerId, bIsHost);
+        }
+        else
+        {
+            GM->HandlePlayerDisconnect(CallerId, bIsHost);
+        }
+        if (UNetConnection* NetConn = GetNetConnection())
+        {
+            if (GM->GameSession)
+            {
+                GM->GameSession->KickPlayer(this, FText::FromString(TEXT("Baglanti sonlandirildi.")));
+            }
+            else
+            {
+                NetConn->Close();
+            }
+        }
     }
 }
 
@@ -507,7 +1304,13 @@ void ACityPlayerController::ServerStartLanMatch_Implementation(int32 InitialBala
 
     if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
     {
-        GM->StartRegisteredLanMatch(InitialBalance, MaxTurns);
+        const int32 CallerId = ResolveEffectivePlayerId();
+        if (!GM->IsPlayerAuthorizedHost(CallerId))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("ACityPlayerController::ServerStartLanMatch rejected: player %d is not authoritative host."), CallerId);
+            return;
+        }
+        GM->StartRegisteredLanMatch(InitialBalance, MaxTurns, /*bShuffleTurnOrder=*/!bLanAutoActive);
     }
 }
 
@@ -568,7 +1371,8 @@ FString ACityPlayerController::SanitizeExportLogFileName(const FString& FileName
         SafeName == TEXT(".") ||
         SafeName == TEXT("..") ||
         SafeName.Contains(TEXT("/")) ||
-        SafeName.Contains(TEXT("\\")))
+        SafeName.Contains(TEXT("\\")) ||
+        SafeName.Contains(TEXT(":")))
     {
         return TEXT("turn_log.txt");
     }
@@ -601,10 +1405,107 @@ void ACityPlayerController::CityExportLog(const FString& FileName)
 #endif
 }
 
+void ACityPlayerController::ServerSetPlayerDisplayName_Implementation(const FString& DisplayName)
+{
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
+    const FString SafeName = UCityProfileSubsystem::SanitizeDisplayName(DisplayName);
+    if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+    {
+        GM->SetRegisteredPlayerDisplayName(ResolveEffectivePlayerId(), SafeName);
+    }
+}
+
+void ACityPlayerController::ExitGameFromMenu()
+{
+    if (UWorld* World = GetWorld())
+    {
+        UKismetSystemLibrary::QuitGame(World, this, EQuitPreference::Quit, false);
+        return;
+    }
+    FPlatformMisc::RequestExit(false);
+}
+
+void ACityPlayerController::ReturnToMainMenuFromEndScreen()
+{
+    ClearConnectionError();
+    if (LanClientState)
+    {
+        *LanClientState = FCityLanClientState{};
+    }
+    bDisplayNameSyncedToServer = false;
+    LastSyncedDisplayName.Reset();
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+        {
+            Profile->SetCurrentMenuScreen(Profile->IsSignedIn() ? ECityMenuScreen::MainMenu : ECityMenuScreen::Auth);
+        }
+    }
+    ClientTravel(TEXT("/Game/Maps/CityBoardMap"), TRAVEL_Absolute);
+}
+
+FString ACityPlayerController::GetLocalLanIpv4Address() const
+{
+    if (ISocketSubsystem* SocketSub = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM))
+    {
+        bool bCanBindAll = false;
+        if (GLog)
+        {
+            TSharedRef<FInternetAddr> LocalAddr = SocketSub->GetLocalHostAddr(*GLog, bCanBindAll);
+            const FString IpStr = LocalAddr->ToString(false);
+            if (!IpStr.IsEmpty() && IpStr != TEXT("0.0.0.0"))
+            {
+                return IpStr;
+            }
+        }
+    }
+    return TEXT("127.0.0.1");
+}
+
+void ACityPlayerController::AttachMenuOverlay()
+{
+    if (!IsLocalController() || MenuOverlayWidget.IsValid() || !GEngine || !GEngine->GameViewport)
+    {
+        return;
+    }
+
+    MenuOverlayWidget = SNew(SCityMenuOverlay).OwningPC(this);
+    GEngine->GameViewport->AddViewportWidgetContent(MenuOverlayWidget.ToSharedRef(), 100);
+}
+
+void ACityPlayerController::RemoveMenuOverlay()
+{
+    if (MenuOverlayWidget.IsValid())
+    {
+        if (GEngine && GEngine->GameViewport)
+        {
+            GEngine->GameViewport->RemoveViewportWidgetContent(MenuOverlayWidget.ToSharedRef());
+        }
+        MenuOverlayWidget.Reset();
+    }
+}
+
 void ACityPlayerController::CityHostLan(int32 Port)
 {
+    FString HostName = TEXT("Host");
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (const UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+        {
+            if (Profile->IsSignedIn())
+            {
+                HostName = UCityProfileSubsystem::SanitizeDisplayName(Profile->GetSignedInDisplayName());
+            }
+        }
+    }
+
     FString Error;
-    if (!HostLanSession(TEXT("Host"), Port, Error))
+    if (!HostLanSession(HostName, Port, Error))
     {
         UE_LOG(LogTemp, Warning, TEXT("CityHostLan rejected: %s"), *Error);
         return;
@@ -614,7 +1515,14 @@ void ACityPlayerController::CityHostLan(int32 Port)
     {
         if (UGameInstance* GI = GetGameInstance(); GI && !World->GetNetDriver() && World->GetMapName().Contains(TEXT("CityBoardMap")))
         {
-            GI->EnableListenServer(true, Port);
+            if (!GI->EnableListenServer(true, Port))
+            {
+                const FString ListenErr = FString::Printf(TEXT("Port %d uzerinde listen server baslatilamadi."), Port);
+                UE_LOG(LogTemp, Warning, TEXT("ACityPlayerController::CityHostLan: %s"), *ListenErr);
+                NotifyConnectionFailed(ListenErr);
+                return;
+            }
+            ServerSetPlayerDisplayName(HostName);
             return;
         }
     }
@@ -625,13 +1533,42 @@ void ACityPlayerController::CityHostLan(int32 Port)
 void ACityPlayerController::CityJoinLan(const FString& Address, int32 Port)
 {
     FString Error;
-    if (!JoinLanSession(Address, Port, Error))
+    if (!ConnectToLanRoom(Address, Port, Error))
     {
         UE_LOG(LogTemp, Warning, TEXT("CityJoinLan rejected: %s"), *Error);
-        return;
+    }
+}
+
+bool ACityPlayerController::ConnectToLanRoom(const FString& Address, int32 Port, FString& OutError)
+{
+    if (!JoinLanSession(Address, Port, OutError))
+    {
+        return false;
     }
 
-    ClientTravel(FString::Printf(TEXT("%s:%d"), *Address, Port), TRAVEL_Absolute);
+    FString TravelUrl = FString::Printf(TEXT("%s:%d"), *Address, Port);
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (const UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>(); Profile && Profile->IsSignedIn())
+        {
+            const FString SafeName = UCityProfileSubsystem::SanitizeDisplayName(Profile->GetSignedInDisplayName());
+            TravelUrl += FString::Printf(TEXT("?Name=%s"), *UrlEncodeQueryValue(SafeName));
+        }
+    }
+
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>();
+            Profile && Profile->GetCurrentMenuScreen() == ECityMenuScreen::JoinLan)
+        {
+            Profile->SetLastJoinTarget(Address, Port);
+            Profile->SetCurrentMenuScreen(ECityMenuScreen::Lobby);
+            bPendingMenuJoin = true;
+        }
+    }
+    GetLanDiscovery().CancelSearch();
+    ClientTravel(TravelUrl, TRAVEL_Absolute);
+    return true;
 }
 
 int32 ACityPlayerController::ResolveEffectivePlayerId() const
@@ -642,3 +1579,253 @@ int32 ACityPlayerController::ResolveEffectivePlayerId() const
     }
     return -1;
 }
+
+void ACityPlayerController::ServerConfigureMonopolyLobby_Implementation(const FCityMonopolyLobbyConfig& Config)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            if (GM->IsPlayerAuthorizedHost(ResolveEffectivePlayerId()))
+            {
+                FCityMonopolyLobbyConfig SafeConfig = Config;
+                SafeConfig.bAllowUpcomingThemes = false;
+                FString Err;
+                GM->ConfigureMonopolyLobby(SafeConfig, Err);
+            }
+        }
+    }
+}
+
+void ACityPlayerController::ServerStartMonopolyMatch_Implementation()
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->StartMonopolyMatch(ResolveEffectivePlayerId(), Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyRollDice_Implementation()
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyRollDice(ResolveEffectivePlayerId(), 0, 0, Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyPayJailBail_Implementation()
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyPayJailBail(ResolveEffectivePlayerId(), Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyUseFreeJailCard_Implementation()
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyUseFreeJailCard(ResolveEffectivePlayerId(), Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyPurchaseDecision_Implementation(bool bWantsToBuy)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyPurchaseDecision(ResolveEffectivePlayerId(), bWantsToBuy, Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyAuctionBid_Implementation(int32 Amount)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyAuctionBid(ResolveEffectivePlayerId(), Amount, Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyAuctionPass_Implementation()
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyAuctionPass(ResolveEffectivePlayerId(), Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyBuildProperty_Implementation(int32 TileIndex)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyBuildProperty(ResolveEffectivePlayerId(), TileIndex, Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyDowngradeProperty_Implementation(int32 TileIndex)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyDowngradeProperty(ResolveEffectivePlayerId(), TileIndex, Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolySellPropertyToBank_Implementation(int32 TileIndex)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolySellPropertyToBank(ResolveEffectivePlayerId(), TileIndex, Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyMortgageProperty_Implementation(int32 TileIndex)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyMortgageProperty(ResolveEffectivePlayerId(), TileIndex, Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyUnmortgageProperty_Implementation(int32 TileIndex)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyUnmortgageProperty(ResolveEffectivePlayerId(), TileIndex, Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyTrade_Implementation(const FCityMonopolyTradeOffer& Offer)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FCityMonopolyTradeOffer SafeOffer = Offer;
+            SafeOffer.FromPlayerId = ResolveEffectivePlayerId();
+            FString Err;
+            GM->HandleMonopolyTrade(SafeOffer, Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyTransferCashToTeammate_Implementation(int32 ToPlayerId, int32 Amount)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyTransferCashToTeammate(ResolveEffectivePlayerId(), ToPlayerId, Amount, Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolySettlePendingDebt_Implementation()
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolySettlePendingDebt(ResolveEffectivePlayerId(), Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyDeclareBankruptcy_Implementation()
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyDeclareBankruptcy(ResolveEffectivePlayerId(), Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyEndTurn_Implementation()
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyEndTurn(ResolveEffectivePlayerId(), Err);
+        }
+    }
+}
+
+void ACityPlayerController::CityMonopolyDemo(int32 PlayerCount, bool bEuropeTheme, bool bTeams2v2, bool bAuctions)
+{
+#if !UE_BUILD_SHIPPING
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->StartMonopolyDemoMatch(
+                bEuropeTheme ? ECityBoardTheme::Europe : ECityBoardTheme::WorldTour,
+                PlayerCount,
+                bAuctions,
+                bTeams2v2 ? ECityMatchPlayMode::Teams2v2 : ECityMatchPlayMode::FreeForAll,
+                Err);
+        }
+    }
+#endif
+}
+
+void ACityPlayerController::CityMonopolyRoll() { ServerMonopolyRollDice(); }
+void ACityPlayerController::CityMonopolyBuy() { ServerMonopolyPurchaseDecision(true); }
+void ACityPlayerController::CityMonopolyPass() { ServerMonopolyPurchaseDecision(false); }
+void ACityPlayerController::CityMonopolyBid(int32 Amount) { ServerMonopolyAuctionBid(Amount); }
+void ACityPlayerController::CityMonopolyAuctionPass() { ServerMonopolyAuctionPass(); }
+void ACityPlayerController::CityMonopolyBuild(int32 TileIndex) { ServerMonopolyBuildProperty(TileIndex); }
+void ACityPlayerController::CityMonopolyEndTurn() { ServerMonopolyEndTurn(); }
