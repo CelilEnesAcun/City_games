@@ -117,3 +117,21 @@ class LanReportTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     parse_report(bad)
 
+    def test_last_player_standing_no_winner_valid_and_unknown_winner_rejected(self):
+        five = (EVIDENCE / "cu10-5player-endgame-log.txt").read_text(encoding="utf-8-sig")
+        no_winner = (
+            five.replace("BitisNedeni: MaxRoundsReached", "BitisNedeni: LastPlayerStanding", 1)
+            .replace("Kazanan: 0", "Kazanan: -1", 1)
+            .replace("WinnerPlayerId=0", "WinnerPlayerId=-1", 1)
+        )
+        parsed = parse_report(no_winner)
+        self.assertIsNone(compare(parsed, parse_report(no_winner)))
+
+        bare_no_winner = no_winner.split("--- ACityHud EndGame Ekrani Siralamasi ---")[0]
+        parsed_bare = parse_report(bare_no_winner)
+        self.assertIsNone(compare(parsed_bare, parse_report(bare_no_winner)))
+
+        for bad_winner in ("7", "999"):
+            with self.subTest(winner=bad_winner):
+                with self.assertRaises(ValueError):
+                    parse_report(no_winner.replace("Kazanan: -1", f"Kazanan: {bad_winner}", 1))

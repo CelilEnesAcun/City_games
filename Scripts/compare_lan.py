@@ -71,6 +71,9 @@ def parse_report(text):
         if end_reason == "HostDisconnected":
             if winner_id != -1:
                 raise ValueError("HostDisconnected için kazanan -1 olmalı")
+        elif end_reason == "LastPlayerStanding":
+            if winner_id not in ids | {-1}:
+                raise ValueError("LastPlayerStanding için geçersiz kazanan")
         elif winner_id not in ids:
             raise ValueError("Finished maçında geçerli kazanan bekleniyor")
 
