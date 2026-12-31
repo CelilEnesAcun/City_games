@@ -1,0 +1,112 @@
+// Simulate Windows min/max macros for MSVC safety.
+#ifndef min
+#define min(a, b) (((a) < (b)) ? (a) : (b))
+#endif
+#ifndef max
+#define max(a, b) (((a) > (b)) ? (a) : (b))
+#endif
+
+#include "CityCardUiModel.h"
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+
+using namespace CityGames;
+
+static void Expect(bool Cond, const char* Msg)
+{
+    if (!Cond)
+    {
+        std::cerr << "FAIL: " << Msg << "\n";
+        std::exit(1);
+    }
+}
+
+int main()
+{
+    const std::array<int, BuildingTierCount> Costs = {160, 100, 120, 160, 220};
+    const std::array<int, BuildingTierCount> Rents = {24, 70, 180, 320, 560};
+
+    // 1. Purchase card (affordable vs insufficient)
+    {
+        const auto Afford = BuildPropertyCardModel(19, "Paris", 0xE63946u, 0, 0, false, 1, 500, Costs, Rents, false, true);
+        Expect(Afford.Mode == EPropertyCardMode::Purchase, "Purchase mode");
+        Expect(Afford.bCanBuy && Afford.bCanPass, "Affordable purchase allows Buy and Pass");
+        Expect(Afford.BuyPrice == 160 && Afford.MortgageValue == 80, "Prices computed");
+
+        const auto Poor = BuildPropertyCardModel(19, "Paris", 0xE63946u, 0, 0, false, 1, 100, Costs, Rents, false, true);
+        Expect(!Poor.bCanBuy && Poor.bCanPass, "Insufficient balance allows only Pass");
+    }
+
+    // 2. Upgrade & Sell/Mortgage card
+    {
+        const auto Up = BuildPropertyCardModel(19, "Paris", 0xE63946u, 2, 1, false, 2, 400, Costs, Rents, true, false);
+        Expect(Up.Mode == EPropertyCardMode::Upgrade, "Upgrade mode for owner");
+        Expect(Up.Tiers[0].bUnlocked && Up.Tiers[1].bIsCurrent && Up.Tiers[2].bIsNextUpgrade, "Tier flags match");
+        Expect(Up.NextUpgradeCost == 120 && Up.bCanUpgrade, "Next upgrade cost and afford check");
+        Expect(Up.SellValue == 130 && !Up.bCanMortgage, "Sell value computed; cannot mortgage with house");
+
+        const auto Maxed = BuildPropertyCardModel(19, "Paris", 0xE63946u, 2, 4, false, 2, 400, Costs, Rents, true, false);
+        Expect(Maxed.Mode == EPropertyCardMode::SellOrMortgage && !Maxed.bCanUpgrade && Maxed.bCanSell,
+               "Max tier shows sell mode");
+    }
+
+    // 3. Toast queue & event card modal
+    {
+        FToastQueue Toasts;
+        for (int i = 0; i < 6; ++i)
+        {
+            Toasts.Push(ENotificationIcon::Rent, "Msg " + std::to_string(i), 1, 2.0f);
+        }
+        Expect(Toasts.GetActive().size() == static_cast<std::size_t>(MaxToastNotifications), "FIFO cap enforced");
+        Toasts.Tick(2.5f);
+        Expect(Toasts.GetActive().empty(), "Toasts expire cleanly");
+
+        FEventCardModal Modal;
+        Modal.Show("Şans", "+200 kazandın", ENotificationIcon::Chance, 200, 3.0f);
+        Expect(Modal.bVisible, "Event modal visible");
+        Modal.Tick(3.5f);
+        Expect(!Modal.bVisible, "Event modal auto-dismisses");
+    }
+
+    // 4. Camera state contract (FixedIsometric <-> FreeOrbit)
+    {
+        FCameraViewState Cam;
+        Expect(Cam.Mode == ECameraViewMode::FixedIsometric, "Default FixedIsometric");
+        Cam.ApplyOrbitDelta(30.0f, -10.0f, 0.2f);
+        Expect(std::fabs(Cam.YawDeg - 45.0f) < 0.001f, "FixedIsometric ignores orbit delta");
+
+        Cam.ToggleMode();
+        Expect(Cam.Mode == ECameraViewMode::FreeOrbit, "Switched to FreeOrbit");
+        Cam.ApplyOrbitDelta(330.0f, -100.0f, 5.0f);
+        Expect(Cam.YawDeg >= 0.0f && Cam.YawDeg < 360.0f, "Yaw wrapped [0,360)");
+        Expect(std::fabs(Cam.PitchDeg - FCameraViewState::MinPitchDeg) < 0.001f, "Pitch clamped");
+        Expect(std::fabs(Cam.Zoom - FCameraViewState::MaxZoom) < 0.001f, "Zoom clamped");
+
+        Cam.ResetToIsometric();
+        Expect(Cam.Mode == ECameraViewMode::FixedIsometric && std::fabs(Cam.YawDeg - 45.0f) < 0.001f,
+               "Reset restores FixedIsometric");
+    }
+
+    // 5. Dice roll & hop-by-hop pawn animations (wrap 39 -> 0 -> 1)
+    {
+        FDiceRollAnimState Dice;
+        Dice.Start(3, 5, 0.5f);
+        Expect(Dice.bPlaying && Dice.FinalDie1 == 3 && Dice.FinalDie2 == 5, "Dice started");
+        Dice.Tick(0.6f);
+        Expect(!Dice.bPlaying && std::fabs(Dice.GetNormalizedProgress() - 1.0f) < 0.001f, "Dice settled");
+
+        FPawnHopAnimState Hop;
+        Hop.StartHop(38, 4, 40, 0.16f, 32.0f);
+        const auto S1 = Hop.Tick(0.08f);
+        Expect(!S1.bFinished && S1.FromTile == 38 && S1.ToTile == 39 && S1.ArcHeight > 30.0f, "Hop peak mid-step");
+        const auto S2 = Hop.Tick(0.24f); // elapsed 0.32 -> step 2 (0 -> 1)
+        Expect(!S2.bFinished && S2.FromTile == 0 && S2.ToTile == 1 && S2.bPassedStart, "Hop wraps past Start");
+        const auto S3 = Hop.Tick(1.0f);
+        Expect(S3.bFinished && S3.ToTile == 2 && S3.bPassedStart, "Hop lands cleanly on tile 2");
+    }
+
+    std::cout << "PASS: Issue #67 CityCardUiModel, toast queue, camera contract, dice and hop-by-hop animations verified.\n";
+    return 0;
+}
