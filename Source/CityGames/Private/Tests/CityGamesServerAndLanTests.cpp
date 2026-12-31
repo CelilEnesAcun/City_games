@@ -389,20 +389,20 @@ bool FCityLanSessionCapAndErrorRecoveryTest::RunTest(const FString& Parameters)
     {
         return false;
     }
-    int32 H0 = -1, H1 = -1, H2 = -1;
-    FString HErr;
-    TestTrue(TEXT("Handoff reg P0 host"), HandoffHarness.GameMode->RegisterLanPlayer(TEXT("P0"), true, H0, HErr));
-    TestTrue(TEXT("Handoff reg P1"), HandoffHarness.GameMode->RegisterLanPlayer(TEXT("P1"), false, H1, HErr));
-    TestTrue(TEXT("Handoff reg P2"), HandoffHarness.GameMode->RegisterLanPlayer(TEXT("P2"), false, H2, HErr));
+    int32 HD0 = -1, HD1 = -1, HD2 = -1;
+    FString HDErr;
+    TestTrue(TEXT("Handoff reg P0 host"), HandoffHarness.GameMode->RegisterLanPlayer(TEXT("P0"), true, HD0, HDErr));
+    TestTrue(TEXT("Handoff reg P1"), HandoffHarness.GameMode->RegisterLanPlayer(TEXT("P1"), false, HD1, HDErr));
+    TestTrue(TEXT("Handoff reg P2"), HandoffHarness.GameMode->RegisterLanPlayer(TEXT("P2"), false, HD2, HDErr));
 
     ACityPlayerState* HPS0 = NewObject<ACityPlayerState>(HandoffHarness.World);
     ACityPlayerState* HPS1 = NewObject<ACityPlayerState>(HandoffHarness.World);
     ACityPlayerState* HPS2 = NewObject<ACityPlayerState>(HandoffHarness.World);
-    HPS0->CityPlayerId = H0;
+    HPS0->CityPlayerId = HD0;
     HPS0->bIsHost = true;
-    HPS1->CityPlayerId = H1;
+    HPS1->CityPlayerId = HD1;
     HPS1->bIsHost = false;
-    HPS2->CityPlayerId = H2;
+    HPS2->CityPlayerId = HD2;
     HPS2->bIsHost = false;
     HandoffHarness.GameState->PlayerArray.Add(HPS0);
     HandoffHarness.GameState->PlayerArray.Add(HPS1);
@@ -412,15 +412,15 @@ bool FCityLanSessionCapAndErrorRecoveryTest::RunTest(const FString& Parameters)
     ACityPlayerController* PC2 = NewObject<ACityPlayerController>(HandoffHarness.World);
     PC1->PlayerState = HPS1;
     PC2->PlayerState = HPS2;
-    PC1->LocalCityPlayerId = H1;
-    PC2->LocalCityPlayerId = H2;
+    PC1->LocalCityPlayerId = HD1;
+    PC2->LocalCityPlayerId = HD2;
 
     TestTrue(TEXT("PC1 syncs initial lobby roster"), PC1->SyncLobbyRosterFromGameState(HandoffHarness.GameState));
     TestTrue(TEXT("PC2 syncs initial lobby roster"), PC2->SyncLobbyRosterFromGameState(HandoffHarness.GameState));
     TestFalse(TEXT("PC1 cannot start before host handoff"), PC1->CanLocalStartLanMatch());
     TestFalse(TEXT("PC2 cannot start before host handoff"), PC2->CanLocalStartLanMatch());
 
-    TestTrue(TEXT("Host P0 leaves lobby"), HandoffHarness.GameMode->HandlePlayerDisconnect(H0, true));
+    TestTrue(TEXT("Host P0 leaves lobby"), HandoffHarness.GameMode->HandlePlayerDisconnect(HD0, true));
     TestTrue(TEXT("P1 promoted to host on PlayerState"), HPS1->bIsHost);
     TestFalse(TEXT("P2 remains non-host"), HPS2->bIsHost);
     TestTrue(TEXT("PC1 syncs post-handoff roster"), PC1->SyncLobbyRosterFromGameState(HandoffHarness.GameState));

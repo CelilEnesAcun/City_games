@@ -9,7 +9,9 @@
 #include "CityLanLobbyUi.h"
 #include "CityTurnHud.h"
 
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "HAL/PlatformMisc.h"
 #include "Kismet/GameplayStatics.h"
@@ -102,6 +104,16 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
         {
             bAutoManageActiveCameraTarget = false;
             SetViewTarget(CachedBoard.Get());
+        }
+    }
+
+    if (CachedBoard.IsValid() && GEngine && GEngine->GameViewport)
+    {
+        FVector2D ViewportSize = FVector2D::ZeroVector;
+        GEngine->GameViewport->GetViewportSize(ViewportSize);
+        if (ViewportSize.X > 0.0f && ViewportSize.Y > 0.0f)
+        {
+            CachedBoard->UpdateCameraForViewport(FMath::RoundToInt(ViewportSize.X), FMath::RoundToInt(ViewportSize.Y));
         }
     }
 
