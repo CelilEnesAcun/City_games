@@ -156,7 +156,10 @@ namespace CityGames
         int MinLapsForHighTierBuildings = 1;
         int MinRoundForHighTierBuildings = 2;
         bool bRequireFullGroupForBasicBuildings = false;
+        bool bRequireFullGroupForApartment = true;
         bool bRequireFullGroupForHighTierBuildings = true;
+        std::uint32_t DeckShuffleSeed = 0;
+        std::uint32_t TurnOrderSeed = 0;
     };
 
     enum class EBuildingTier : std::uint8_t
@@ -290,13 +293,45 @@ namespace CityGames
         case EBuildingTier::House:
             return 3;
         case EBuildingTier::Apartment:
-            return 6;
+            return 4;
         case EBuildingTier::Complex:
-            return 10;
+            return 8;
         case EBuildingTier::Skyscraper:
-            return 16;
+            return 14;
         }
         return 1;
+    }
+
+    // Platform-independent deterministic xorshift32 PRNG for cross-OS deck/seat shuffling.
+    [[nodiscard]] constexpr std::uint32_t MonopolyXorShift32(std::uint32_t& State) noexcept
+    {
+        std::uint32_t X = (State == 0u) ? 0x6D2B79F5u : State;
+        X ^= X << 13u;
+        X ^= X >> 17u;
+        X ^= X << 5u;
+        State = X;
+        return X;
+    }
+
+    [[nodiscard]] constexpr std::array<std::uint8_t, 12> MakeCardOrder(std::uint32_t Seed) noexcept
+    {
+        std::array<std::uint8_t, 12> Order{};
+        for (std::size_t I = 0; I < Order.size(); ++I)
+        {
+            Order[I] = static_cast<std::uint8_t>(I);
+        }
+        if (Seed != 0u)
+        {
+            std::uint32_t Rng = Seed;
+            for (std::size_t I = Order.size() - 1; I > 0; --I)
+            {
+                const std::size_t J = static_cast<std::size_t>(MonopolyXorShift32(Rng)) % (I + 1);
+                const std::uint8_t Tmp = Order[I];
+                Order[I] = Order[J];
+                Order[J] = Tmp;
+            }
+        }
+        return Order;
     }
 
     [[nodiscard]] constexpr int ComputeAirportRent(int OwnedAirportCount) noexcept
@@ -428,6 +463,8 @@ namespace CityGames
         int TurnsInCurrentRound = 0;
         std::size_t NextChanceIndex = 0;
         std::size_t NextCommunityIndex = 0;
+        std::array<std::uint8_t, 12> ChanceOrder{{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}};
+        std::array<std::uint8_t, 12> CommunityOrder{{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}};
         bool bFinished = false;
         EGameEndReason EndReason = EGameEndReason::Ongoing;
         int WinnerPlayerId = -1;
@@ -571,6 +608,22 @@ namespace CityGames
             Player.Name = "Oyuncu " + std::to_string(Id + 1);
             Player.Balance = Config.InitialBalance;
             State.Players.push_back(std::move(Player));
+        }
+        if (Config.DeckShuffleSeed != 0u)
+        {
+            State.ChanceOrder = MakeCardOrder(Config.DeckShuffleSeed);
+            State.CommunityOrder = MakeCardOrder(Config.DeckShuffleSeed ^ 0x9E3779B9u);
+        }
+        if (Config.TurnOrderSeed != 0u && State.Players.size() > 1)
+        {
+            std::uint32_t Rng = Config.TurnOrderSeed;
+            for (std::size_t I = State.Players.size() - 1; I > 0; --I)
+            {
+                const std::size_t J = static_cast<std::size_t>(MonopolyXorShift32(Rng)) % (I + 1);
+                const FMonopolyPlayer Tmp = State.Players[I];
+                State.Players[I] = State.Players[J];
+                State.Players[J] = Tmp;
+            }
         }
         return State;
     }
@@ -762,6 +815,8 @@ namespace CityGames
             State.EndReason = EGameEndReason::MaxRoundsReached;
             int BestId = -1;
             std::int64_t BestWorth = -1;
+            int BestCash = -1;
+            int BestProps = -1;
             for (const auto& Player : State.Players)
             {
                 if (Player.bBankrupt || Player.bDisconnected)
@@ -769,10 +824,26 @@ namespace CityGames
                     continue;
                 }
                 const std::int64_t Worth = ComputeMonopolyNetWorth64(State, Player.PlayerId, Tiles);
-                if (BestId == -1 || Worth > BestWorth || (Worth == BestWorth && Player.PlayerId < BestId))
+                int OwnedProps = 0;
+                for (const int OwnerId : State.Owners)
+                {
+                    if (OwnerId == Player.PlayerId)
+                    {
+                        ++OwnedProps;
+                    }
+                }
+                const bool bBetter =
+                    (BestId == -1) ||
+                    (Worth > BestWorth) ||
+                    (Worth == BestWorth && Player.Balance > BestCash) ||
+                    (Worth == BestWorth && Player.Balance == BestCash && OwnedProps > BestProps) ||
+                    (Worth == BestWorth && Player.Balance == BestCash && OwnedProps == BestProps && Player.PlayerId < BestId);
+                if (bBetter)
                 {
                     BestId = Player.PlayerId;
                     BestWorth = Worth;
+                    BestCash = Player.Balance;
+                    BestProps = OwnedProps;
                 }
             }
             State.WinnerPlayerId = BestId;
@@ -954,7 +1025,9 @@ namespace CityGames
 
         const bool bNeedsFullGroup =
             (TargetTier >= EBuildingTier::Complex && State.Config.bRequireFullGroupForHighTierBuildings) ||
-            (TargetTier < EBuildingTier::Complex && State.Config.bRequireFullGroupForBasicBuildings);
+            (TargetTier == EBuildingTier::Apartment &&
+                (State.Config.bRequireFullGroupForBasicBuildings || State.Config.bRequireFullGroupForApartment)) ||
+            (TargetTier == EBuildingTier::House && State.Config.bRequireFullGroupForBasicBuildings);
         if (bNeedsFullGroup && !OwnsFullColorGroup(State, PlayerId, Tile.GroupId, Tiles))
         {
             Result.Status = EBuildStatus::RequiresFullGroup;
@@ -1230,8 +1303,8 @@ namespace CityGames
         }
 
         const FCardDefinition& Card = (Deck == ECardDeck::Chance)
-            ? DefaultChanceCards[State.NextChanceIndex++ % DefaultChanceCards.size()]
-            : DefaultCommunityCards[State.NextCommunityIndex++ % DefaultCommunityCards.size()];
+            ? DefaultChanceCards[static_cast<std::size_t>(State.ChanceOrder[State.NextChanceIndex++ % State.ChanceOrder.size()])]
+            : DefaultCommunityCards[static_cast<std::size_t>(State.CommunityOrder[State.NextCommunityIndex++ % State.CommunityOrder.size()])];
 
         Res.bApplied = true;
         Res.CardId = Card.CardId;

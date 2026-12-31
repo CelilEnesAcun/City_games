@@ -78,8 +78,8 @@ namespace
         assert(TryUpgradeProperty(State, 0, 1, EBuildingTier::Skyscraper).Status == EBuildStatus::Success);
         assert(TryUpgradeProperty(State, 0, 1).Status == EBuildStatus::MaxTierReached);
 
-        // Rent reflects Skyscraper (16x BaseRent = 160 on Kahire).
-        assert(ComputeTileRent(State, 1) == 160);
+        // Rent reflects Skyscraper (14x BaseRent = 140 on Kahire).
+        assert(ComputeTileRent(State, 1) == 140);
         // Bankruptcy/release resets building tiers and invested costs.
         ReleaseMonopolyPlayerProperties(State, 0);
         assert(State.Owners[1] == UnownedTile);
@@ -96,8 +96,13 @@ namespace
         State.Owners[1] = 0; // Owns only Belgrad, not Sofya (3).
 
         assert(TryUpgradeProperty(State, 0, 1, EBuildingTier::House).Status == EBuildStatus::Success);
+        // Under balanced defaults, Apartment requires full color-group ownership.
+        assert(TryUpgradeProperty(State, 0, 1, EBuildingTier::Apartment).Status == EBuildStatus::RequiresFullGroup);
+        State.Owners[3] = 0; // complete Group 1
+        assert(TryUpgradeProperty(State, 0, 3, EBuildingTier::House).Status == EBuildStatus::Success);
         assert(TryUpgradeProperty(State, 0, 1, EBuildingTier::Apartment).Status == EBuildStatus::Success);
-        assert(TryUpgradeProperty(State, 0, 1, EBuildingTier::Complex).Status == EBuildStatus::RequiresFullGroup);
+        assert(TryUpgradeProperty(State, 0, 3, EBuildingTier::Apartment).Status == EBuildStatus::Success);
+        assert(TryUpgradeProperty(State, 0, 1, EBuildingTier::Complex).Status == EBuildStatus::Success);
     }
 
     void TestCardsWrapAndJail()
@@ -178,8 +183,17 @@ namespace
         S3.RoundNumber = 2;
         S3.Owners[1] = 0;
         assert(TryUpgradeProperty(S3, 0, 1, EBuildingTier::House).Status == EBuildStatus::Success);
-        assert(TryUpgradeProperty(S3, 0, 1, EBuildingTier::Apartment).Status == EBuildStatus::Success);
-        assert(TryUpgradeProperty(S3, 0, 1, EBuildingTier::Complex).Status == EBuildStatus::Success);
+        assert(TryUpgradeProperty(S3, 0, 1, EBuildingTier::Apartment).Status == EBuildStatus::RequiresFullGroup);
+        S3.Owners[3] = 0; // complete group to verify full progression; high-tier flag tested separately
+        Relaxed.bRequireFullGroupForApartment = false;
+        auto S3b = *MakeInitialMonopolyState(2, EBoardTheme::WorldTour, Relaxed);
+        S3b.Players[0].Balance = 5000;
+        S3b.Players[0].CompletedLaps = 1;
+        S3b.RoundNumber = 2;
+        S3b.Owners[1] = 0;
+        assert(TryUpgradeProperty(S3b, 0, 1, EBuildingTier::House).Status == EBuildStatus::Success);
+        assert(TryUpgradeProperty(S3b, 0, 1, EBuildingTier::Apartment).Status == EBuildStatus::Success);
+        assert(TryUpgradeProperty(S3b, 0, 1, EBuildingTier::Complex).Status == EBuildStatus::Success);
 
         // 4. 3rd-turn forced-bail bankruptcy clears bInJail.
         auto S4 = *MakeInitialMonopolyState(2, EBoardTheme::WorldTour);
@@ -256,6 +270,34 @@ namespace
         assert(WrapTest.ActivePlayerSlot == 3 && WrapTest.RoundNumber == 1);
         AdvanceMonopolyActiveSlot(WrapTest);
         assert(WrapTest.ActivePlayerSlot == 0 && WrapTest.RoundNumber == 2);
+
+        // Seeded deck shuffling & turn-order shuffling are deterministic across runs.
+        FMonopolyEconomyConfig Seeded{};
+        Seeded.DeckShuffleSeed = 42u;
+        Seeded.TurnOrderSeed = 77u;
+        const auto SeededA = *MakeInitialMonopolyState(4, EBoardTheme::WorldTour, Seeded);
+        const auto SeededB = *MakeInitialMonopolyState(4, EBoardTheme::WorldTour, Seeded);
+        assert(SeededA.ChanceOrder == SeededB.ChanceOrder);
+        assert(SeededA.CommunityOrder == SeededB.CommunityOrder);
+        bool bDiffOrder = false;
+        for (std::size_t I = 0; I < SeededA.ChanceOrder.size(); ++I)
+        {
+            if (SeededA.ChanceOrder[I] != static_cast<std::uint8_t>(I))
+            {
+                bDiffOrder = true;
+                break;
+            }
+        }
+        assert(bDiffOrder);
+
+        // Fair tie-break: same net worth -> higher cash wins over lower PlayerId.
+        auto Tie = *MakeInitialMonopolyState(2, EBoardTheme::WorldTour);
+        Tie.Players[0].Balance = 940;
+        Tie.Owners[1] = 0; // P0 NetWorth = 940 + 60 = 1000, Cash = 940
+        Tie.Players[1].Balance = 1000; // P1 NetWorth = 1000, Cash = 1000
+        Tie.RoundNumber = Tie.MaxRounds + 1;
+        EvaluateMonopolyGameEnd(Tie);
+        assert(Tie.bFinished && Tie.WinnerPlayerId == 1);
     }
 }
 

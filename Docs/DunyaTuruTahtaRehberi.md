@@ -76,10 +76,11 @@ Oyuncular maça başlamadan önce **tema (`Dünya Turu` / `Avrupa` / `Türkiye`)
 | **Zengin (`Tycoon`)** | `2500` | `+350` | `200 / 100` | `40` |
 | **Özel (`Custom`)** | Seçilen değer | Seçilen değer | Seçilen değer | Seçilen değer |
 
-- **5 kademe:** `Arsa (1x, tam grupta 2x)` → `Ev (3x)` → `Apartman (6x)` → `Site (10x)` → `Gökdelen (16x)`.
+- **5 kademe:** `Arsa (1x, tam grupta 2x)` → `Ev (3x)` → `Apartman (4x)` → `Site (8x)` → `Gökdelen (14x)`.
 - **Adım adım kural:** Seviye atlanamaz (`CannotSkipTier`).
 - **1. tur / ilk lap kilidi:** `CompletedLaps < 1` veya `RoundNumber < 2` iken `Site` ve `Gökdelen` kurulumu **`HighTierLockedOnFirstRound`** ile reddedilir.
-- **Tam renk grubu ve dengeli yapılaşma:** `Site` ve `Gökdelen` tam renk grubu sahipliği (`RequiresFullGroup`) ister; aynı grupta sahibi olunan arsalar arasında en fazla **1 seviye** fark olabilir (`ViolatesEvenBuildingRule`).
+- **Tam renk grubu ve dengeli yapılaşma:** Varsayılan dengeli ayarda `Apartman`, `Site` ve `Gökdelen` tam renk grubu sahipliği (`RequiresFullGroup`) ister; aynı grupta sahibi olunan arsalar arasında en fazla **1 seviye** fark olabilir (`ViolatesEvenBuildingRule`).
+- **Deste / sıra karıştırma ve adil eşitlik:** İsteğe bağlı `DeckShuffleSeed` ve `TurnOrderSeed` ile çapraz platform deterministik karıştırma (`xorshift32`) yapılır; `MaxRoundsReached` eşitliğinde sırasıyla **Net Değer → Nakit → Mülk Sayısı → Düşük `PlayerId`** kullanılır.
 - **Bankaya satış / tasfiye (`%50` iade):** Oyuncular `TryDowngradeProperty` ile bina kademesini (`%50` iade, ters dengeli yapılaşma kuralıyla), `TrySellPropertyToBank` ile yapısız `Arsa` mülkünü (`%50` iade) bankaya satabilir.
 - **İflas/ayrılma:** Oyuncunun mülkleri serbest kalır ve yapı kademeleri `Arsa` seviyesine sıfırlanır. Hapishanedeki mal sahibi kira almaya devam eder.
 

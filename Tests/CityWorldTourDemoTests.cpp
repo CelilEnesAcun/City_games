@@ -53,7 +53,7 @@ namespace
         assert(TryUpgradeProperty(State, 0, 1, EBuildingTier::Complex, Board).Status == EBuildStatus::Success);
         assert(TryUpgradeProperty(State, 0, 3, EBuildingTier::Complex, Board).Status == EBuildStatus::Success);
         assert(TryUpgradeProperty(State, 0, 1, EBuildingTier::Skyscraper, Board).Status == EBuildStatus::Success);
-        assert(ComputeTileRent(State, 1, Board) == 160);
+        assert(ComputeTileRent(State, 1, Board) == 140);
 
         // Mac sonu degerlendirmesi ve 4 istemci esitligi.
         State.RoundNumber = State.MaxRounds + 1;
