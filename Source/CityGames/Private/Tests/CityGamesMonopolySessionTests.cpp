@@ -5,10 +5,17 @@
 
 #include "Board/BoardGenerator.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/GameSession.h"
+#include "GameFramework/WorldSettings.h"
 #include "Game/CityGameMode.h"
 #include "Game/CityGameState.h"
+#include "Game/CityPlayerController.h"
+#include "Game/CityPlayerState.h"
+#include "Pawn/CityPawn.h"
 #include "Misc/ScopeExit.h"
 #include "UI/CityHud.h"
 
@@ -17,6 +24,7 @@ namespace
     struct FMonopolyTestHarness
     {
         UWorld* World = nullptr;
+        UGameInstance* GameInstance = nullptr;
         ACityGameMode* GameMode = nullptr;
         ACityGameState* GameState = nullptr;
         ABoardGenerator* Board = nullptr;
@@ -29,8 +37,19 @@ namespace
             {
                 return false;
             }
-            GameMode = NewObject<ACityGameMode>(World);
-            GameState = NewObject<ACityGameState>(World);
+            GameInstance = NewObject<UGameInstance>(GEngine ? static_cast<UObject*>(GEngine) : static_cast<UObject*>(GetTransientPackage()));
+            World->SetGameInstance(GameInstance);
+            if (AWorldSettings* WS = World->GetWorldSettings())
+            {
+                WS->DefaultGameMode = ACityGameMode::StaticClass();
+            }
+            World->SetGameMode(FURL());
+            GameMode = World->GetAuthGameMode<ACityGameMode>();
+            if (GameMode && !GameMode->GameSession)
+            {
+                GameMode->GameSession = World->SpawnActor<AGameSession>();
+            }
+            GameState = World->SpawnActor<ACityGameState>();
             Board = World->SpawnActor<ABoardGenerator>();
             Hud = World->SpawnActor<ACityHud>();
             if (!GameMode || !GameState || !Board || !Hud)
@@ -46,6 +65,7 @@ namespace
         {
             if (World)
             {
+                World->SetGameInstance(nullptr);
                 World->DestroyWorld(false);
                 World = nullptr;
             }
@@ -228,6 +248,258 @@ bool FCityGamesMonopolyEuropeDemoTest::RunTest(const FString&)
     {
         TestTrue(TEXT("Europe #39 uses SM_City_34_Londra"), (*LonComp)->GetStaticMesh() && (*LonComp)->GetStaticMesh()->GetName().Contains(TEXT("Londra")));
     }
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesMonopolyReviewFixesTest,
+    "CityGames.Monopoly.Issue47ReviewFixes",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesMonopolyReviewFixesTest::RunTest(const FString&)
+{
+    FMonopolyTestHarness H;
+    if (!TestTrue(TEXT("ReviewFixes harness initialized"), H.Initialize(TEXT("CityGamesMonopolyReviewFixes"))))
+    {
+        return false;
+    }
+
+    H.Board->RebuildCityLandmarks();
+    FString Err;
+
+    // 1. Non-zero random seeds when TurnOrderSeed/CardDeckSeed are 0.
+    FCityMonopolyLobbyConfig ZeroSeedCfg;
+    ZeroSeedCfg.Theme = ECityBoardTheme::WorldTour;
+    ZeroSeedCfg.PlayMode = ECityMatchPlayMode::FreeForAll;
+    ZeroSeedCfg.TurnOrderSeed = 0;
+    ZeroSeedCfg.CardDeckSeed = 0;
+    ZeroSeedCfg.bAllowUpcomingThemes = false;
+    TestTrue(TEXT("Configure lobby with 0 seeds succeeds"), H.GameMode->ConfigureMonopolyLobby(ZeroSeedCfg, Err));
+    TestTrue(TEXT("Server replaced TurnOrderSeed 0 with non-zero"), H.GameState->MonopolyLobbyConfig.TurnOrderSeed > 0);
+    TestTrue(TEXT("Server replaced CardDeckSeed 0 with non-zero"), H.GameState->MonopolyLobbyConfig.CardDeckSeed > 0);
+
+    // 2. Monopoly PreLogin / PostLogin / IsPlayerAuthorizedHost / Logout disconnect.
+    int32 HostId = -1;
+    int32 GuestId = -1;
+    TestTrue(TEXT("Register host"), H.GameMode->RegisterMonopolyPlayer(TEXT("Host"), true, HostId, Err));
+    TestTrue(TEXT("Register guest"), H.GameMode->RegisterMonopolyPlayer(TEXT("Guest"), false, GuestId, Err));
+    TestTrue(TEXT("Host authorized in Monopoly mode"), H.GameMode->IsPlayerAuthorizedHost(HostId));
+    TestFalse(TEXT("Guest not authorized host in Monopoly mode"), H.GameMode->IsPlayerAuthorizedHost(GuestId));
+
+    // Lobby bCanStartMatch checks theme lock & Teams2v2 4-player requirement.
+    {
+        H.GameState->MonopolySnapshot.Phase = ECityMatchPhase::Lobby;
+        H.GameState->MonopolySnapshot.Theme = ECityBoardTheme::Turkey;
+        TestFalse(TEXT("bCanStartMatch rejects locked Turkey theme"), H.GameState->BuildLocalMonopolyHudSnapshot(HostId).LocalActions.bCanStartMatch);
+        H.GameState->MonopolySnapshot.Theme = ECityBoardTheme::WorldTour;
+        H.GameState->MonopolySnapshot.PlayMode = ECityMatchPlayMode::Teams2v2;
+        TestFalse(TEXT("bCanStartMatch rejects Teams2v2 with 2 players"), H.GameState->BuildLocalMonopolyHudSnapshot(HostId).LocalActions.bCanStartMatch);
+        H.GameState->MonopolySnapshot.PlayMode = ECityMatchPlayMode::FreeForAll;
+        TestTrue(TEXT("bCanStartMatch accepts FreeForAll WorldTour with 2 players"), H.GameState->BuildLocalMonopolyHudSnapshot(HostId).LocalActions.bCanStartMatch);
+    }
+
+    // ServerConfigureMonopolyLobby forces bAllowUpcomingThemes = false (cannot unlock Turkey).
+    ACityPlayerController* HostPC = H.World->SpawnActor<ACityPlayerController>();
+    ACityPlayerState* HostPS = H.World->SpawnActor<ACityPlayerState>();
+    if (TestNotNull(TEXT("HostPC spawned"), HostPC) && TestNotNull(TEXT("HostPS spawned"), HostPS))
+    {
+        HostPS->CityPlayerId = HostId;
+        HostPS->bIsHost = true;
+        HostPC->PlayerState = HostPS;
+
+        FCityMonopolyLobbyConfig SneakyTurkey;
+        SneakyTurkey.Theme = ECityBoardTheme::Turkey;
+        SneakyTurkey.bAllowUpcomingThemes = true;
+        HostPC->ServerConfigureMonopolyLobby_Implementation(SneakyTurkey);
+        TestEqual(TEXT("ServerConfigureMonopolyLobby refused Turkey unlock"), H.GameState->MonopolySnapshot.Theme, ECityBoardTheme::WorldTour);
+
+        FCityMonopolyLobbyConfig ValidEurope;
+        ValidEurope.Theme = ECityBoardTheme::Europe;
+        ValidEurope.PlayMode = ECityMatchPlayMode::FreeForAll;
+        ValidEurope.bAllowUpcomingThemes = false;
+        HostPC->ServerConfigureMonopolyLobby_Implementation(ValidEurope);
+        TestEqual(TEXT("ServerConfigureMonopolyLobby applied valid Europe theme via AuthGameMode"), H.GameState->MonopolySnapshot.Theme, ECityBoardTheme::Europe);
+
+        FCityMonopolyLobbyConfig RestoreWorldTour;
+        RestoreWorldTour.Theme = ECityBoardTheme::WorldTour;
+        RestoreWorldTour.PlayMode = ECityMatchPlayMode::FreeForAll;
+        RestoreWorldTour.bAllowUpcomingThemes = false;
+        HostPC->ServerConfigureMonopolyLobby_Implementation(RestoreWorldTour);
+        TestEqual(TEXT("ServerConfigureMonopolyLobby restored WorldTour theme"), H.GameState->MonopolySnapshot.Theme, ECityBoardTheme::WorldTour);
+    }
+
+    // Start match and verify PreLogin rejects mid-game join.
+    TestTrue(TEXT("Start 2-player Monopoly match"), H.GameMode->StartMonopolyMatch(HostId, Err));
+    FString PreLoginErr;
+    H.GameMode->PreLogin(TEXT(""), TEXT("127.0.0.1"), FUniqueNetIdRepl(), PreLoginErr);
+    TestTrue(TEXT("PreLogin rejects joining active Monopoly match"), !PreLoginErr.IsEmpty());
+
+    // 3. PassedStart does NOT teleport pawn to tile 0.
+    TArray<FCityPlayerSummary> FakeSummaries;
+    FCityPlayerSummary P0Sum;
+    P0Sum.PlayerId = HostId;
+    P0Sum.DisplayName = TEXT("Host");
+    P0Sum.TileIndex = 7;
+    FakeSummaries.Add(P0Sum);
+    H.Board->SyncVisualPawnsFromSummaries(FakeSummaries);
+    if (TObjectPtr<ACityPawn>* PawnPtr = H.Board->VisualPawns.Find(HostId); TestNotNull(TEXT("Visual pawn spawned"), PawnPtr))
+    {
+        const FVector BeforePos = (*PawnPtr)->GetActorLocation();
+        FCityMonopolyVisualEvent PassEv;
+        PassEv.Seq = 5000;
+        PassEv.Kind = ECityMonopolyVisualEventKind::PassedStart;
+        PassEv.PrimaryPlayerId = HostId;
+        PassEv.TileIndex = 0;
+        H.Board->ApplyMonopolyVisualEvents({ PassEv });
+        const FVector AfterPos = (*PawnPtr)->GetActorLocation();
+        TestTrue(TEXT("PassedStart did not teleport pawn to tile 0"), AfterPos.Equals(BeforePos, 1e-2));
+    }
+
+    // 4. MatchStarted resets LastProcessedVisualEventSeq and clears stale buildings/mortgages/cards.
+    {
+        FCityMonopolyVisualEvent BldgEv;
+        BldgEv.Seq = 6000;
+        BldgEv.Kind = ECityMonopolyVisualEventKind::BuildingConstructed;
+        BldgEv.TileIndex = 19;
+        BldgEv.NewTier = ECityBuildingTier::Skyscraper;
+        FCityMonopolyVisualEvent MortEv;
+        MortEv.Seq = 6001;
+        MortEv.Kind = ECityMonopolyVisualEventKind::PropertyMortgaged;
+        MortEv.TileIndex = 3;
+        FCityMonopolyVisualEvent CardEv;
+        CardEv.Seq = 6002;
+        CardEv.Kind = ECityMonopolyVisualEventKind::CardDrawn;
+        CardEv.CardId = 12;
+        H.Board->ApplyMonopolyVisualEvents({ BldgEv, MortEv, CardEv });
+        TestEqual(TEXT("Pre-reset skyscraper present"), H.Board->GetTileBuildingTier(19), ECityBuildingTier::Skyscraper);
+        if (TObjectPtr<UStaticMeshComponent>* Base19 = H.Board->CityLandmarkComponents.Find(19); Base19 && *Base19)
+        {
+            TestFalse(TEXT("Base landmark #19 hidden under Skyscraper"), (*Base19)->IsVisible());
+        }
+
+        FCityMonopolyVisualEvent ResetEv;
+        ResetEv.Seq = 1;
+        ResetEv.Kind = ECityMonopolyVisualEventKind::MatchStarted;
+        H.Board->ApplyMonopolyVisualEvents({ ResetEv });
+        TestEqual(TEXT("MatchStarted cleared skyscraper tier"), H.Board->GetTileBuildingTier(19), ECityBuildingTier::Land);
+        TestFalse(TEXT("MatchStarted cleared mortgage marker"), H.Board->IsTileMortgaged(3));
+        TestEqual(TEXT("MatchStarted reset LastDrawnCardId"), H.Board->GetLastDrawnCardId(), -1);
+        if (TObjectPtr<UStaticMeshComponent>* Base19 = H.Board->CityLandmarkComponents.Find(19); Base19 && *Base19)
+        {
+            TestTrue(TEXT("Base landmark #19 restored after clear"), (*Base19)->IsVisible());
+        }
+
+        // Subsequent low-seq event (Seq=2) must be processed after MatchStarted reset seq to 1.
+        FCityMonopolyVisualEvent PostResetCard;
+        PostResetCard.Seq = 2;
+        PostResetCard.Kind = ECityMonopolyVisualEventKind::CardDrawn;
+        PostResetCard.CardId = 5;
+        H.Board->ApplyMonopolyVisualEvents({ PostResetCard });
+        TestEqual(TEXT("Seq=2 processed after MatchStarted reset"), H.Board->GetLastDrawnCardId(), 5);
+    }
+
+    // 5. bCanBidAuction respects MinFloor and HighestBid+1; non-active bCanBuild/bCanDowngrade cleared; PostMoveManagement transfer active-only.
+    {
+        ACityGameState* ProbeGS = NewObject<ACityGameState>(H.World);
+        ProbeGS->bMonopolyModeActive = true;
+        ProbeGS->MonopolySnapshot.Phase = ECityMatchPhase::InGame;
+        ProbeGS->MonopolySnapshot.SubPhase = ECityMonopolySubPhase::AwaitingAuctionBids;
+        ProbeGS->MonopolySnapshot.PlayMode = ECityMatchPlayMode::Teams2v2;
+        ProbeGS->MonopolySnapshot.ActivePlayerId = 0;
+        ProbeGS->MonopolySnapshot.ActiveAuction.bActive = true;
+        ProbeGS->MonopolySnapshot.ActiveAuction.TileIndex = 1;
+        ProbeGS->MonopolySnapshot.ActiveAuction.HighestBidderId = -1;
+        ProbeGS->MonopolySnapshot.ActiveAuction.HighestBid = 0;
+        ProbeGS->MonopolySnapshot.ActiveAuction.EligibleBidderIds = { 0, 1 };
+
+        FCityMonopolyTileState Tile1;
+        Tile1.TileIndex = 1;
+        Tile1.PurchasePrice = 100;
+        Tile1.OwnerPlayerId = 0;
+        Tile1.bCanBuild = true;
+        Tile1.bCanDowngrade = true;
+        ProbeGS->MonopolySnapshot.Tiles = { Tile1 };
+
+        FCityMonopolyPlayerState P0;
+        P0.PlayerId = 0; P0.TeamId = 0; P0.Balance = 49; // below MinFloor (50)
+        FCityMonopolyPlayerState P1;
+        P1.PlayerId = 1; P1.TeamId = 0; P1.Balance = 50; // meets MinFloor (50)
+        ProbeGS->MonopolySnapshot.Players = { P0, P1 };
+
+        const FCityMonopolyHudSnapshot View0 = ProbeGS->BuildLocalMonopolyHudSnapshot(0);
+        const FCityMonopolyHudSnapshot View1 = ProbeGS->BuildLocalMonopolyHudSnapshot(1);
+        TestFalse(TEXT("bCanBidAuction false when balance < MinFloor"), View0.LocalActions.bCanBidAuction);
+        TestTrue(TEXT("bCanBidAuction true when balance >= MinFloor"), View1.LocalActions.bCanBidAuction);
+        TestFalse(TEXT("Non-owner/auction phase clears bCanBuild"), View1.Tiles[0].bCanBuild);
+        TestFalse(TEXT("Non-owner/auction phase clears bCanDowngrade"), View1.Tiles[0].bCanDowngrade);
+
+        ProbeGS->MonopolySnapshot.ActiveAuction.HighestBid = 50;
+        ProbeGS->MonopolySnapshot.ActiveAuction.HighestBidderId = 0;
+        TestFalse(TEXT("bCanBidAuction false when balance == HighestBid (needs HighestBid+1)"), ProbeGS->BuildLocalMonopolyHudSnapshot(1).LocalActions.bCanBidAuction);
+
+        // PostMoveManagement teammate cash transfer is active-player only.
+        ProbeGS->MonopolySnapshot.SubPhase = ECityMonopolySubPhase::PostMoveManagement;
+        TestTrue(TEXT("Active player can transfer cash in PostMoveManagement"), ProbeGS->BuildLocalMonopolyHudSnapshot(0).LocalActions.bCanTransferCashToTeammate);
+        TestFalse(TEXT("Non-active teammate cannot transfer cash in PostMoveManagement"), ProbeGS->BuildLocalMonopolyHudSnapshot(1).LocalActions.bCanTransferCashToTeammate);
+    }
+
+    // 6. Purchase modal opens when bCanPassPendingTile is true even if bCanBuyPendingTile is false.
+    {
+        FCityMonopolyHudSnapshot InsufficientSnap;
+        InsufficientSnap.bActive = true;
+        InsufficientSnap.Phase = ECityMatchPhase::InGame;
+        InsufficientSnap.SubPhase = ECityMonopolySubPhase::AwaitingBuyDecision;
+        InsufficientSnap.PendingBuyTileIndex = 39;
+        InsufficientSnap.PendingBuyPrice = 400;
+        InsufficientSnap.LocalActions.bCanBuyPendingTile = false;
+        InsufficientSnap.LocalActions.bCanPassPendingTile = true;
+        H.Hud->ApplyMonopolySnapshot(InsufficientSnap);
+        TestTrue(TEXT("Purchase modal opens for Pass when cash is insufficient"), H.Hud->bPurchaseModalOpen);
+    }
+
+    // 7. OnRep_MonopolySnapshot updates board theme; SetUseEuropeThemeLandmarks wrapper works.
+    H.GameState->MonopolySnapshot.Theme = ECityBoardTheme::Europe;
+    H.GameState->OnRep_MonopolySnapshot();
+    TestEqual(TEXT("OnRep_MonopolySnapshot applied Europe theme to board"), H.Board->GetBoardTheme(), ECityBoardTheme::Europe);
+    TestTrue(TEXT("IsUsingEuropeThemeLandmarks reflects Europe"), H.Board->IsUsingEuropeThemeLandmarks());
+    H.Board->SetUseEuropeThemeLandmarks(false);
+    TestEqual(TEXT("SetUseEuropeThemeLandmarks(false) switched to WorldTour"), H.Board->GetBoardTheme(), ECityBoardTheme::WorldTour);
+
+    // 8. Logout disconnects via HandleMonopolyDisconnect and ends 2-player match with real EndReason.
+    ACityPlayerController* GuestPC = H.World->SpawnActor<ACityPlayerController>();
+    ACityPlayerState* GuestPS = H.World->SpawnActor<ACityPlayerState>();
+    if (TestNotNull(TEXT("GuestPC spawned"), GuestPC) && TestNotNull(TEXT("GuestPS spawned"), GuestPS))
+    {
+        GuestPS->CityPlayerId = GuestId;
+        GuestPS->bIsHost = false;
+        GuestPC->PlayerState = GuestPS;
+
+        // ServerMonopolyTrade overrides spoofed FromPlayerId with caller's effective ID.
+        const int32 ActiveId = H.GameState->ActivePlayerId;
+        if (ActiveId == HostId)
+        {
+            H.GameMode->HandleMonopolyRollDice(HostId, 1, 2, Err);
+            H.GameMode->HandleMonopolyPurchaseDecision(HostId, true, Err);
+            FCityMonopolyTradeOffer Spoofed;
+            Spoofed.FromPlayerId = HostId; // spoofed as host
+            Spoofed.ToPlayerId = GuestId;
+            Spoofed.CashFromTo = 100;
+            const int32 HostBalBefore = H.GameState->MonopolySnapshot.Players[0].Balance;
+            GuestPC->ServerMonopolyTrade_Implementation(Spoofed);
+            int32 HostBalAfter = -1;
+            for (const FCityMonopolyPlayerState& P : H.GameState->MonopolySnapshot.Players)
+            {
+                if (P.PlayerId == HostId) { HostBalAfter = P.Balance; break; }
+            }
+            TestEqual(TEXT("Spoofed ServerMonopolyTrade rejected (host balance unchanged)"), HostBalAfter, HostBalBefore);
+        }
+
+        H.GameMode->Logout(GuestPC);
+    }
+    TestEqual(TEXT("2-player match finished after Logout disconnect"), H.GameState->MatchPhase, ECityMatchPhase::Finished);
+    TestEqual(TEXT("MonopolySnapshot.EndReason replicated as LastPlayerStanding"), H.GameState->MonopolySnapshot.EndReason, ECityEndReason::LastPlayerStanding);
+    TestEqual(TEXT("GameState.EndReason matches LastPlayerStanding"), H.GameState->EndReason, ECityEndReason::LastPlayerStanding);
 
     return true;
 }

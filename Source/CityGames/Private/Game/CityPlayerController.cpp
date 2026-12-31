@@ -635,7 +635,15 @@ void ACityPlayerController::ServerNotifyDisconnect_Implementation()
         {
             bIsHost = CityPS->bIsHost;
         }
-        GM->HandlePlayerDisconnect(ResolveEffectivePlayerId(), bIsHost);
+        const int32 CallerId = ResolveEffectivePlayerId();
+        if (GM->IsMonopolyModeActive())
+        {
+            GM->HandleMonopolyDisconnect(CallerId, bIsHost);
+        }
+        else
+        {
+            GM->HandlePlayerDisconnect(CallerId, bIsHost);
+        }
         if (UNetConnection* NetConn = GetNetConnection())
         {
             if (GM->GameSession)
@@ -840,8 +848,10 @@ void ACityPlayerController::ServerConfigureMonopolyLobby_Implementation(const FC
         {
             if (GM->IsPlayerAuthorizedHost(ResolveEffectivePlayerId()))
             {
+                FCityMonopolyLobbyConfig SafeConfig = Config;
+                SafeConfig.bAllowUpcomingThemes = false;
                 FString Err;
-                GM->ConfigureMonopolyLobby(Config, Err);
+                GM->ConfigureMonopolyLobby(SafeConfig, Err);
             }
         }
     }
@@ -987,6 +997,20 @@ void ACityPlayerController::ServerMonopolyUnmortgageProperty_Implementation(int3
         {
             FString Err;
             GM->HandleMonopolyUnmortgageProperty(ResolveEffectivePlayerId(), TileIndex, Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyTrade_Implementation(const FCityMonopolyTradeOffer& Offer)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FCityMonopolyTradeOffer SafeOffer = Offer;
+            SafeOffer.FromPlayerId = ResolveEffectivePlayerId();
+            FString Err;
+            GM->HandleMonopolyTrade(SafeOffer, Err);
         }
     }
 }

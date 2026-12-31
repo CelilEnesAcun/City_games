@@ -392,7 +392,7 @@ void ACityHud::ApplyMonopolySnapshot(const FCityMonopolyHudSnapshot& Snapshot)
     BannerMessage = Snapshot.LastBanner;
 
     bRollButtonEnabled = Snapshot.LocalActions.bCanRoll;
-    bPurchaseModalOpen = Snapshot.LocalActions.bCanBuyPendingTile;
+    bPurchaseModalOpen = Snapshot.LocalActions.bCanBuyPendingTile || Snapshot.LocalActions.bCanPassPendingTile;
 
     SortedStandings.Reset(Snapshot.Players.Num());
     for (const FCityMonopolyPlayerState& P : Snapshot.Players)
@@ -434,7 +434,7 @@ void ACityHud::ApplyMonopolySnapshot(const FCityMonopolyHudSnapshot& Snapshot)
         bShowEndScreen = true;
         bReturnToMenuEnabled = true;
         WinnerPlayerId = Snapshot.WinnerPlayerId;
-        EndReason = (Snapshot.RoundNumber >= Snapshot.MaxRounds) ? ECityEndReason::MaxRoundsReached : ECityEndReason::LastPlayerStanding;
+        EndReason = Snapshot.EndReason;
     }
     else
     {
@@ -702,6 +702,19 @@ void ACityHud::DrawHUD()
                 ModalY,
                 ModalMaxW,
                 ModalMaxY);
+            if (ActiveMonopolySnapshot.bActive && !ActiveMonopolySnapshot.LocalActions.bCanBuyPendingTile)
+            {
+                ModalY += LineStep;
+                DrawPanelText(
+                    Canvas,
+                    Font,
+                    TEXT("Nakit yetersiz — Pas (CityMonopolyPass)"),
+                    TextAccent,
+                    Zones.ModalDialogZone.X + Pad,
+                    ModalY,
+                    ModalMaxW,
+                    ModalMaxY);
+            }
         }
         else if (bMonopolyLobby)
         {

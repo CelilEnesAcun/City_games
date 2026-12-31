@@ -166,6 +166,22 @@ bool ACityGameState::SaveTurnLogReportToFile(const FString& FilePath) const
         FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
+void ACityGameState::OnRep_MonopolySnapshot()
+{
+    if (!bMonopolyModeActive)
+    {
+        return;
+    }
+
+    if (UWorld* World = GetWorld())
+    {
+        if (ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass())))
+        {
+            Board->SetBoardTheme(MonopolySnapshot.Theme);
+        }
+    }
+}
+
 void ACityGameState::MulticastMonopolyVisualEvents_Implementation(const TArray<FCityMonopolyVisualEvent>& Events)
 {
     if (Events.Num() == 0)
@@ -177,6 +193,10 @@ void ACityGameState::MulticastMonopolyVisualEvents_Implementation(const TArray<F
     {
         if (ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass())))
         {
+            if (bMonopolyModeActive)
+            {
+                Board->SetBoardTheme(MonopolySnapshot.Theme);
+            }
             Board->ApplyMonopolyVisualEvents(Events);
         }
     }
@@ -201,14 +221,37 @@ FCityMonopolyHudSnapshot ACityGameState::BuildLocalMonopolyHudSnapshot(int32 Vie
         }
     }
 
+    const bool bViewerActive = (Viewer != nullptr && !Viewer->bBankrupt && !Viewer->bDisconnected);
+    const bool bCanBuildPhase = (Snap.Phase == ECityMatchPhase::InGame && bViewerActive &&
+        Snap.SubPhase == ECityMonopolySubPhase::PostMoveManagement && Snap.ActivePlayerId == ViewingPlayerId);
+    const bool bCanDowngradeDebtPhase = (Snap.Phase == ECityMatchPhase::InGame && bViewerActive &&
+        Snap.SubPhase == ECityMonopolySubPhase::AwaitingDebtLiquidation &&
+        Snap.PendingDebt.bActive && Snap.PendingDebt.DebtorPlayerId == ViewingPlayerId);
+    for (FCityMonopolyTileState& T : Snap.Tiles)
+    {
+        if (T.OwnerPlayerId != ViewingPlayerId || (!bCanBuildPhase && !bCanDowngradeDebtPhase))
+        {
+            T.bCanBuild = false;
+            T.bCanDowngrade = false;
+        }
+        else if (bCanDowngradeDebtPhase)
+        {
+            T.bCanBuild = false;
+        }
+    }
+
     if (Snap.Phase == ECityMatchPhase::Lobby)
     {
         const bool bIsHost = Viewer != nullptr && Viewer->bIsHost;
-        Snap.LocalActions.bCanStartMatch = bIsHost && Snap.Players.Num() >= 2 && Snap.Players.Num() <= 5;
+        const bool bThemeOk = (Snap.Theme == ECityBoardTheme::WorldTour || Snap.Theme == ECityBoardTheme::Europe);
+        const bool bCountOk = (Snap.PlayMode == ECityMatchPlayMode::Teams2v2)
+            ? (Snap.Players.Num() == 4)
+            : (Snap.Players.Num() >= 2 && Snap.Players.Num() <= 5);
+        Snap.LocalActions.bCanStartMatch = bIsHost && bThemeOk && bCountOk;
         return Snap;
     }
 
-    if (Snap.Phase != ECityMatchPhase::InGame || Viewer == nullptr || Viewer->bBankrupt || Viewer->bDisconnected)
+    if (Snap.Phase != ECityMatchPhase::InGame || !bViewerActive)
     {
         return Snap;
     }
@@ -237,7 +280,18 @@ FCityMonopolyHudSnapshot ACityGameState::BuildLocalMonopolyHudSnapshot(int32 Vie
             !Snap.ActiveAuction.PassedBidderIds.Contains(ViewingPlayerId) &&
             Snap.ActiveAuction.HighestBidderId != ViewingPlayerId)
         {
-            Snap.LocalActions.bCanBidAuction = true;
+            int32 TilePrice = 0;
+            for (const FCityMonopolyTileState& T : Snap.Tiles)
+            {
+                if (T.TileIndex == Snap.ActiveAuction.TileIndex)
+                {
+                    TilePrice = T.PurchasePrice;
+                    break;
+                }
+            }
+            const int32 MinFloor = FMath::Max(1, TilePrice / 2);
+            const int32 RequiredMin = (Snap.ActiveAuction.HighestBid > 0) ? (Snap.ActiveAuction.HighestBid + 1) : MinFloor;
+            Snap.LocalActions.bCanBidAuction = (Viewer->Balance >= RequiredMin);
             Snap.LocalActions.bCanPassAuction = true;
         }
         break;
@@ -269,15 +323,15 @@ FCityMonopolyHudSnapshot ACityGameState::BuildLocalMonopolyHudSnapshot(int32 Vie
             Snap.LocalActions.bCanManageAssets = true;
             Snap.LocalActions.bCanLiquidateAssets = true;
             Snap.LocalActions.bCanEndTurn = true;
-        }
-        if (Snap.PlayMode == ECityMatchPlayMode::Teams2v2 && Viewer->TeamId >= 0 && Viewer->Balance > 0)
-        {
-            for (const FCityMonopolyPlayerState& P : Snap.Players)
+            if (Snap.PlayMode == ECityMatchPlayMode::Teams2v2 && Viewer->TeamId >= 0 && Viewer->Balance > 0)
             {
-                if (P.PlayerId != ViewingPlayerId && P.TeamId == Viewer->TeamId && !P.bBankrupt && !P.bDisconnected)
+                for (const FCityMonopolyPlayerState& P : Snap.Players)
                 {
-                    Snap.LocalActions.bCanTransferCashToTeammate = true;
-                    break;
+                    if (P.PlayerId != ViewingPlayerId && P.TeamId == Viewer->TeamId && !P.bBankrupt && !P.bDisconnected)
+                    {
+                        Snap.LocalActions.bCanTransferCashToTeammate = true;
+                        break;
+                    }
                 }
             }
         }

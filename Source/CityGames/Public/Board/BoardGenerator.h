@@ -69,6 +69,12 @@ public:
     UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
     void SetBoardTheme(ECityBoardTheme NewTheme);
 
+    UFUNCTION(BlueprintCallable, Category = "Board")
+    void SetUseEuropeThemeLandmarks(bool bEnable);
+
+    UFUNCTION(BlueprintPure, Category = "Board")
+    bool IsUsingEuropeThemeLandmarks() const;
+
     UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
     void ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisualEvent>& Events);
 

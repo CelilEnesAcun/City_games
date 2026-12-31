@@ -167,7 +167,30 @@ void ACityGameMode::PreLogin(
     FString& ErrorMessage)
 {
     Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
-    if (!ErrorMessage.IsEmpty() || !AuthState)
+    if (!ErrorMessage.IsEmpty())
+    {
+        return;
+    }
+
+    if (IsMonopolyModeActive())
+    {
+        const CityGames::EMonopolySessionPhase Phase = MonopolyState->Session.GetPhase();
+        if (Phase == CityGames::EMonopolySessionPhase::InGame || Phase == CityGames::EMonopolySessionPhase::Finished)
+        {
+            ErrorMessage = TEXT("Mac zaten basladi veya sona erdi.");
+            return;
+        }
+
+        const CityGames::FMonopolyHudSnapshot Snap = MonopolyState->Session.BuildHudSnapshot(-1);
+        if (static_cast<int32>(Snap.Players.size()) >= CityGames::MaxPlayers)
+        {
+            ErrorMessage = FString::Printf(TEXT("Oda dolu. En fazla %d oyuncu katilabilir."), CityGames::MaxPlayers);
+            return;
+        }
+        return;
+    }
+
+    if (!AuthState)
     {
         return;
     }
@@ -187,7 +210,25 @@ void ACityGameMode::PreLogin(
 
 bool ACityGameMode::IsPlayerAuthorizedHost(int32 PlayerId) const
 {
-    if (!AuthState || PlayerId < 0)
+    if (PlayerId < 0)
+    {
+        return false;
+    }
+
+    if (IsMonopolyModeActive())
+    {
+        const CityGames::FMonopolyHudSnapshot Snap = MonopolyState->Session.BuildHudSnapshot(PlayerId);
+        for (const CityGames::FMonopolyPlayerHudView& P : Snap.Players)
+        {
+            if (P.PlayerId == PlayerId)
+            {
+                return P.bIsHost && !P.bDisconnected;
+            }
+        }
+        return false;
+    }
+
+    if (!AuthState)
     {
         return false;
     }
@@ -212,10 +253,33 @@ void ACityGameMode::PostLogin(APlayerController* NewPlayer)
         return;
     }
 
-    const bool bShouldBeHost = AuthState && AuthState->RegisteredPlayers.Num() == 0;
     const FString DefaultName = CityPS->GetPlayerName();
     int32 AssignedId = -1;
     FString Error;
+
+    if (IsMonopolyModeActive())
+    {
+        const CityGames::FMonopolyHudSnapshot Snap = MonopolyState->Session.BuildHudSnapshot(-1);
+        const bool bShouldBeHost = Snap.Players.empty();
+        if (RegisterMonopolyPlayer(DefaultName, bShouldBeHost, AssignedId, Error))
+        {
+            CityPS->CityPlayerId = AssignedId;
+            CityPS->bIsHost = bShouldBeHost;
+            CityPC->LocalCityPlayerId = AssignedId;
+        }
+        else
+        {
+            UE_LOG(LogTemp, Warning, TEXT("ACityGameMode::PostLogin (Monopoly) rejected player '%s': %s"), *DefaultName, *Error);
+            CityPC->ClientNotifyJoinRejected(Error);
+            if (GameSession)
+            {
+                GameSession->KickPlayer(CityPC, FText::FromString(Error));
+            }
+        }
+        return;
+    }
+
+    const bool bShouldBeHost = AuthState && AuthState->RegisteredPlayers.Num() == 0;
     if (RegisterLanPlayer(DefaultName, bShouldBeHost, AssignedId, Error))
     {
         CityPS->CityPlayerId = AssignedId;
@@ -240,7 +304,14 @@ void ACityGameMode::Logout(AController* Exiting)
     {
         if (CityPS->CityPlayerId >= 0)
         {
-            HandlePlayerDisconnect(CityPS->CityPlayerId, CityPS->bIsHost);
+            if (IsMonopolyModeActive())
+            {
+                HandleMonopolyDisconnect(CityPS->CityPlayerId, CityPS->bIsHost);
+            }
+            else
+            {
+                HandlePlayerDisconnect(CityPS->CityPlayerId, CityPS->bIsHost);
+            }
         }
     }
 
@@ -1137,6 +1208,20 @@ namespace
         return static_cast<ECityMonopolyVisualEventKind>(static_cast<uint8>(Kind));
     }
 
+    ECityEndReason FromSharedEndReason(CityGames::EGameEndReason Reason)
+    {
+        switch (Reason)
+        {
+        case CityGames::EGameEndReason::LastPlayerStanding:
+            return ECityEndReason::LastPlayerStanding;
+        case CityGames::EGameEndReason::MaxRoundsReached:
+            return ECityEndReason::MaxRoundsReached;
+        case CityGames::EGameEndReason::Ongoing:
+        default:
+            return ECityEndReason::Ongoing;
+        }
+    }
+
     FString StdUtf8ToFString(const std::string& Str)
     {
         return FString(UTF8_TO_TCHAR(Str.c_str()));
@@ -1186,6 +1271,7 @@ namespace
         Dst.bAuctionsEnabled = Src.bAuctionsEnabled;
         Dst.WinnerPlayerId = Src.WinnerPlayerId;
         Dst.WinningTeamId = Src.WinningTeamId;
+        Dst.EndReason = FromSharedEndReason(Src.EndReason);
         Dst.LastBanner = StdUtf8ToFString(Src.LastBannerTr);
 
         Dst.Players.Reserve(static_cast<int32>(Src.Players.size()));
@@ -1275,16 +1361,26 @@ bool ACityGameMode::ConfigureMonopolyLobby(const FCityMonopolyLobbyConfig& Confi
         return false;
     }
 
+    FCityMonopolyLobbyConfig EffectiveConfig = Config;
+    if (EffectiveConfig.TurnOrderSeed <= 0)
+    {
+        EffectiveConfig.TurnOrderSeed = FMath::RandRange(1, MAX_int32 - 1);
+    }
+    if (EffectiveConfig.CardDeckSeed <= 0)
+    {
+        EffectiveConfig.CardDeckSeed = FMath::RandRange(1, MAX_int32 - 1);
+    }
+
     CityGames::FMonopolySessionLobbyConfig NativeConfig;
-    NativeConfig.Setup.Theme = ToSharedTheme(Config.Theme);
-    NativeConfig.Setup.PlayMode = ToSharedPlayMode(Config.PlayMode);
-    NativeConfig.Setup.InitialBalance = Config.InitialBalance;
-    NativeConfig.Setup.StartBonus = Config.PassStartBonus;
-    NativeConfig.Setup.MaxRounds = Config.MaxRounds;
-    NativeConfig.Setup.bEnablePropertyAuctions = Config.bEnablePropertyAuctions;
-    NativeConfig.Setup.TurnOrderSeed = static_cast<std::uint32_t>(FMath::Max(0, Config.TurnOrderSeed));
-    NativeConfig.Setup.DeckShuffleSeed = static_cast<std::uint32_t>(FMath::Max(0, Config.CardDeckSeed));
-    NativeConfig.bAllowUpcomingThemes = Config.bAllowUpcomingThemes;
+    NativeConfig.Setup.Theme = ToSharedTheme(EffectiveConfig.Theme);
+    NativeConfig.Setup.PlayMode = ToSharedPlayMode(EffectiveConfig.PlayMode);
+    NativeConfig.Setup.InitialBalance = EffectiveConfig.InitialBalance;
+    NativeConfig.Setup.StartBonus = EffectiveConfig.PassStartBonus;
+    NativeConfig.Setup.MaxRounds = EffectiveConfig.MaxRounds;
+    NativeConfig.Setup.bEnablePropertyAuctions = EffectiveConfig.bEnablePropertyAuctions;
+    NativeConfig.Setup.TurnOrderSeed = static_cast<std::uint32_t>(EffectiveConfig.TurnOrderSeed);
+    NativeConfig.Setup.DeckShuffleSeed = static_cast<std::uint32_t>(EffectiveConfig.CardDeckSeed);
+    NativeConfig.bAllowUpcomingThemes = EffectiveConfig.bAllowUpcomingThemes;
 
     std::string Err;
     if (!MonopolyState->Session.ConfigureLobby(NativeConfig, Err))
@@ -1296,7 +1392,7 @@ bool ACityGameMode::ConfigureMonopolyLobby(const FCityMonopolyLobbyConfig& Confi
     MonopolyState->bActive = true;
     if (ACityGameState* GS = GetCityGameState())
     {
-        GS->MonopolyLobbyConfig = Config;
+        GS->MonopolyLobbyConfig = EffectiveConfig;
     }
     SyncMonopolyToGameState();
     return true;
@@ -1343,6 +1439,30 @@ bool ACityGameMode::StartMonopolyMatch(int32 RequestingPlayerId, FString& OutErr
     {
         OutError = TEXT("Monopoly oturum durumu hazir degil.");
         return false;
+    }
+
+    CityGames::FMonopolySessionLobbyConfig LobbyCfg = MonopolyState->Session.GetLobbyConfig();
+    if (LobbyCfg.Setup.TurnOrderSeed == 0 || LobbyCfg.Setup.DeckShuffleSeed == 0)
+    {
+        if (LobbyCfg.Setup.TurnOrderSeed == 0)
+        {
+            LobbyCfg.Setup.TurnOrderSeed = static_cast<std::uint32_t>(FMath::RandRange(1, MAX_int32 - 1));
+        }
+        if (LobbyCfg.Setup.DeckShuffleSeed == 0)
+        {
+            LobbyCfg.Setup.DeckShuffleSeed = static_cast<std::uint32_t>(FMath::RandRange(1, MAX_int32 - 1));
+        }
+        std::string SeedErr;
+        if (!MonopolyState->Session.ConfigureLobby(LobbyCfg, SeedErr))
+        {
+            OutError = StdUtf8ToFString(SeedErr);
+            return false;
+        }
+        if (ACityGameState* GS = GetCityGameState())
+        {
+            GS->MonopolyLobbyConfig.TurnOrderSeed = static_cast<int32>(LobbyCfg.Setup.TurnOrderSeed);
+            GS->MonopolyLobbyConfig.CardDeckSeed = static_cast<int32>(LobbyCfg.Setup.DeckShuffleSeed);
+        }
     }
 
     std::string Err;
@@ -1687,9 +1807,7 @@ void ACityGameMode::SyncMonopolyToGameState()
     GS->LastDie2 = Snap.LastDie2;
     GS->WinnerPlayerId = Snap.WinnerPlayerId;
     GS->LastStatusBanner = Snap.LastBanner;
-    GS->EndReason = (Snap.Phase == ECityMatchPhase::Finished)
-        ? ((Snap.RoundNumber >= Snap.MaxRounds) ? ECityEndReason::MaxRoundsReached : ECityEndReason::LastPlayerStanding)
-        : ECityEndReason::Ongoing;
+    GS->EndReason = Snap.EndReason;
 
     GS->TileOwners.Init(-1, 40);
     for (const FCityMonopolyTileState& T : Snap.Tiles)
@@ -1735,6 +1853,14 @@ void ACityGameMode::SyncMonopolyToGameState()
         }
     }
 
+    if (UWorld* World = GetWorld())
+    {
+        if (ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass())))
+        {
+            Board->SetBoardTheme(Snap.Theme);
+        }
+    }
+
     const std::vector<CityGames::FMonopolyVisualEvent> NativeEvents = MonopolyState->Session.ConsumeVisualEvents();
     if (!NativeEvents.empty())
     {
@@ -1754,13 +1880,5 @@ void ACityGameMode::SyncMonopolyToGameState()
         }
 
         GS->MulticastMonopolyVisualEvents(UeEvents);
-        if (UWorld* World = GetWorld())
-        {
-            if (ABoardGenerator* Board = Cast<ABoardGenerator>(UGameplayStatics::GetActorOfClass(World, ABoardGenerator::StaticClass())))
-            {
-                Board->SetBoardTheme(Snap.Theme);
-                Board->ApplyMonopolyVisualEvents(UeEvents);
-            }
-        }
     }
 }
