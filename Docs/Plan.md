@@ -2,7 +2,7 @@
 
 [Giriş ve kurulum](../README.md) · [Celil](Celil.md) · [Cüneyt](Cuneyt.md) · [Furkan](Furkan.md)
 
-**Furkan [DX12 hatasını](Evidence/Win64-Paket-Kontrolu.md) araştıracak. Cüneyt Ubuntu testlerini doğrulayacak. Celil gerçek oturumları koordine edecek.** Bu turdaki değişiklikler `fix/lan-session-validation` dalında. Önceki çalışmalar [Cüneyt](Cuneyt.md) ve [Furkan](Furkan.md) sayfalarında kayıtlı.
+**Furkan [DX12 hatasını](Evidence/Win64-Paket-Kontrolu.md) araştıracak. Cüneyt, `main` üzerindeki `d17764e` sürümünde v0.7 Ubuntu doğrulamasını yapacak. Celil gerçek oturumları koordine edecek.** Ubuntu doğrulaması [Issue #82](https://github.com/CelilEnesAcun/City_games/issues/82) üzerinden takip ediliyor. Önceki çalışmalar [Cüneyt](Cuneyt.md) ve [Furkan](Furkan.md) sayfalarında kayıtlı.
 
 ## Güncel durum
 

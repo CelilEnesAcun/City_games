@@ -2,9 +2,9 @@
 
 [Ortak plan](Plan.md) · [Celil](Celil.md) · [Furkan](Furkan.md)
 
-## Güncel görev · Ubuntu kabulü
+## Güncel görev · v0.7 Ubuntu doğrulaması
 
-`fix/lan-session-validation` dalında 16 bağımsız C++ testini ve aşağıdaki Python testlerini çalıştır. Dördüncü istemcide tek bir sıralama farkı oluşturup [karşılaştırma aracının](LanTesti.md) doğru istemciyi ve sırayı bildirdiğini kontrol et. Mevcut kanıtları değiştirmeden geçici kopyalar kullan. Commit, araç sürümleri, geçen/toplam, uyarılar ve varsa ilk hatayı [PR #21](https://github.com/CelilEnesAcun/City_games/pull/21) altında paylaş.
+v0.7 Win64 paketiyle aynı `main` commit’ini (`d17764e`, `v0.7-phase3-d17764e`) doğrula. Bağımsız C++17 testlerini normal ve `-DNDEBUG` derlemelerinde çalıştır. Aşağıdaki Python testlerini çalıştır ve [LAN raporu karşılaştırıcısını](LanTesti.md) hem eşleşen raporlarla hem bir istemci raporunun geçici kopyasında sıralama farkı oluşturarak kontrol et. SHA’yı, Ubuntu/G++/Python sürümlerini, geçen/toplam sayılarını, uyarıları ve varsa ilk hatayla tekrar adımlarını [Issue #82](https://github.com/CelilEnesAcun/City_games/issues/82) altında paylaş.
 
 ```bash
 python3 -B -m unittest discover -s Tests -p 'test_*.py' -v
