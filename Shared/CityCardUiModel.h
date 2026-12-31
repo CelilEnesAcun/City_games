@@ -303,7 +303,10 @@ namespace CityGames
 
         void ApplyOrbitDelta(float DeltaYawDeg, float DeltaPitchDeg, float DeltaZoom) noexcept
         {
-            if (Mode != ECameraViewMode::FreeOrbit)
+            if (Mode != ECameraViewMode::FreeOrbit ||
+                !std::isfinite(DeltaYawDeg) ||
+                !std::isfinite(DeltaPitchDeg) ||
+                !std::isfinite(DeltaZoom))
             {
                 return;
             }

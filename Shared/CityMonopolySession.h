@@ -1630,6 +1630,10 @@ namespace CityGames
 
                 const auto CardRes = DrawAndApplyCard(CoreState, PlayerId, Deck, Board);
                 EmitEvent(EMonopolyVisualEventKind::CardDrawn, PlayerId, -1, Player->TileIndex, CardRes.CashDeltaNet, EBuildingTier::Land, std::string(CardRes.Title), Deck, CardRes.CardId);
+                if (CardRes.bPassedStart)
+                {
+                    EmitEvent(EMonopolyVisualEventKind::PassedStart, PlayerId, -1, 0, CoreState.Config.StartBonus, EBuildingTier::Land, Player->Name + " Başlangıç geçti.");
+                }
                 if (CardRes.bBankrupted)
                 {
                     LastBannerTr = Player->Name + " kart sonrası iflas etti!";
