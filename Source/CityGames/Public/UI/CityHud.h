@@ -98,6 +98,10 @@ struct FCityActiveCardModel
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
     bool bIsCommunityChest = false;
 
+    FString EffectLabel;
+    FLinearColor EffectColor = FLinearColor::White;
+    double OpenedAtWorldTime = -1.0;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
     int32 PurchasePrice = 0;
 
