@@ -62,6 +62,18 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Pawn")
     bool SnapToTargetTile(const ABoardGenerator* Board, int32 TileIndex, int32 SlotInTile = 0, int32 TotalOnTile = 1);
 
+    UFUNCTION(BlueprintCallable, Category = "Pawn|Interaction")
+    void SetActiveTurnHighlight(bool bActive);
+
+    UFUNCTION(BlueprintPure, Category = "Pawn|Interaction")
+    bool IsActiveTurnHighlighted() const { return bActiveTurnHighlighted; }
+
+    UFUNCTION(BlueprintCallable, Category = "Pawn|Animation")
+    void SetAnimationSpeedMultiplier(float NewMultiplier);
+
+    UFUNCTION(BlueprintPure, Category = "Pawn|Animation")
+    float GetAnimationSpeedMultiplier() const { return AnimationSpeedMultiplier; }
+
 public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pawn")
     TObjectPtr<USceneComponent> SceneRoot;
@@ -71,6 +83,12 @@ public:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pawn")
     TObjectPtr<UStaticMeshComponent> ShadowDisc;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pawn|Interaction")
+    TObjectPtr<UStaticMeshComponent> ActiveTurnHalo;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> ActiveTurnHaloMaterial;
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pawn")
     TObjectPtr<UTextRenderComponent> LabelComponent;
@@ -120,6 +138,9 @@ private:
 
     bool bHopping = false;
     bool bLastMovePassedStart = false;
+    bool bActiveTurnHighlighted = false;
+    float ActiveHaloPulseSec = 0.0f;
+    float AnimationSpeedMultiplier = 1.0f;
     CityGames::FPawnHopAnimState SharedHopState;
     TArray<FVector> HopTargets;
     FVector HopStartPos = FVector::ZeroVector;

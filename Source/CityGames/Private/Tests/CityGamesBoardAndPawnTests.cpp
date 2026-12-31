@@ -877,4 +877,74 @@ bool FCityGamesIssue95AudioSfxAndMuteTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue96HoverSelectionHaloAndSpeedTest,
+    "CityGames.Issue96.HoverSelectionHaloAndSpeed",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue96HoverSelectionHaloAndSpeedTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue96World"));
+    if (!TestNotNull(TEXT("Issue96 world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+    Board->RebuildBoard();
+
+    // 1. WorldPointToTileIndex maps all 40 perimeter tiles accurately, and rejects center & outside points.
+    for (int32 TileIdx = 0; TileIdx < 40; ++TileIdx)
+    {
+        FVector Center = FVector::ZeroVector;
+        TestTrue(*FString::Printf(TEXT("Tile %d center valid"), TileIdx), Board->GetTileWorldCenter(TileIdx, Center));
+        TestEqual(*FString::Printf(TEXT("WorldPointToTileIndex matches tile %d"), TileIdx), Board->WorldPointToTileIndex(Center), TileIdx);
+    }
+    TestEqual(TEXT("Board center returns -1"), Board->WorldPointToTileIndex(Board->GetActorLocation()), -1);
+    TestEqual(TEXT("Far outside returns -1"), Board->WorldPointToTileIndex(Board->GetActorLocation() + FVector(99999.0, 0.0, 0.0)), -1);
+
+    // 2. Hover and selected rings toggle cleanly.
+    Board->SetHoveredTileIndex(5);
+    TestEqual(TEXT("Hovered tile index stored"), Board->GetHoveredTileIndex(), 5);
+    TestTrue(TEXT("Hover ring visible"), Board->TileHoverRingMesh && Board->TileHoverRingMesh->IsVisible());
+    Board->SetHoveredTileIndex(-1);
+    TestFalse(TEXT("Hover ring hidden on -1"), Board->TileHoverRingMesh && Board->TileHoverRingMesh->IsVisible());
+
+    Board->SetSelectedTileIndex(19);
+    TestEqual(TEXT("Selected tile index stored"), Board->GetSelectedTileIndex(), 19);
+    TestTrue(TEXT("Selected ring visible"), Board->TileSelectedRingMesh && Board->TileSelectedRingMesh->IsVisible());
+    Board->SetSelectedTileIndex(-1);
+    TestFalse(TEXT("Selected ring hidden on -1"), Board->TileSelectedRingMesh && Board->TileSelectedRingMesh->IsVisible());
+
+    // 3. Active turn halo highlight propagates from summaries.
+    FCityPlayerSummary P0; P0.PlayerId = 0; P0.DisplayName = TEXT("Cüneyt"); P0.TileIndex = 0; P0.bIsActiveTurn = true;
+    FCityPlayerSummary P1; P1.PlayerId = 1; P1.DisplayName = TEXT("Celil");  P1.TileIndex = 0; P1.bIsActiveTurn = false;
+    Board->SyncVisualPawnsFromSummaries({ P0, P1 }, true);
+    if (TObjectPtr<ACityPawn>* Pawn0 = Board->VisualPawns.Find(0); TestNotNull(TEXT("Pawn 0 exists"), Pawn0))
+    {
+        TestTrue(TEXT("Active player pawn halo enabled"), (*Pawn0)->IsActiveTurnHighlighted());
+    }
+    if (TObjectPtr<ACityPawn>* Pawn1 = Board->VisualPawns.Find(1); TestNotNull(TEXT("Pawn 1 exists"), Pawn1))
+    {
+        TestFalse(TEXT("Inactive player pawn halo disabled"), (*Pawn1)->IsActiveTurnHighlighted());
+    }
+
+    // 4. 1x/2x animation speed toggle & clamping.
+    TestEqual(TEXT("Default speed is 1.0"), Board->GetAnimationSpeedMultiplier(), 1.0f, 1e-3f);
+    TestEqual(TEXT("Toggle switches speed to 2.0"), Board->ToggleAnimationSpeed(), 2.0f, 1e-3f);
+    TestEqual(TEXT("Toggle switches speed back to 1.0"), Board->ToggleAnimationSpeed(), 1.0f, 1e-3f);
+    Board->SetAnimationSpeedMultiplier(99.0f);
+    TestEqual(TEXT("Speed clamped at max 3.0"), Board->GetAnimationSpeedMultiplier(), 3.0f, 1e-3f);
+
+    return true;
+}
+
 #endif

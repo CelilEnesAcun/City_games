@@ -151,6 +151,11 @@ ABoardGenerator::ABoardGenerator()
     CenterChanceLabel = InitCenterText(TEXT("CenterChanceLabel"), 44.0f, FColor(255, 244, 214));
     CenterCommunityLabel = InitCenterText(TEXT("CenterCommunityLabel"), 36.0f, FColor(232, 242, 255));
 
+    TileHoverRingMesh = InitCenterMesh(TEXT("TileHoverRingMesh"), false);
+    TileHoverRingMesh->SetVisibility(false);
+    TileSelectedRingMesh = InitCenterMesh(TEXT("TileSelectedRingMesh"), false);
+    TileSelectedRingMesh->SetVisibility(false);
+
     DiceRoot1 = CreateDefaultSubobject<USceneComponent>(TEXT("DiceRoot1"));
     DiceRoot1->SetupAttachment(SceneRoot);
     DiceRoot1->SetMobility(EComponentMobility::Movable);
@@ -440,11 +445,12 @@ void ABoardGenerator::BeginPlay()
 void ABoardGenerator::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
-    const double Dt = static_cast<double>(DeltaTime);
-    if (FMath::IsFinite(Dt) && Dt > 0.0)
+    const double RawDt = static_cast<double>(DeltaTime);
+    if (FMath::IsFinite(RawDt) && RawDt > 0.0)
     {
-        AudioClockSec += Dt;
+        AudioClockSec += RawDt;
     }
+    const double Dt = RawDt * static_cast<double>(AnimationSpeedMultiplier);
     TickDiceAnimation(Dt);
     TickBuildingAnimations(Dt);
     TickStartPassFlash(Dt);
@@ -2355,6 +2361,16 @@ void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSumma
             {
                 VisualPawns.Add(PlayerId, Pawn);
             }
+            const bool bActiveTurn = [&]()
+            {
+                for (const FCityPlayerSummary& S : Summaries)
+                {
+                    if (S.PlayerId == PlayerId) { return S.bIsActiveTurn; }
+                }
+                return false;
+            }();
+            Pawn->SetActiveTurnHighlight(bActiveTurn);
+            Pawn->SetAnimationSpeedMultiplier(AnimationSpeedMultiplier);
         }
     }
 }
@@ -3090,4 +3106,116 @@ bool ABoardGenerator::ToggleAudioMute()
 bool ABoardGenerator::IsAudioMuted() const
 {
     return AudioMixConfig.bMuted;
+}
+
+int32 ABoardGenerator::WorldPointToTileIndex(const FVector& WorldPoint) const
+{
+    const double SafeTileSize = (TileSize > 0.0 && FMath::IsFinite(TileSize)) ? TileSize : 200.0;
+    const FVector Local = GetActorTransform().InverseTransformPosition(WorldPoint);
+    const double OuterHalf = 5.5 * SafeTileSize;
+    const double InnerHalf = 4.5 * SafeTileSize;
+    if (FMath::Abs(Local.X) > OuterHalf || FMath::Abs(Local.Y) > OuterHalf)
+    {
+        return -1;
+    }
+    if (FMath::Abs(Local.X) < InnerHalf && FMath::Abs(Local.Y) < InnerHalf)
+    {
+        return -1;
+    }
+    const int32 GX = FMath::Clamp(FMath::FloorToInt((Local.X + OuterHalf) / SafeTileSize), 0, 10);
+    const int32 GY = FMath::Clamp(FMath::FloorToInt((Local.Y + OuterHalf) / SafeTileSize), 0, 10);
+    for (int32 Idx = 0; Idx < CityGames::TileCount; ++Idx)
+    {
+        if (const auto Pos = CityGames::GetTilePosition(Idx); Pos.has_value() && Pos->X == GX && Pos->Y == GY)
+        {
+            return Idx;
+        }
+    }
+    return -1;
+}
+
+void ABoardGenerator::UpdateTileHighlightRing(
+    UStaticMeshComponent* RingMesh,
+    TObjectPtr<UMaterialInstanceDynamic>& RingMat,
+    int32 TileIndex,
+    const FLinearColor& Color,
+    double ZOffset,
+    double ScaleFrac)
+{
+    if (!RingMesh)
+    {
+        return;
+    }
+    if (TileIndex < 0 || TileIndex >= CityGames::TileCount)
+    {
+        RingMesh->SetVisibility(false);
+        return;
+    }
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = TileSize;
+    Config.TileHeight = TileHeight;
+    const auto CenterOpt = CityGames::TileIndexToWorldCenter(TileIndex, Config);
+    UStaticMesh* CubeMesh = CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
+    if (!CenterOpt.has_value() || !CubeMesh)
+    {
+        RingMesh->SetVisibility(false);
+        return;
+    }
+    RingMesh->SetStaticMesh(CubeMesh);
+    if (!RingMat)
+    {
+        if (UMaterialInterface* BaseMat = ResolveOptionalBoardMaterial(MatBoardTileNormalPath))
+        {
+            RingMat = UMaterialInstanceDynamic::Create(BaseMat, this);
+        }
+    }
+    if (RingMat)
+    {
+        RingMat->SetVectorParameterValue(TEXT("Color"), Color);
+        RingMesh->SetMaterial(0, RingMat);
+    }
+    RingMesh->SetRelativeLocation(FVector(CenterOpt->X, CenterOpt->Y, TileHeight + ZOffset));
+    RingMesh->SetRelativeRotation(FRotator::ZeroRotator);
+    RingMesh->SetRelativeScale3D(FVector((ScaleFrac * TileSize) / BasicCubeSizeCm, (ScaleFrac * TileSize) / BasicCubeSizeCm, 0.018));
+    RingMesh->SetVisibility(true);
+}
+
+void ABoardGenerator::SetHoveredTileIndex(int32 TileIndex)
+{
+    const int32 Valid = (TileIndex >= 0 && TileIndex < CityGames::TileCount) ? TileIndex : -1;
+    if (HoveredTileIndex == Valid)
+    {
+        return;
+    }
+    HoveredTileIndex = Valid;
+    UpdateTileHighlightRing(TileHoverRingMesh, TileHoverRingMaterial, HoveredTileIndex, FLinearColor(0.36f, 0.80f, 1.0f), 1.6, 0.99);
+}
+
+void ABoardGenerator::SetSelectedTileIndex(int32 TileIndex)
+{
+    const int32 Valid = (TileIndex >= 0 && TileIndex < CityGames::TileCount) ? TileIndex : -1;
+    if (SelectedTileIndex == Valid)
+    {
+        return;
+    }
+    SelectedTileIndex = Valid;
+    UpdateTileHighlightRing(TileSelectedRingMesh, TileSelectedRingMaterial, SelectedTileIndex, FLinearColor(0.98f, 0.82f, 0.22f), 2.1, 1.01);
+}
+
+void ABoardGenerator::SetAnimationSpeedMultiplier(float NewMultiplier)
+{
+    AnimationSpeedMultiplier = FMath::IsFinite(NewMultiplier) ? FMath::Clamp(NewMultiplier, 0.5f, 3.0f) : 1.0f;
+    for (auto& Pair : VisualPawns)
+    {
+        if (Pair.Value && IsValid(Pair.Value))
+        {
+            Pair.Value->SetAnimationSpeedMultiplier(AnimationSpeedMultiplier);
+        }
+    }
+}
+
+float ABoardGenerator::ToggleAnimationSpeed()
+{
+    SetAnimationSpeedMultiplier((AnimationSpeedMultiplier >= 1.5f) ? 1.0f : 2.0f);
+    return AnimationSpeedMultiplier;
 }

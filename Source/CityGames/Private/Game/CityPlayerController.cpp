@@ -200,6 +200,8 @@ void ACityPlayerController::SetupInputComponent()
     InputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &ACityPlayerController::ZoomCameraInFromWheel);
     InputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &ACityPlayerController::ZoomCameraOutFromWheel);
     InputComponent->BindKey(EKeys::M, IE_Pressed, this, &ACityPlayerController::ToggleAudioMuteFromKeyboard);
+    InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ACityPlayerController::SelectHoveredTileFromMouse).bConsumeInput = false;
+    InputComponent->BindKey(EKeys::T, IE_Pressed, this, &ACityPlayerController::ToggleAnimationSpeedFromKeyboard);
 }
 
 const ACityGameState* ACityPlayerController::GetClassicGameState() const
@@ -542,6 +544,66 @@ void ACityPlayerController::ToggleAudioMuteFromKeyboard()
     (void)ToggleAudioMute();
 }
 
+int32 ACityPlayerController::GetHoveredTileIndex() const
+{
+    return CachedBoard.IsValid() ? CachedBoard->GetHoveredTileIndex() : -1;
+}
+
+int32 ACityPlayerController::GetSelectedTileIndex() const
+{
+    return CachedBoard.IsValid() ? CachedBoard->GetSelectedTileIndex() : -1;
+}
+
+void ACityPlayerController::ClearSelectedTile()
+{
+    if (CachedBoard.IsValid())
+    {
+        CachedBoard->SetSelectedTileIndex(-1);
+    }
+}
+
+void ACityPlayerController::SetAnimationSpeedMultiplier(float NewMultiplier)
+{
+    LocalAnimationSpeed = FMath::IsFinite(NewMultiplier) ? FMath::Clamp(NewMultiplier, 0.5f, 3.0f) : 1.0f;
+    if (CachedBoard.IsValid())
+    {
+        CachedBoard->SetAnimationSpeedMultiplier(LocalAnimationSpeed);
+    }
+}
+
+float ACityPlayerController::GetAnimationSpeedMultiplier() const
+{
+    return CachedBoard.IsValid() ? CachedBoard->GetAnimationSpeedMultiplier() : LocalAnimationSpeed;
+}
+
+float ACityPlayerController::ToggleAnimationSpeed()
+{
+    if (CachedBoard.IsValid())
+    {
+        LocalAnimationSpeed = CachedBoard->ToggleAnimationSpeed();
+    }
+    else
+    {
+        LocalAnimationSpeed = (LocalAnimationSpeed >= 1.5f) ? 1.0f : 2.0f;
+    }
+    return LocalAnimationSpeed;
+}
+
+void ACityPlayerController::SelectHoveredTileFromMouse()
+{
+    if (!CachedBoard.IsValid() || bCaptureActive)
+    {
+        return;
+    }
+    const int32 Hovered = CachedBoard->GetHoveredTileIndex();
+    CachedBoard->SetSelectedTileIndex(Hovered);
+}
+
+void ACityPlayerController::ToggleAnimationSpeedFromKeyboard()
+{
+    (void)ToggleAnimationSpeed();
+}
+
 void ACityPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     RemoveMenuOverlay();
@@ -660,6 +722,26 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
             {
                 bAutoManageActiveCameraTarget = false;
                 SetViewTarget(CachedBoard.Get());
+            }
+        }
+    }
+
+    if (!bCaptureActive && CachedBoard.IsValid())
+    {
+        FVector RayOrigin = FVector::ZeroVector;
+        FVector RayDir = FVector::ZeroVector;
+        if (DeprojectMousePositionToWorld(RayOrigin, RayDir) && FMath::Abs(RayDir.Z) > KINDA_SMALL_NUMBER)
+        {
+            const double PlaneZ = CachedBoard->GetActorLocation().Z + CachedBoard->GetTileHeight();
+            const double T = (PlaneZ - RayOrigin.Z) / RayDir.Z;
+            if (T > 0.0 && FMath::IsFinite(T))
+            {
+                const FVector Hit = RayOrigin + RayDir * T;
+                CachedBoard->SetHoveredTileIndex(CachedBoard->WorldPointToTileIndex(Hit));
+            }
+            else
+            {
+                CachedBoard->SetHoveredTileIndex(-1);
             }
         }
     }

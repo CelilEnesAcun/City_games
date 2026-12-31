@@ -60,6 +60,13 @@ ACityPawn::ACityPawn()
     ShadowDisc->SetCastShadow(false);
     ShadowDisc->SetVisibility(false);
 
+    ActiveTurnHalo = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ActiveTurnHalo"));
+    ActiveTurnHalo->SetupAttachment(SceneRoot);
+    ActiveTurnHalo->SetMobility(EComponentMobility::Movable);
+    ActiveTurnHalo->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    ActiveTurnHalo->SetCastShadow(false);
+    ActiveTurnHalo->SetVisibility(false);
+
     LabelComponent = CreateDefaultSubobject<UTextRenderComponent>(TEXT("LabelComponent"));
     LabelComponent->SetupAttachment(SceneRoot);
     LabelComponent->SetMobility(EComponentMobility::Movable);
@@ -292,8 +299,55 @@ void ACityPawn::Tick(float DeltaTime)
     Super::Tick(DeltaTime);
     if (bHopping)
     {
-        AdvanceHopAnimation(static_cast<double>(DeltaTime));
+        AdvanceHopAnimation(static_cast<double>(DeltaTime) * static_cast<double>(AnimationSpeedMultiplier));
     }
+    if (bActiveTurnHighlighted && ActiveTurnHalo && ActiveTurnHalo->IsVisible())
+    {
+        ActiveHaloPulseSec += DeltaTime;
+        const double Pulse = 1.0 + 0.14 * FMath::Sin(ActiveHaloPulseSec * 4.2f);
+        const double BaseScale = (PawnRadius * 2.85) / BasicShapeSizeCm;
+        ActiveTurnHalo->SetRelativeScale3D(FVector(BaseScale * Pulse, BaseScale * Pulse, 0.02));
+    }
+}
+
+void ACityPawn::SetActiveTurnHighlight(bool bActive)
+{
+    bActiveTurnHighlighted = bActive;
+    if (!ActiveTurnHalo)
+    {
+        return;
+    }
+    if (!bActive)
+    {
+        ActiveTurnHalo->SetVisibility(false);
+        return;
+    }
+    if (UStaticMesh* DiscMesh = CylinderMesh.Get() ? CylinderMesh.Get() : LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+    {
+        ActiveTurnHalo->SetStaticMesh(DiscMesh);
+    }
+    if (!ActiveTurnHaloMaterial)
+    {
+        UMaterialInterface* BaseMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+        if (BaseMat)
+        {
+            ActiveTurnHaloMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
+        }
+    }
+    if (ActiveTurnHaloMaterial)
+    {
+        ActiveTurnHaloMaterial->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.98f, 0.84f, 0.24f));
+        ActiveTurnHalo->SetMaterial(0, ActiveTurnHaloMaterial);
+    }
+    const double BaseScale = (PawnRadius * 2.85) / BasicShapeSizeCm;
+    ActiveTurnHalo->SetRelativeScale3D(FVector(BaseScale, BaseScale, 0.02));
+    ActiveTurnHalo->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 + 1.2));
+    ActiveTurnHalo->SetVisibility(true);
+}
+
+void ACityPawn::SetAnimationSpeedMultiplier(float NewMultiplier)
+{
+    AnimationSpeedMultiplier = FMath::IsFinite(NewMultiplier) ? FMath::Clamp(NewMultiplier, 0.5f, 3.0f) : 1.0f;
 }
 
 void ACityPawn::OrientLabelTowardYaw(double CameraYawDeg)
