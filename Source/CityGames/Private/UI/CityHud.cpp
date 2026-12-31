@@ -1098,7 +1098,7 @@ void ACityHud::DrawHUD()
                 {
                     const double BtnH = bLargeViewport ? 42.0 : 34.0;
                     const CityGames::FRect2D RetBtn{ Zones.ModalDialogZone.X + Pad, ModalMaxY - BtnH, FMath::Min(260.0, ModalMaxW), BtnH };
-                    DrawButton(this, Canvas, Font, HitBoxReturnToLobby, RetBtn, TEXT("Lobiye Dön (Backspace)"), true, HoveredHitBoxName == HitBoxReturnToLobby, FLinearColor(0.20f, 0.45f, 0.78f, 0.95f), FLinearColor(0.45f, 0.78f, 1.0f, 1.0f));
+                    DrawButton(this, Canvas, Font, HitBoxReturnToLobby, RetBtn, TEXT("Ana Menüye Dön (Backspace)"), true, HoveredHitBoxName == HitBoxReturnToLobby, FLinearColor(0.20f, 0.45f, 0.78f, 0.95f), FLinearColor(0.45f, 0.78f, 1.0f, 1.0f));
                 }
             }
         }

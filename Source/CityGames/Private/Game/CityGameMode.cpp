@@ -119,6 +119,18 @@ struct FCityAuthoritativeState
         CoreState.Owners.fill(CityGames::UnownedTile);
     }
 
+    FCityRegisteredPlayer* FindRegistered(int32 PlayerId)
+    {
+        for (FCityRegisteredPlayer& Entry : RegisteredPlayers)
+        {
+            if (Entry.PlayerId == PlayerId)
+            {
+                return &Entry;
+            }
+        }
+        return nullptr;
+    }
+
     const FCityRegisteredPlayer* FindRegistered(int32 PlayerId) const
     {
         for (const FCityRegisteredPlayer& Entry : RegisteredPlayers)
@@ -369,6 +381,54 @@ bool ACityGameMode::RegisterLanPlayer(const FString& PlayerName, bool bAsHost, i
     AuthState->LastStatusBanner = FString::Printf(TEXT("%s lobiye katildi."), *ResolvedName);
     OutPlayerId = AssignedId;
 
+    SyncToGameState();
+    return true;
+}
+
+bool ACityGameMode::SetRegisteredPlayerDisplayName(int32 PlayerId, const FString& NewDisplayName)
+{
+    if (!AuthState || PlayerId < 0)
+    {
+        return false;
+    }
+
+    FString CleanName = NewDisplayName;
+    CleanName.ReplaceInline(TEXT("?"), TEXT(""));
+    CleanName.ReplaceInline(TEXT("&"), TEXT(""));
+    CleanName.ReplaceInline(TEXT("="), TEXT(""));
+    CleanName.ReplaceInline(TEXT("\r"), TEXT(""));
+    CleanName.ReplaceInline(TEXT("\n"), TEXT(""));
+    CleanName = CleanName.TrimStartAndEnd();
+    if (CleanName.Len() > 24)
+    {
+        CleanName.LeftInline(24);
+    }
+    if (CleanName.Len() < 2)
+    {
+        return false;
+    }
+
+    FCityRegisteredPlayer* Entry = AuthState->FindRegistered(PlayerId);
+    if (!Entry)
+    {
+        return false;
+    }
+
+    Entry->DisplayName = CleanName;
+    if (UWorld* World = GetWorld())
+    {
+        for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+        {
+            if (APlayerController* PC = It->Get())
+            {
+                if (ACityPlayerState* PS = PC->GetPlayerState<ACityPlayerState>(); PS && PS->CityPlayerId == PlayerId)
+                {
+                    PS->SetPlayerName(CleanName);
+                    break;
+                }
+            }
+        }
+    }
     SyncToGameState();
     return true;
 }

@@ -5,6 +5,8 @@
 #include "Game/CityGameState.h"
 #include "Game/CityPlayerState.h"
 #include "UI/CityHud.h"
+#include "UI/CityProfileSubsystem.h"
+#include "UI/SCityMenuOverlay.h"
 #include "CityEconomyHud.h"
 #include "CityLanLobbyUi.h"
 #include "CityTurnHud.h"
@@ -19,13 +21,16 @@
 #include "Engine/World.h"
 #include "GameFramework/GameSession.h"
 #include "HAL/PlatformMisc.h"
+#include "IPAddress.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CommandLine.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Net/UnrealNetwork.h"
+#include "SocketSubsystem.h"
 #include "UnrealClient.h"
 
 #include <string>
@@ -48,6 +53,32 @@ namespace
         // UE 5.6.1 Windows -NullRHI swallows exit status 1 with Force=false (returns 0),
         // so flush logs and shut down the NetDriver first, then force-exit with StatusCode.
         FPlatformMisc::RequestExitWithStatus(true, StatusCode);
+    }
+
+    FString UrlEncodeQueryValue(const FString& Value)
+    {
+        const FTCHARToUTF8 Utf8(*Value);
+        FString Out;
+        Out.Reserve(Utf8.Length() * 3);
+        const char* Bytes = Utf8.Get();
+        for (int32 i = 0; i < Utf8.Length(); ++i)
+        {
+            const uint8 Ch = static_cast<uint8>(Bytes[i]);
+            const bool bUnreserved =
+                (Ch >= 'A' && Ch <= 'Z') ||
+                (Ch >= 'a' && Ch <= 'z') ||
+                (Ch >= '0' && Ch <= '9') ||
+                Ch == '-' || Ch == '_' || Ch == '.' || Ch == '~';
+            if (bUnreserved)
+            {
+                Out.AppendChar(static_cast<TCHAR>(Ch));
+            }
+            else
+            {
+                Out.Append(FString::Printf(TEXT("%%%02X"), Ch));
+            }
+        }
+        return Out;
     }
 }
 
@@ -122,6 +153,27 @@ void ACityPlayerController::BeginPlay()
             UE_LOG(LogTemp, Log, TEXT("CityLanAuto enabled: role=%s out=%s"), *LanAutoRole, *LanAutoLogOutPath);
         }
 #endif
+
+        if (UGameInstance* GI = GetGameInstance())
+        {
+            if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+            {
+                if (GetNetMode() == NM_Client && Profile->GetCurrentMenuScreen() == ECityMenuScreen::Auth)
+                {
+                    Profile->SetCurrentMenuScreen(ECityMenuScreen::Lobby);
+                }
+                if (Profile->IsSignedIn())
+                {
+                    ServerSetPlayerDisplayName(Profile->GetSignedInDisplayName());
+                }
+            }
+        }
+
+        const bool bSkipOverlayForCapture = bCaptureActive && !CaptureMode.StartsWith(TEXT("issue57_"), ESearchCase::IgnoreCase);
+        if (!bLanAutoActive && !bSkipOverlayForCapture)
+        {
+            AttachMenuOverlay();
+        }
     }
 }
 
@@ -257,7 +309,7 @@ bool ACityPlayerController::TriggerReturnToLobbyAction()
     const ACityGameState* State = GetClassicGameState();
     if (State && State->MatchPhase == ECityMatchPhase::Finished)
     {
-        ClientTravel(TEXT("/Game/Maps/CityBoardMap"), TRAVEL_Absolute);
+        ReturnToMainMenuFromEndScreen();
         return true;
     }
     return false;
@@ -272,6 +324,8 @@ void ACityPlayerController::ReturnToLobbyFromKeyboard() { TriggerReturnToLobbyAc
 
 void ACityPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    RemoveMenuOverlay();
+
     if (GEngine)
     {
         if (NetworkFailureHandle.IsValid())
@@ -393,6 +447,11 @@ void ACityPlayerController::PlayerTick(float DeltaTime)
         TickGS->PlayerSummaries.Num() > 0)
     {
         SyncLobbyRosterFromGameState(TickGS);
+    }
+
+    if (MenuOverlayWidget.IsValid())
+    {
+        MenuOverlayWidget->RefreshState();
     }
 
     if (!bShowcasePawnsLocked)
@@ -551,6 +610,73 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                 if (Hud)
                 {
                     Hud->bShowHUD = true;
+                }
+            }
+            else if (CaptureMode.Equals(TEXT("issue57_auth"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue57_main_menu"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue57_join_lan"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue57_lobby"), ESearchCase::IgnoreCase))
+            {
+                Board->RebuildCityLandmarks();
+                if (Hud)
+                {
+                    Hud->bShowHUD = false;
+                }
+                if (UGameInstance* GI = GetGameInstance())
+                {
+                    if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+                    {
+                        const FString CaptureStore = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("CityGamesProfiles"), TEXT("capture_profiles.json"));
+                        Profile->SetStoreFilePathForTest(CaptureStore);
+                        FString AuthErr;
+                        if (CaptureMode.Equals(TEXT("issue57_auth"), ESearchCase::IgnoreCase))
+                        {
+                            Profile->SignOut();
+                            Profile->SetCurrentMenuScreen(ECityMenuScreen::Auth);
+                        }
+                        else
+                        {
+                            if (!Profile->LoginAccount(TEXT("furkan"), TEXT("Demo1234"), AuthErr))
+                            {
+                                Profile->RegisterAccount(TEXT("furkan"), TEXT("Furkan Ş."), TEXT("Demo1234"), AuthErr);
+                            }
+                            if (CaptureMode.Equals(TEXT("issue57_main_menu"), ESearchCase::IgnoreCase))
+                            {
+                                Profile->SetCurrentMenuScreen(ECityMenuScreen::MainMenu);
+                            }
+                            else if (CaptureMode.Equals(TEXT("issue57_join_lan"), ESearchCase::IgnoreCase))
+                            {
+                                Profile->SetLastJoinTarget(TEXT("192.168.1.101"), 7777);
+                                Profile->SetCurrentMenuScreen(ECityMenuScreen::JoinLan);
+                            }
+                            else if (CaptureMode.Equals(TEXT("issue57_lobby"), ESearchCase::IgnoreCase))
+                            {
+                                GS->MatchPhase = ECityMatchPhase::Lobby;
+                                GS->PlayerSummaries.Reset();
+                                const TArray<FString> LobbyNames = { TEXT("Furkan Ş."), TEXT("Cüneyt"), TEXT("Celil") };
+                                for (int32 i = 0; i < LobbyNames.Num(); ++i)
+                                {
+                                    FCityPlayerSummary Summary;
+                                    Summary.PlayerId = i;
+                                    Summary.DisplayName = LobbyNames[i];
+                                    Summary.Balance = 1500;
+                                    Summary.TileIndex = 0;
+                                    Summary.bIsHost = (i == 0);
+                                    Summary.bDisconnected = false;
+                                    GS->PlayerSummaries.Add(Summary);
+                                }
+                                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries);
+                                SyncLobbyRosterFromGameState(GS);
+                                Profile->SetCurrentMenuScreen(ECityMenuScreen::Lobby);
+                            }
+                        }
+                    }
+                }
+                AttachMenuOverlay();
+                if (MenuOverlayWidget.IsValid())
+                {
+                    MenuOverlayWidget->SyncJoinInputsFromProfile();
+                    MenuOverlayWidget->RefreshState();
                 }
             }
             else if (CaptureMode.Equals(TEXT("worldtour_monopoly_hud"), ESearchCase::IgnoreCase))
@@ -1175,10 +1301,102 @@ void ACityPlayerController::CityExportLog(const FString& FileName)
 #endif
 }
 
+void ACityPlayerController::ServerSetPlayerDisplayName_Implementation(const FString& DisplayName)
+{
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
+    const FString SafeName = UCityProfileSubsystem::SanitizeDisplayName(DisplayName);
+    if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+    {
+        GM->SetRegisteredPlayerDisplayName(ResolveEffectivePlayerId(), SafeName);
+    }
+}
+
+void ACityPlayerController::ExitGameFromMenu()
+{
+    if (UWorld* World = GetWorld())
+    {
+        UKismetSystemLibrary::QuitGame(World, this, EQuitPreference::Quit, false);
+        return;
+    }
+    FPlatformMisc::RequestExit(false);
+}
+
+void ACityPlayerController::ReturnToMainMenuFromEndScreen()
+{
+    bInConnectionError = false;
+    LastLanError.Reset();
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+        {
+            Profile->SetCurrentMenuScreen(Profile->IsSignedIn() ? ECityMenuScreen::MainMenu : ECityMenuScreen::Auth);
+        }
+    }
+    ClientTravel(TEXT("/Game/Maps/CityBoardMap"), TRAVEL_Absolute);
+}
+
+FString ACityPlayerController::GetLocalLanIpv4Address() const
+{
+    if (ISocketSubsystem* SocketSub = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM))
+    {
+        bool bCanBindAll = false;
+        if (GLog)
+        {
+            TSharedRef<FInternetAddr> LocalAddr = SocketSub->GetLocalHostAddr(*GLog, bCanBindAll);
+            const FString IpStr = LocalAddr->ToString(false);
+            if (!IpStr.IsEmpty() && IpStr != TEXT("0.0.0.0"))
+            {
+                return IpStr;
+            }
+        }
+    }
+    return TEXT("127.0.0.1");
+}
+
+void ACityPlayerController::AttachMenuOverlay()
+{
+    if (!IsLocalController() || MenuOverlayWidget.IsValid() || !GEngine || !GEngine->GameViewport)
+    {
+        return;
+    }
+
+    MenuOverlayWidget = SNew(SCityMenuOverlay).OwningPC(this);
+    GEngine->GameViewport->AddViewportWidgetContent(MenuOverlayWidget.ToSharedRef(), 100);
+}
+
+void ACityPlayerController::RemoveMenuOverlay()
+{
+    if (MenuOverlayWidget.IsValid())
+    {
+        if (GEngine && GEngine->GameViewport)
+        {
+            GEngine->GameViewport->RemoveViewportWidgetContent(MenuOverlayWidget.ToSharedRef());
+        }
+        MenuOverlayWidget.Reset();
+    }
+}
+
 void ACityPlayerController::CityHostLan(int32 Port)
 {
+    FString HostName = TEXT("Host");
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (const UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+        {
+            if (Profile->IsSignedIn())
+            {
+                HostName = UCityProfileSubsystem::SanitizeDisplayName(Profile->GetSignedInDisplayName());
+            }
+        }
+    }
+
     FString Error;
-    if (!HostLanSession(TEXT("Host"), Port, Error))
+    if (!HostLanSession(HostName, Port, Error))
     {
         UE_LOG(LogTemp, Warning, TEXT("CityHostLan rejected: %s"), *Error);
         return;
@@ -1193,7 +1411,9 @@ void ACityPlayerController::CityHostLan(int32 Port)
                 const FString ListenErr = FString::Printf(TEXT("Port %d uzerinde listen server baslatilamadi."), Port);
                 UE_LOG(LogTemp, Warning, TEXT("ACityPlayerController::CityHostLan: %s"), *ListenErr);
                 NotifyConnectionFailed(ListenErr);
+                return;
             }
+            ServerSetPlayerDisplayName(HostName);
             return;
         }
     }
@@ -1210,7 +1430,17 @@ void ACityPlayerController::CityJoinLan(const FString& Address, int32 Port)
         return;
     }
 
-    ClientTravel(FString::Printf(TEXT("%s:%d"), *Address, Port), TRAVEL_Absolute);
+    FString TravelUrl = FString::Printf(TEXT("%s:%d"), *Address, Port);
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (const UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>(); Profile && Profile->IsSignedIn())
+        {
+            const FString SafeName = UCityProfileSubsystem::SanitizeDisplayName(Profile->GetSignedInDisplayName());
+            TravelUrl += FString::Printf(TEXT("?Name=%s"), *UrlEncodeQueryValue(SafeName));
+        }
+    }
+
+    ClientTravel(TravelUrl, TRAVEL_Absolute);
 }
 
 int32 ACityPlayerController::ResolveEffectivePlayerId() const

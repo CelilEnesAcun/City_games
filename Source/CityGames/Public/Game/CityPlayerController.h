@@ -7,6 +7,7 @@
 
 class ABoardGenerator;
 class ACityGameState;
+class SCityMenuOverlay;
 class UNetDriver;
 struct FCityLanClientState;
 
@@ -106,6 +107,18 @@ public:
 
     UFUNCTION(Server, Reliable)
     void ServerStartLanMatch(int32 InitialBalance, int32 MaxTurns);
+
+    UFUNCTION(Server, Reliable)
+    void ServerSetPlayerDisplayName(const FString& DisplayName);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Menu")
+    void ExitGameFromMenu();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Menu")
+    void ReturnToMainMenuFromEndScreen();
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|LAN")
+    FString GetLocalLanIpv4Address() const;
 
     UFUNCTION(Server, Reliable)
     void ServerConfigureMonopolyLobby(const FCityMonopolyLobbyConfig& Config);
@@ -222,8 +235,11 @@ private:
     void ReturnToLobbyFromKeyboard();
     int32 ResolveEffectivePlayerId() const;
     void HandleAutomationTick(float DeltaTime);
+    void AttachMenuOverlay();
+    void RemoveMenuOverlay();
 
     TUniquePtr<FCityLanClientState> LanClientState;
+    TSharedPtr<SCityMenuOverlay> MenuOverlayWidget;
     TWeakObjectPtr<ABoardGenerator> CachedBoard;
     FDelegateHandle NetworkFailureHandle;
     FDelegateHandle TravelFailureHandle;

@@ -29,6 +29,9 @@ public:
     bool RegisterLanPlayer(const FString& PlayerName, bool bAsHost, int32& OutPlayerId, FString& OutError);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Server")
+    bool SetRegisteredPlayerDisplayName(int32 PlayerId, const FString& NewDisplayName);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Server")
     bool StartMatchWithPlayers(const TArray<FString>& PlayerNames, int32 InitialBalance = 1500, int32 MaxTurns = 40);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Server")

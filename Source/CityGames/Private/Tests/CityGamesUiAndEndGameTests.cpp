@@ -10,7 +10,11 @@
 #include "Game/CityGameState.h"
 #include "Game/CityPlayerController.h"
 #include "Game/CityPlayerState.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "UI/CityHud.h"
+#include "UI/CityProfileSubsystem.h"
 
 #include <limits>
 
@@ -433,6 +437,81 @@ bool FCityGamesIssue56HudControlsTest::RunTest(const FString&)
 
     World->SetGameInstance(nullptr);
     World->DestroyWorld(false);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue57ProfileAndMenuTest,
+    "CityGames.Issue57.ProfileAndMenuFlow",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue57ProfileAndMenuTest::RunTest(const FString&)
+{
+    const FString TempStorePath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("CityGamesTests"), TEXT("issue57_profiles_test.json"));
+    IFileManager::Get().Delete(*TempStorePath, false, true);
+
+    UGameInstance* ProfileOuter = NewObject<UGameInstance>(GEngine ? static_cast<UObject*>(GEngine) : static_cast<UObject*>(GetTransientPackage()));
+    UCityProfileSubsystem* Profile = NewObject<UCityProfileSubsystem>(ProfileOuter);
+    Profile->SetStoreFilePathForTest(TempStorePath);
+
+    FString Err;
+    TestTrue(TEXT("Register Furkan with Turkish display name"), Profile->RegisterAccount(TEXT("Furkan"), TEXT("Furkan Ş."), TEXT("Gizli123!"), Err));
+    TestTrue(TEXT("Signed in after register"), Profile->IsSignedIn());
+    TestEqual(TEXT("Display name preserved"), Profile->GetSignedInDisplayName(), FString(TEXT("Furkan Ş.")));
+    TestEqual(TEXT("Menu transitions to MainMenu"), Profile->GetCurrentMenuScreen(), ECityMenuScreen::MainMenu);
+
+    // Duplicate username rejected (case-insensitive)
+    TestFalse(TEXT("Duplicate username rejected"), Profile->RegisterAccount(TEXT("furkan"), TEXT("Baska"), TEXT("Pass999!"), Err));
+
+    // Register second account
+    Profile->SignOut();
+    TestEqual(TEXT("Menu transitions to Auth on SignOut"), Profile->GetCurrentMenuScreen(), ECityMenuScreen::Auth);
+    TestTrue(TEXT("Register Cuneyt"), Profile->RegisterAccount(TEXT("cuneyt"), TEXT("Cüneyt G."), TEXT("Parola456"), Err));
+
+    // Verify plaintext password is NOT stored on disk
+    FString DiskJson;
+    TestTrue(TEXT("Profile JSON written"), FFileHelper::LoadFileToString(DiskJson, *TempStorePath));
+    TestFalse(TEXT("Plaintext password 1 absent from disk"), DiskJson.Contains(TEXT("Gizli123!")));
+    TestFalse(TEXT("Plaintext password 2 absent from disk"), DiskJson.Contains(TEXT("Parola456")));
+
+    // Simulate restart reload with a brand new subsystem instance
+    UGameInstance* ReloadedOuter = NewObject<UGameInstance>(GEngine ? static_cast<UObject*>(GEngine) : static_cast<UObject*>(GetTransientPackage()));
+    UCityProfileSubsystem* Reloaded = NewObject<UCityProfileSubsystem>(ReloadedOuter);
+    Reloaded->SetStoreFilePathForTest(TempStorePath);
+    TestFalse(TEXT("Wrong password rejected"), Reloaded->LoginAccount(TEXT("furkan"), TEXT("WrongPass"), Err));
+    TestTrue(TEXT("Login Furkan after reload"), Reloaded->LoginAccount(TEXT("furkan"), TEXT("Gizli123!"), Err));
+    TestEqual(TEXT("Turkish display name persisted across reload"), Reloaded->GetSignedInDisplayName(), FString(TEXT("Furkan Ş.")));
+    Reloaded->SignOut();
+    TestTrue(TEXT("Login Cuneyt after reload"), Reloaded->LoginAccount(TEXT("cuneyt"), TEXT("Parola456"), Err));
+    TestEqual(TEXT("Second account display name persisted"), Reloaded->GetSignedInDisplayName(), FString(TEXT("Cüneyt G.")));
+
+    // Verify ServerSetPlayerDisplayName updates authoritative PlayerSummaries
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue57TestWorld"));
+    if (TestNotNull(TEXT("Issue57 world created"), World))
+    {
+        UGameInstance* GI = NewObject<UGameInstance>(GEngine ? static_cast<UObject*>(GEngine) : static_cast<UObject*>(GetTransientPackage()));
+        World->SetGameInstance(GI);
+        if (AWorldSettings* WS = World->GetWorldSettings())
+        {
+            WS->DefaultGameMode = ACityGameMode::StaticClass();
+        }
+        World->SetGameMode(FURL());
+        ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>();
+        ACityGameState* GS = World->SpawnActor<ACityGameState>();
+        if (TestNotNull(TEXT("GM valid"), GM) && TestNotNull(TEXT("GS valid"), GS))
+        {
+            World->SetGameState(GS);
+            GM->SetOverrideGameState(GS);
+            int32 P0Id = -1;
+            TestTrue(TEXT("Register player in lobby"), GM->RegisterLanPlayer(TEXT("Initial"), true, P0Id, Err));
+            TestTrue(TEXT("Server updates display name"), GM->SetRegisteredPlayerDisplayName(P0Id, TEXT("Furkan Ş.?&=")));
+            TestEqual(TEXT("Sanitized Turkish name replicated in PlayerSummaries"), GS->PlayerSummaries[0].DisplayName, FString(TEXT("Furkan Ş.")));
+        }
+        World->SetGameInstance(nullptr);
+        World->DestroyWorld(false);
+    }
+
+    IFileManager::Get().Delete(*TempStorePath, false, true);
     return true;
 }
 
