@@ -39,8 +39,23 @@ def parse_report(text):
         raise ValueError("Eksik oyuncu veya mülk özeti")
 
     turns = []
-    for row in lines[log_at + 1:]:
+    standings = []
+    for i, row in enumerate(lines[log_at + 1:], log_at + 1):
         if row == "--- ACityHud EndGame Ekrani Siralamasi ---":
+            standings = [s for s in lines[i + 1:] if s.strip()]
+            if status[1] != "Finished" or len(standings) != len(ids) + 1:
+                raise ValueError("Eksik veya beklenmeyen maç sonu sıralaması")
+            screen = re.fullmatch(r"EndScreenVisible=1 \| WinnerPlayerId=(-?\d+) \| Banner=.*", standings[0])
+            if not screen or screen[1] != status[5] or int(screen[1]) not in ids | {-1}:
+                raise ValueError("Sonuç ekranı ve kazanan tutarsız")
+            remaining = ids.copy()
+            for rank, entry in enumerate(standings[1:], 1):
+                item = re.fullmatch(
+                    rf"#{rank} P(\d+) \[.*\] \| Nakit=-?\d+ \| MulkDegeri=-?\d+"
+                    r" \| NetDeger=-?\d+ \| Iflas=[01] \| Kopuk=[01]", entry)
+                if not item or int(item[1]) not in remaining:
+                    raise ValueError(f"Geçersiz sıralama kaydı #{rank}")
+                remaining.remove(int(item[1]))
             break
         if not row.strip():
             continue
@@ -70,7 +85,7 @@ def parse_report(text):
         turns.append(fields)
     if len(turns) != count:
         raise ValueError(f"Özette {count} tur var, günlükte {len(turns)}")
-    return turns, lines[1:log_at]
+    return turns, lines[1:log_at], standings
 
 
 def compare(host, client):
@@ -86,27 +101,44 @@ def compare(host, client):
         return f"Tur {min(a, b) + 1} eksik (host={a}, client={b})"
     if host[1] != client[1]:
         return "Tur kayıtları eşleşti ancak son maç özetleri farklı"
+    if bool(host[2]) != bool(client[2]):
+        return "Bir kayıtta maç sonu sıralaması eksik"
+    for rank, (left, right) in enumerate(zip(host[2], client[2])):
+        if left != right:
+            return f"Sıralama #{rank} farklı" if rank else "Sonuç ekranı farklı"
     return None
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", type=Path)
-    parser.add_argument("client", type=Path)
+    parser.add_argument("client", type=Path, nargs="+")
     args = parser.parse_args()
+    paths = [args.host, *args.client]
     try:
-        if args.host.samefile(args.client):
-            raise ValueError("İki farklı kayıt dosyası seçin")
-        host, client = [parse_report(p.read_text(encoding="utf-8-sig"))
-                        for p in (args.host, args.client)]
+        if len(paths) > 5:
+            raise ValueError("En fazla dört istemci seçin")
+        reports = []
+        for index, path in enumerate(paths):
+            if any(path.samefile(other) for other in paths[:index]):
+                raise ValueError("Her oyuncu için farklı bir dosya seçin")
+            reports.append(parse_report(path.read_text(encoding="utf-8-sig")))
     except (OSError, ValueError) as error:
         print(f"Rapor okunamadı. {error}", file=sys.stderr)
         return 2
-    difference = compare(host, client)
-    if difference:
-        print(difference)
+    failed = False
+    for number, client in enumerate(reports[1:], 1):
+        difference = compare(reports[0], client)
+        if difference:
+            print(f"İstemci {number} · {difference}")
+            failed = True
+    if failed:
         return 1
-    print(f"Eşleşti. {len(host[0])} tur ve son maç özeti aynı.")
+    print(f"Eşleşti. {len(args.client)} istemci, {len(reports[0][0])} tur ve son maç özeti aynı.")
+    if reports[0][2]:
+        print("Maç sonu ekranı ve sıralama da eşleşti.")
+    else:
+        print("Ekran sıralaması bu kayıtlarda yok.")
     return 0
 
 

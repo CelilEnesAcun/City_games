@@ -2,7 +2,13 @@
 
 [Ortak plan](Plan.md) · [Celil](Celil.md) · [Furkan](Furkan.md)
 
-**Devir** · Kalan CU10 kontrollerini [Celil](Celil.md) üstlendi. [Güncel görevler](Plan.md)
+## Güncel görev · Ubuntu kabulü
+
+`fix/lan-session-validation` dalında 16 bağımsız C++ testini ve aşağıdaki Python testlerini çalıştır. Dördüncü istemcide tek bir sıralama farkı oluşturup [karşılaştırma aracının](LanTesti.md) doğru istemciyi ve sırayı bildirdiğini kontrol et. Mevcut kanıtları değiştirmeden geçici kopyalar kullan. Commit, araç sürümleri, geçen/toplam, uyarılar ve varsa ilk hatayı [PR #21](https://github.com/CelilEnesAcun/City_games/pull/21) altında paylaş.
+
+```bash
+python3 -B -m unittest discover -s Tests -p 'test_*.py' -v
+```
 
 ## CU8 · Ubuntu teslimi
 

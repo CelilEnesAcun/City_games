@@ -39,6 +39,16 @@ python Scripts/compare_lan.py Saved/CityGamesLogs/host.txt Saved/CityGamesLogs/c
 
 Çıkış kodu `0` eşleşme, `1` farklı sonuç, `2` geçersiz veya eksik dosya anlamına gelir. Üçüncü turun sonunda P0 için 652 ve P1 için 488 beklenir. İki dosyadaki oyuncu adları ve son özet de aynı olmalı. Gerçek kişi ve makine adlarını paylaşmadan önce iki kayıtta aynı takma adları kullan.
 
+## Dört veya beş oyuncunun kayıtlarını karşılaştırma
+
+Aynı maçın aynı turunda her bilgisayardan ayrı rapor al. Sunucuyu ilk sırada, istemcileri katılım sırasıyla ver. Dört oyunculu maçta son dosyayı çıkar.
+
+```bash
+python3 Scripts/compare_lan.py host.txt client1.txt client2.txt client3.txt client4.txt
+```
+
+Her farklı istemci için ilk fark ayrı yazılır. İstemci numarası komuttaki dosya sırasıdır. Normal `CityExportLog` çıktısı ekran sıralaması içermez. Bu durumda ekranları ayrıca karşılaştır. [Beş oyunculu örnek](Evidence/cu10-5player-endgame-log.txt) gibi sıralama içeren raporlarda araç ekranın görünürlüğünü, kazananı, oyuncu listesini ve her sıranın içeriğini kontrol eder.
+
 ## Manuel kabul
 
 - İki fiziksel bilgisayardaki üç turluk testin ardından farklı bir oturumda 4–5 oyuncuyla dene. Tek PC üzerinde çalışan iki süreç yalnızca yerel bağlantıyı doğrular.
