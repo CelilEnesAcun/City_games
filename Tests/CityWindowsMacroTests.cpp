@@ -18,6 +18,7 @@
 #include "../Shared/CityDiceMovement.h"
 #include "../Shared/CityEconomy.h"
 #include "../Shared/CityGameRules.h"
+#include "../Shared/CityMonopolyEngine.h"
 #include "../Shared/CityNetworkDiff.h"
 #include "../Shared/CityRoute.h"
 #include "../Shared/CityTileData.h"
@@ -72,6 +73,14 @@ int main()
         std::cerr << "CityGameRules macro compatibility check failed\n";
         return EXIT_FAILURE;
     }
-    std::cout << "PASS: all 7 shared headers compile and pass with Windows min/max macros defined.\n";
+    auto Monopoly = *CityGames::MakeInitialMonopolyState(2, CityGames::EBoardTheme::WorldTour);
+    const auto MonTurn = CityGames::ProcessMonopolyTurn(Monopoly, CityGames::FMonopolyTurnInput{0, {1, 2}, true});
+    if (!MonTurn.bAccepted || !MonTurn.bBoughtProperty ||
+        CityGames::ComputeMonopolyNetWorth64(Monopoly, 0) != 1500)
+    {
+        std::cerr << "CityMonopolyEngine macro compatibility check failed\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "PASS: all 8 shared headers compile and pass with Windows min/max macros defined.\n";
     return EXIT_SUCCESS;
 }

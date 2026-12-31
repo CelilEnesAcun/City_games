@@ -193,12 +193,72 @@ namespace
         }
         return true;
     }
+    bool CheckThemes()
+    {
+        using CityGames::EBoardTheme;
+        using CityGames::GetBoardThemeName;
+        using CityGames::GetBoardTilesForTheme;
+        using CityGames::WorldTourBoardTiles;
+        const EBoardTheme Themes[3] = {
+            EBoardTheme::WorldTour,
+            EBoardTheme::Europe,
+            EBoardTheme::Turkey
+        };
+        for (const EBoardTheme Theme : Themes)
+        {
+            const auto& Board = GetBoardTilesForTheme(Theme);
+            if (GetBoardThemeName(Theme).empty() || !ValidateTileDefinitions(Board).bValid)
+            {
+                std::cerr << "Invalid board theme: " << GetBoardThemeName(Theme) << '\n';
+                return false;
+            }
+            for (std::size_t Slot = 0; Slot < Board.size(); ++Slot)
+            {
+                if (Board[Slot].Index != DefaultBoardTiles[Slot].Index ||
+                    Board[Slot].Kind != DefaultBoardTiles[Slot].Kind ||
+                    Board[Slot].GroupId != DefaultBoardTiles[Slot].GroupId ||
+                    Board[Slot].PurchasePrice != DefaultBoardTiles[Slot].PurchasePrice ||
+                    Board[Slot].BaseRent != DefaultBoardTiles[Slot].BaseRent)
+                {
+                    std::cerr << "Theme mismatch at slot " << Slot << '\n';
+                    return false;
+                }
+                for (std::size_t Other = Slot + 1; Other < Board.size(); ++Other)
+                {
+                    if (Board[Slot].Name == Board[Other].Name)
+                    {
+                        std::cerr << "Duplicate tile name in theme " << GetBoardThemeName(Theme) << '\n';
+                        return false;
+                    }
+                }
+            }
+        }
+        for (const std::string_view Required : {"Londra", "Paris", "İstanbul", "Roma", "Tokyo"})
+        {
+            bool bFound = false;
+            for (const auto& Tile : WorldTourBoardTiles)
+            {
+                if (Tile.Name == Required)
+                {
+                    bFound = true;
+                    break;
+                }
+            }
+            if (!bFound)
+            {
+                std::cerr << "Missing required WorldTour city: " << Required << '\n';
+                return false;
+            }
+        }
+        return true;
+    }
 }
 
 int main()
 {
     static_assert(DefaultBoardTiles.size() == static_cast<std::size_t>(TileCount));
     if (!CheckValidDefaults() ||
+        !CheckThemes() ||
         !CheckMissingIndex() ||
         !CheckOutOfRange() ||
         !CheckDuplicateIndex() ||

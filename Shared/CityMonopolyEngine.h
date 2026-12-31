@@ -1,0 +1,1407 @@
+#pragma once
+
+#include "CityDiceMovement.h"
+#include "CityEconomy.h"
+#include "CityEndGameUi.h"
+#include "CityGameRules.h"
+#include "CityTileData.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace CityGames
+{
+    inline constexpr int AirportGroupId = 9;
+    inline constexpr int BeachGroupId = 10;
+    inline constexpr int FirstColorGroupId = 1;
+    inline constexpr int LastColorGroupId = 8;
+    inline constexpr int MonopolyJailTileIndex = 10;
+    inline constexpr int IncomeTaxTileIndex = 4;
+    inline constexpr int LuxuryTaxTileIndex = 38;
+
+    struct FMonopolyEconomyConfig
+    {
+        int InitialBalance = 1500;
+        int StartBonus = 200;
+        int IncomeTax = 200;
+        int LuxuryTax = 100;
+        int JailBailFee = 50;
+        int MaxJailTurns = 3;
+        int MaxConsecutiveDoubles = 3;
+        int MinLapsForHighTierBuildings = 1;
+        int MinRoundForHighTierBuildings = 2;
+        bool bRequireFullGroupForBasicBuildings = false;
+        bool bRequireFullGroupForHighTierBuildings = true;
+    };
+
+    enum class EBuildingTier : std::uint8_t
+    {
+        Land = 0,       // Arsa
+        House = 1,      // Ev
+        Apartment = 2,  // Apartman
+        Complex = 3,    // Site
+        Skyscraper = 4  // Gökdelen
+    };
+
+    [[nodiscard]] constexpr std::string_view GetBuildingTierNameTr(EBuildingTier Tier) noexcept
+    {
+        switch (Tier)
+        {
+        case EBuildingTier::Land:
+            return "Arsa";
+        case EBuildingTier::House:
+            return "Ev";
+        case EBuildingTier::Apartment:
+            return "Apartman";
+        case EBuildingTier::Complex:
+            return "Site";
+        case EBuildingTier::Skyscraper:
+            return "Gökdelen";
+        }
+        return "Arsa";
+    }
+
+    struct FBuildingPriceSchedule
+    {
+        int LandPrice = 0;       // Arsa
+        int HousePrice = 0;      // Ev
+        int ApartmentPrice = 0;  // Apartman
+        int ComplexPrice = 0;    // Site
+        int SkyscraperPrice = 0; // Gökdelen
+    };
+
+    [[nodiscard]] constexpr bool IsBuildableGroup(int GroupId) noexcept
+    {
+        return GroupId >= FirstColorGroupId && GroupId <= LastColorGroupId;
+    }
+
+    [[nodiscard]] constexpr int ClampInt64ToInt(std::int64_t Value) noexcept
+    {
+        constexpr std::int64_t MaxInt = (std::numeric_limits<int>::max)();
+        constexpr std::int64_t MinInt = (std::numeric_limits<int>::min)();
+        if (Value > MaxInt)
+        {
+            return (std::numeric_limits<int>::max)();
+        }
+        if (Value < MinInt)
+        {
+            return (std::numeric_limits<int>::min)();
+        }
+        return static_cast<int>(Value);
+    }
+
+    [[nodiscard]] constexpr FBuildingPriceSchedule ComputeBuildingPriceSchedule(
+        const FTileDefinition& Tile) noexcept
+    {
+        if (Tile.Kind != ETileKind::Property || !IsBuildableGroup(Tile.GroupId) || Tile.PurchasePrice <= 0)
+        {
+            return FBuildingPriceSchedule{};
+        }
+
+        int GroupUnit = 50;
+        if (Tile.GroupId >= 7)
+        {
+            GroupUnit = 200;
+        }
+        else if (Tile.GroupId >= 5)
+        {
+            GroupUnit = 150;
+        }
+        else if (Tile.GroupId >= 3)
+        {
+            GroupUnit = 100;
+        }
+
+        const std::int64_t Base = static_cast<std::int64_t>(GroupUnit);
+        return FBuildingPriceSchedule{
+            Tile.PurchasePrice,
+            ClampInt64ToInt(Base),
+            ClampInt64ToInt(Base + Base / 2),
+            ClampInt64ToInt(Base * 2),
+            ClampInt64ToInt(Base * 3)
+        };
+    }
+
+    [[nodiscard]] constexpr int GetBuildingUpgradeCost(
+        const FBuildingPriceSchedule& Schedule,
+        EBuildingTier TargetTier) noexcept
+    {
+        switch (TargetTier)
+        {
+        case EBuildingTier::House:
+            return Schedule.HousePrice;
+        case EBuildingTier::Apartment:
+            return Schedule.ApartmentPrice;
+        case EBuildingTier::Complex:
+            return Schedule.ComplexPrice;
+        case EBuildingTier::Skyscraper:
+            return Schedule.SkyscraperPrice;
+        case EBuildingTier::Land:
+            break;
+        }
+        return 0;
+    }
+
+    [[nodiscard]] constexpr int ComputeTotalInvestedBuildingCost(
+        const FBuildingPriceSchedule& Schedule,
+        EBuildingTier CurrentTier) noexcept
+    {
+        std::int64_t Sum = 0;
+        const int MaxTier = static_cast<int>(CurrentTier);
+        for (int Step = 1; Step <= MaxTier; ++Step)
+        {
+            Sum += static_cast<std::int64_t>(
+                GetBuildingUpgradeCost(Schedule, static_cast<EBuildingTier>(Step)));
+        }
+        return ClampInt64ToInt(Sum);
+    }
+
+    [[nodiscard]] constexpr int GetTierRentMultiplier(EBuildingTier Tier) noexcept
+    {
+        switch (Tier)
+        {
+        case EBuildingTier::Land:
+            return 1;
+        case EBuildingTier::House:
+            return 3;
+        case EBuildingTier::Apartment:
+            return 6;
+        case EBuildingTier::Complex:
+            return 10;
+        case EBuildingTier::Skyscraper:
+            return 16;
+        }
+        return 1;
+    }
+
+    [[nodiscard]] constexpr int ComputeAirportRent(int OwnedAirportCount) noexcept
+    {
+        if (OwnedAirportCount <= 0)
+        {
+            return 0;
+        }
+        if (OwnedAirportCount == 1)
+        {
+            return 25;
+        }
+        if (OwnedAirportCount == 2)
+        {
+            return 50;
+        }
+        if (OwnedAirportCount == 3)
+        {
+            return 100;
+        }
+        return 200;
+    }
+
+    [[nodiscard]] constexpr int ComputeBeachRent(int OwnedBeachCount) noexcept
+    {
+        if (OwnedBeachCount <= 0)
+        {
+            return 0;
+        }
+        return (OwnedBeachCount == 1) ? 20 : 50;
+    }
+
+    [[nodiscard]] constexpr int WrapTileIndex(int RawIndex) noexcept
+    {
+        const int Mod = RawIndex % TileCount;
+        return (Mod < 0) ? (Mod + TileCount) : Mod;
+    }
+
+    enum class ECardDeck : std::uint8_t
+    {
+        Chance,
+        Community
+    };
+
+    enum class ECardEffectType : std::uint8_t
+    {
+        AdvanceToTile,
+        AdvanceToNearestGroup,
+        MoveSteps,
+        GoToJail,
+        GetOutOfJailFree,
+        CashDelta,
+        CollectFromEachPlayer,
+        PayEachPlayer,
+        MaintenancePerBuilding
+    };
+
+    struct FCardDefinition
+    {
+        int CardId;
+        ECardDeck Deck;
+        std::string_view Title;
+        std::string_view Description;
+        ECardEffectType Effect;
+        int PrimaryValue;
+        int SecondaryValue;
+        int TertiaryValue;
+        int QuaternaryValue;
+        bool bGrantStartBonus;
+    };
+
+    inline constexpr std::array<FCardDefinition, 12> DefaultChanceCards = {{
+        {0,  ECardDeck::Chance, "Başlangıç Meydanına İlerle", "Başlangıca git ve +200 ödül al.", ECardEffectType::AdvanceToTile, 0, 0, 0, 0, true},
+        {1,  ECardDeck::Chance, "En Yakın Havalimanı", "En yakın havalimanına ilerle.", ECardEffectType::AdvanceToNearestGroup, AirportGroupId, 0, 0, 0, true},
+        {2,  ECardDeck::Chance, "En Yakın Plaja Git", "En yakın plaj/sahil karesine ilerle.", ECardEffectType::AdvanceToNearestGroup, BeachGroupId, 0, 0, 0, true},
+        {3,  ECardDeck::Chance, "Kodese Gir!", "Doğrudan Hapishaneye (10) git; Başlangıç ödülü yok.", ECardEffectType::GoToJail, MonopolyJailTileIndex, 0, 0, 0, false},
+        {4,  ECardDeck::Chance, "Ücretsiz Çıkış Kartı", "Hapishaneden ücretsiz çıkış kartı kazandın.", ECardEffectType::GetOutOfJailFree, 1, 0, 0, 0, false},
+        {5,  ECardDeck::Chance, "Banka Temettüsü", "Bankadan +150 kâr payı al.", ECardEffectType::CashDelta, 150, 0, 0, 0, false},
+        {6,  ECardDeck::Chance, "3 Kare Geri Git", "3 kare geri git; Başlangıç ödülü yok.", ECardEffectType::MoveSteps, -3, 0, 0, 0, false},
+        {7,  ECardDeck::Chance, "Bina Bakım Ücreti", "Ev 25, Apartman 50, Site 100, Gökdelen 150 öde.", ECardEffectType::MaintenancePerBuilding, 25, 50, 100, 150, false},
+        {8,  ECardDeck::Chance, "Yol Vergisi", "Belediye yol vergisi olarak 100 öde.", ECardEffectType::CashDelta, -100, 0, 0, 0, false},
+        {9,  ECardDeck::Chance, "Şehir Turu İkramiyesi", "Her aktif oyuncudan 50 tahsil et.", ECardEffectType::CollectFromEachPlayer, 50, 0, 0, 0, false},
+        {10, ECardDeck::Chance, "Hız Cezası", "Trafik cezası olarak 50 öde.", ECardEffectType::CashDelta, -50, 0, 0, 0, false},
+        {11, ECardDeck::Chance, "Yatırım Primi", "Başarılı yatırımdan +100 kazan.", ECardEffectType::CashDelta, 100, 0, 0, 0, false}
+    }};
+
+    inline constexpr std::array<FCardDefinition, 12> DefaultCommunityCards = {{
+        {0,  ECardDeck::Community, "Başlangıç Desteği", "Başlangıç karesine git ve +200 ödül al.", ECardEffectType::AdvanceToTile, 0, 0, 0, 0, true},
+        {1,  ECardDeck::Community, "Doğum Günü Fonu", "Her aktif oyuncudan 25 katkı al.", ECardEffectType::CollectFromEachPlayer, 25, 0, 0, 0, false},
+        {2,  ECardDeck::Community, "Sağlık Harcaması", "Hastane faturası olarak 100 öde.", ECardEffectType::CashDelta, -100, 0, 0, 0, false},
+        {3,  ECardDeck::Community, "Vergi İadesi", "Belediyeden +100 vergi iadesi al.", ECardEffectType::CashDelta, 100, 0, 0, 0, false},
+        {4,  ECardDeck::Community, "Kodese Sevk", "Doğrudan Hapishaneye (10) git; ödül yok.", ECardEffectType::GoToJail, MonopolyJailTileIndex, 0, 0, 0, false},
+        {5,  ECardDeck::Community, "Tahliye İzni Kartı", "Hapishaneden ücretsiz çıkış kartı kazandın.", ECardEffectType::GetOutOfJailFree, 1, 0, 0, 0, false},
+        {6,  ECardDeck::Community, "Altyapı Yenileme", "Ev 40, Apartman 75, Site 115, Gökdelen 175 öde.", ECardEffectType::MaintenancePerBuilding, 40, 75, 115, 175, false},
+        {7,  ECardDeck::Community, "Topluluk Yardımı", "Her aktif oyuncuya 25 destek öde.", ECardEffectType::PayEachPlayer, 25, 0, 0, 0, false},
+        {8,  ECardDeck::Community, "Kira Geri Ödemesi", "Bankadan +200 geri ödeme al.", ECardEffectType::CashDelta, 200, 0, 0, 0, false},
+        {9,  ECardDeck::Community, "Eğitim Katkı Payı", "Okul bağışı olarak 50 öde.", ECardEffectType::CashDelta, -50, 0, 0, 0, false},
+        {10, ECardDeck::Community, "En Yakın Havalimanı Transferi", "En yakın havalimanına ilerle.", ECardEffectType::AdvanceToNearestGroup, AirportGroupId, 0, 0, 0, true},
+        {11, ECardDeck::Community, "Mirastan Pay", "Bankadan +120 miras al.", ECardEffectType::CashDelta, 120, 0, 0, 0, false}
+    }};
+
+    struct FMonopolyPlayer
+    {
+        int PlayerId = -1;
+        std::string Name;
+        int TileIndex = 0;
+        int Balance = 1500;
+        int CompletedLaps = 0;
+        int ConsecutiveDoubles = 0;
+        bool bInJail = false;
+        int JailTurnsLeft = 0;
+        int FreeJailCards = 0;
+        bool bBankrupt = false;
+        bool bDisconnected = false;
+    };
+
+    struct FMonopolyGameState
+    {
+        EBoardTheme Theme = EBoardTheme::WorldTour;
+        FMonopolyEconomyConfig Config{};
+        std::vector<FMonopolyPlayer> Players;
+        std::array<int, TileCount> Owners{};
+        std::array<EBuildingTier, TileCount> BuildingTiers{};
+        std::array<int, TileCount> InvestedBuildingCost{};
+        int ActivePlayerSlot = 0;
+        int CompletedTurns = 0;
+        int RoundNumber = 1;
+        int MaxRounds = 40;
+        int TurnsInCurrentRound = 0;
+        std::size_t NextChanceIndex = 0;
+        std::size_t NextCommunityIndex = 0;
+        bool bFinished = false;
+        EGameEndReason EndReason = EGameEndReason::Ongoing;
+        int WinnerPlayerId = -1;
+    };
+
+    enum class EBuildStatus : std::uint8_t
+    {
+        Success,
+        GameFinished,
+        InvalidPlayer,
+        InvalidTile,
+        NotBuildableTile,
+        NotOwner,
+        MaxTierReached,
+        CannotSkipTier,
+        HighTierLockedOnFirstRound,
+        RequiresFullGroup,
+        ViolatesEvenBuildingRule,
+        InsufficientFunds
+    };
+
+    struct FBuildResult
+    {
+        EBuildStatus Status = EBuildStatus::InvalidTile;
+        int PlayerId = -1;
+        int TileIndex = -1;
+        EBuildingTier PreviousTier = EBuildingTier::Land;
+        EBuildingTier NewTier = EBuildingTier::Land;
+        int CostPaid = 0;
+        int BalanceAfter = 0;
+    };
+
+    struct FCardResolution
+    {
+        bool bApplied = false;
+        int CardId = -1;
+        ECardDeck Deck = ECardDeck::Chance;
+        std::string_view Title;
+        int NewTileIndex = -1;
+        bool bPassedStart = false;
+        bool bSentToJail = false;
+        bool bGrantedJailCard = false;
+        int CashDeltaNet = 0;
+        bool bBankrupted = false;
+    };
+
+    enum class EJailEscapeAction : std::uint8_t
+    {
+        RollDoubles,
+        PayBail,
+        UseFreeJailCard
+    };
+
+    struct FMonopolyTurnInput
+    {
+        int PlayerId = -1;
+        FDiceRoll Roll{1, 1};
+        bool bWantsToBuy = false;
+        EJailEscapeAction JailAction = EJailEscapeAction::RollDoubles;
+        bool bDisconnectBeforeTurn = false;
+    };
+
+    struct FMonopolyTurnResult
+    {
+        bool bAccepted = false;
+        int NewTileIndex = -1;
+        bool bPassedStart = false;
+        bool bBoughtProperty = false;
+        bool bPaidRent = false;
+        bool bPaidTax = false;
+        bool bSentToJail = false;
+        bool bStayedInJail = false;
+        bool bEscapedJail = false;
+        bool bBonusTurn = false;
+        bool bBankrupted = false;
+        int AmountDeducted = 0;
+        int AmountCredited = 0;
+        int BalanceAfter = 0;
+        std::optional<FCardResolution> DrawnCard;
+        std::string_view RejectionReason;
+    };
+
+    [[nodiscard]] inline FMonopolyPlayer* FindMonopolyPlayerMutable(
+        FMonopolyGameState& State,
+        int PlayerId) noexcept
+    {
+        for (auto& Player : State.Players)
+        {
+            if (Player.PlayerId == PlayerId)
+            {
+                return &Player;
+            }
+        }
+        return nullptr;
+    }
+
+    [[nodiscard]] inline const FMonopolyPlayer* FindMonopolyPlayerConst(
+        const FMonopolyGameState& State,
+        int PlayerId) noexcept
+    {
+        for (const auto& Player : State.Players)
+        {
+            if (Player.PlayerId == PlayerId)
+            {
+                return &Player;
+            }
+        }
+        return nullptr;
+    }
+
+    [[nodiscard]] inline std::optional<FMonopolyGameState> MakeInitialMonopolyState(
+        int PlayerCount,
+        EBoardTheme Theme = EBoardTheme::WorldTour,
+        const FMonopolyEconomyConfig& Config = {},
+        int MaxRounds = 40)
+    {
+        if (PlayerCount < MinPlayers || PlayerCount > MaxPlayers ||
+            Config.InitialBalance < 0 || Config.StartBonus < 0 ||
+            Config.IncomeTax < 0 || Config.LuxuryTax < 0 ||
+            Config.JailBailFee < 0 || Config.MaxJailTurns <= 0 ||
+            Config.MaxConsecutiveDoubles <= 0 ||
+            Config.MinLapsForHighTierBuildings < 0 ||
+            Config.MinRoundForHighTierBuildings < 1 ||
+            MaxRounds <= 0)
+        {
+            return std::nullopt;
+        }
+
+        FMonopolyGameState State{};
+        State.Theme = Theme;
+        State.Config = Config;
+        State.Owners.fill(UnownedTile);
+        State.BuildingTiers.fill(EBuildingTier::Land);
+        State.InvestedBuildingCost.fill(0);
+        State.MaxRounds = MaxRounds;
+        State.Players.reserve(static_cast<std::size_t>(PlayerCount));
+        for (int Id = 0; Id < PlayerCount; ++Id)
+        {
+            FMonopolyPlayer Player{};
+            Player.PlayerId = Id;
+            Player.Name = "Oyuncu " + std::to_string(Id + 1);
+            Player.Balance = Config.InitialBalance;
+            State.Players.push_back(std::move(Player));
+        }
+        return State;
+    }
+
+    [[nodiscard]] inline int CountOwnedInGroup(
+        const FMonopolyGameState& State,
+        int PlayerId,
+        int GroupId,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles) noexcept
+    {
+        int Count = 0;
+        for (std::size_t Slot = 0; Slot < Tiles.size(); ++Slot)
+        {
+            if (Tiles[Slot].Kind == ETileKind::Property &&
+                Tiles[Slot].GroupId == GroupId &&
+                State.Owners[Slot] == PlayerId)
+            {
+                ++Count;
+            }
+        }
+        return Count;
+    }
+
+    [[nodiscard]] inline bool OwnsFullColorGroup(
+        const FMonopolyGameState& State,
+        int PlayerId,
+        int GroupId,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles) noexcept
+    {
+        if (!IsBuildableGroup(GroupId))
+        {
+            return false;
+        }
+        int TotalInGroup = 0;
+        int OwnedInGroup = 0;
+        for (std::size_t Slot = 0; Slot < Tiles.size(); ++Slot)
+        {
+            if (Tiles[Slot].Kind == ETileKind::Property && Tiles[Slot].GroupId == GroupId)
+            {
+                ++TotalInGroup;
+                if (State.Owners[Slot] == PlayerId)
+                {
+                    ++OwnedInGroup;
+                }
+            }
+        }
+        return TotalInGroup > 0 && OwnedInGroup == TotalInGroup;
+    }
+
+    [[nodiscard]] inline int ComputeTileRent(
+        const FMonopolyGameState& State,
+        int TileIndex,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles) noexcept
+    {
+        if (TileIndex < 0 || TileIndex >= TileCount)
+        {
+            return 0;
+        }
+        const auto Slot = static_cast<std::size_t>(TileIndex);
+        const auto& Tile = Tiles[Slot];
+        if (Tile.Kind != ETileKind::Property)
+        {
+            return 0;
+        }
+        const int OwnerId = State.Owners[Slot];
+        if (OwnerId == UnownedTile)
+        {
+            return 0;
+        }
+        const FMonopolyPlayer* Owner = FindMonopolyPlayerConst(State, OwnerId);
+        if (Owner == nullptr || Owner->bBankrupt || Owner->bDisconnected)
+        {
+            return 0;
+        }
+
+        if (Tile.GroupId == AirportGroupId)
+        {
+            return ComputeAirportRent(CountOwnedInGroup(State, OwnerId, AirportGroupId, Tiles));
+        }
+        if (Tile.GroupId == BeachGroupId)
+        {
+            return ComputeBeachRent(CountOwnedInGroup(State, OwnerId, BeachGroupId, Tiles));
+        }
+
+        const EBuildingTier Tier = State.BuildingTiers[Slot];
+        std::int64_t Rent = static_cast<std::int64_t>(Tile.BaseRent) *
+                            static_cast<std::int64_t>(GetTierRentMultiplier(Tier));
+        if (Tier == EBuildingTier::Land && OwnsFullColorGroup(State, OwnerId, Tile.GroupId, Tiles))
+        {
+            Rent *= 2;
+        }
+        return ClampInt64ToInt(Rent);
+    }
+
+    inline void ReleaseMonopolyPlayerProperties(
+        FMonopolyGameState& State,
+        int PlayerId) noexcept
+    {
+        for (std::size_t Slot = 0; Slot < State.Owners.size(); ++Slot)
+        {
+            if (State.Owners[Slot] == PlayerId)
+            {
+                State.Owners[Slot] = UnownedTile;
+                State.BuildingTiers[Slot] = EBuildingTier::Land;
+                State.InvestedBuildingCost[Slot] = 0;
+            }
+        }
+    }
+
+    inline void SendPlayerToJail(
+        FMonopolyGameState& State,
+        FMonopolyPlayer& Player) noexcept
+    {
+        Player.TileIndex = MonopolyJailTileIndex;
+        Player.bInJail = true;
+        Player.JailTurnsLeft = State.Config.MaxJailTurns;
+        Player.ConsecutiveDoubles = 0;
+    }
+
+    [[nodiscard]] inline std::int64_t ComputeMonopolyNetWorth64(
+        const FMonopolyGameState& State,
+        int PlayerId,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles) noexcept
+    {
+        const FMonopolyPlayer* Player = FindMonopolyPlayerConst(State, PlayerId);
+        if (Player == nullptr)
+        {
+            return 0;
+        }
+        std::int64_t Total = static_cast<std::int64_t>(Player->Balance);
+        for (std::size_t Slot = 0; Slot < Tiles.size(); ++Slot)
+        {
+            if (State.Owners[Slot] == PlayerId)
+            {
+                Total += static_cast<std::int64_t>(Tiles[Slot].PurchasePrice);
+                Total += static_cast<std::int64_t>(State.InvestedBuildingCost[Slot]);
+            }
+        }
+        return Total;
+    }
+
+    inline void EvaluateMonopolyGameEnd(
+        FMonopolyGameState& State,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles) noexcept
+    {
+        if (State.bFinished)
+        {
+            return;
+        }
+
+        int ActiveCount = 0;
+        int LastActiveId = -1;
+        for (const auto& Player : State.Players)
+        {
+            if (!Player.bBankrupt && !Player.bDisconnected)
+            {
+                ++ActiveCount;
+                LastActiveId = Player.PlayerId;
+            }
+        }
+
+        if (ActiveCount <= 1)
+        {
+            State.bFinished = true;
+            State.EndReason = EGameEndReason::LastPlayerStanding;
+            State.WinnerPlayerId = LastActiveId;
+            return;
+        }
+
+        if (State.RoundNumber > State.MaxRounds)
+        {
+            State.bFinished = true;
+            State.EndReason = EGameEndReason::MaxRoundsReached;
+            int BestId = -1;
+            std::int64_t BestWorth = -1;
+            for (const auto& Player : State.Players)
+            {
+                if (Player.bBankrupt || Player.bDisconnected)
+                {
+                    continue;
+                }
+                const std::int64_t Worth = ComputeMonopolyNetWorth64(State, Player.PlayerId, Tiles);
+                if (BestId == -1 || Worth > BestWorth || (Worth == BestWorth && Player.PlayerId < BestId))
+                {
+                    BestId = Player.PlayerId;
+                    BestWorth = Worth;
+                }
+            }
+            State.WinnerPlayerId = BestId;
+        }
+    }
+
+    inline void AdvanceMonopolyActiveSlot(FMonopolyGameState& State) noexcept
+    {
+        const int Count = static_cast<int>(State.Players.size());
+        if (Count <= 0)
+        {
+            return;
+        }
+        int ActiveCount = 0;
+        for (const auto& P : State.Players)
+        {
+            if (!P.bBankrupt && !P.bDisconnected)
+            {
+                ++ActiveCount;
+            }
+        }
+        if (ActiveCount <= 0)
+        {
+            return;
+        }
+
+        ++State.TurnsInCurrentRound;
+        if (State.TurnsInCurrentRound >= ActiveCount)
+        {
+            State.TurnsInCurrentRound = 0;
+            ++State.RoundNumber;
+        }
+
+        for (int Step = 1; Step <= Count; ++Step)
+        {
+            const int Candidate = (State.ActivePlayerSlot + Step) % Count;
+            const auto& Player = State.Players[static_cast<std::size_t>(Candidate)];
+            if (!Player.bBankrupt && !Player.bDisconnected)
+            {
+                State.ActivePlayerSlot = Candidate;
+                return;
+            }
+        }
+    }
+
+    inline bool ChargeMonopolyPlayer(
+        FMonopolyGameState& State,
+        FMonopolyPlayer& Payer,
+        int Amount,
+        FMonopolyPlayer* Recipient,
+        int& OutDeducted,
+        int& OutCredited,
+        bool& OutBankrupted) noexcept
+    {
+        OutDeducted = 0;
+        OutCredited = 0;
+        OutBankrupted = false;
+        if (Amount <= 0)
+        {
+            return true;
+        }
+
+        const int Available = (Payer.Balance > 0) ? Payer.Balance : 0;
+        const bool bCannotPay = Available < Amount;
+        int Paid = bCannotPay ? Available : Amount;
+
+        if (Recipient != nullptr)
+        {
+            const int MaxInt = (std::numeric_limits<int>::max)();
+            const int Headroom = (Recipient->Balance < MaxInt) ? (MaxInt - Recipient->Balance) : 0;
+            if (Paid > Headroom)
+            {
+                Paid = Headroom;
+            }
+            Recipient->Balance += Paid;
+            OutCredited = Paid;
+        }
+
+        Payer.Balance = Available - Paid;
+        OutDeducted = Paid;
+
+        if (bCannotPay)
+        {
+            Payer.bBankrupt = true;
+            Payer.ConsecutiveDoubles = 0;
+            ReleaseMonopolyPlayerProperties(State, Payer.PlayerId);
+            OutBankrupted = true;
+            return false;
+        }
+        return true;
+    }
+
+    [[nodiscard]] inline int FindNearestTileInGroup(
+        int FromIndex,
+        int TargetGroupId,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles) noexcept
+    {
+        if (FromIndex < 0 || FromIndex >= TileCount)
+        {
+            return -1;
+        }
+        for (int Step = 1; Step < TileCount; ++Step)
+        {
+            const int Candidate = WrapTileIndex(FromIndex + Step);
+            const auto& Tile = Tiles[static_cast<std::size_t>(Candidate)];
+            if (Tile.Kind == ETileKind::Property && Tile.GroupId == TargetGroupId)
+            {
+                return Candidate;
+            }
+        }
+        return -1;
+    }
+
+    [[nodiscard]] inline FBuildResult TryUpgradeProperty(
+        FMonopolyGameState& State,
+        int PlayerId,
+        int TileIndex,
+        EBuildingTier TargetTier,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles) noexcept
+    {
+        FBuildResult Result{};
+        Result.PlayerId = PlayerId;
+        Result.TileIndex = TileIndex;
+
+        if (State.bFinished)
+        {
+            Result.Status = EBuildStatus::GameFinished;
+            return Result;
+        }
+
+        FMonopolyPlayer* Player = FindMonopolyPlayerMutable(State, PlayerId);
+        if (Player == nullptr || Player->bBankrupt || Player->bDisconnected)
+        {
+            Result.Status = EBuildStatus::InvalidPlayer;
+            return Result;
+        }
+        Result.BalanceAfter = Player->Balance;
+
+        if (TileIndex < 0 || TileIndex >= TileCount)
+        {
+            Result.Status = EBuildStatus::InvalidTile;
+            return Result;
+        }
+        const auto Slot = static_cast<std::size_t>(TileIndex);
+        const auto& Tile = Tiles[Slot];
+        if (Tile.Index != TileIndex)
+        {
+            Result.Status = EBuildStatus::InvalidTile;
+            return Result;
+        }
+
+        if (Tile.Kind != ETileKind::Property || !IsBuildableGroup(Tile.GroupId))
+        {
+            Result.Status = EBuildStatus::NotBuildableTile;
+            return Result;
+        }
+        if (State.Owners[Slot] != PlayerId)
+        {
+            Result.Status = EBuildStatus::NotOwner;
+            return Result;
+        }
+
+        const EBuildingTier CurrentTier = State.BuildingTiers[Slot];
+        Result.PreviousTier = CurrentTier;
+        Result.NewTier = CurrentTier;
+
+        if (CurrentTier == EBuildingTier::Skyscraper)
+        {
+            Result.Status = EBuildStatus::MaxTierReached;
+            return Result;
+        }
+        if (static_cast<int>(TargetTier) != static_cast<int>(CurrentTier) + 1)
+        {
+            Result.Status = EBuildStatus::CannotSkipTier;
+            return Result;
+        }
+
+        // İlk tur / ilk lap kilidi: Site ve Gökdelen doğrudan kurulamaz.
+        if (TargetTier >= EBuildingTier::Complex)
+        {
+            if (Player->CompletedLaps < State.Config.MinLapsForHighTierBuildings ||
+                State.RoundNumber < State.Config.MinRoundForHighTierBuildings)
+            {
+                Result.Status = EBuildStatus::HighTierLockedOnFirstRound;
+                return Result;
+            }
+        }
+
+        const bool bNeedsFullGroup =
+            (TargetTier >= EBuildingTier::Complex && State.Config.bRequireFullGroupForHighTierBuildings) ||
+            (TargetTier < EBuildingTier::Complex && State.Config.bRequireFullGroupForBasicBuildings);
+        if (bNeedsFullGroup && !OwnsFullColorGroup(State, PlayerId, Tile.GroupId, Tiles))
+        {
+            Result.Status = EBuildStatus::RequiresFullGroup;
+            return Result;
+        }
+
+        // Dengeli yapılaşma kuralı: aynı renk grubundaki sahibi olunan arsalar arasında en fazla 1 seviye fark.
+        int MinSiblingTier = static_cast<int>(EBuildingTier::Skyscraper);
+        for (std::size_t Other = 0; Other < Tiles.size(); ++Other)
+        {
+            if (Tiles[Other].Kind == ETileKind::Property &&
+                Tiles[Other].GroupId == Tile.GroupId &&
+                State.Owners[Other] == PlayerId)
+            {
+                const int OtherTier = static_cast<int>(State.BuildingTiers[Other]);
+                if (OtherTier < MinSiblingTier)
+                {
+                    MinSiblingTier = OtherTier;
+                }
+            }
+        }
+        if (static_cast<int>(TargetTier) > MinSiblingTier + 1)
+        {
+            Result.Status = EBuildStatus::ViolatesEvenBuildingRule;
+            return Result;
+        }
+
+        const int Cost = GetBuildingUpgradeCost(ComputeBuildingPriceSchedule(Tile), TargetTier);
+        if (Cost <= 0)
+        {
+            Result.Status = EBuildStatus::NotBuildableTile;
+            return Result;
+        }
+        if (Player->Balance < Cost)
+        {
+            Result.Status = EBuildStatus::InsufficientFunds;
+            return Result;
+        }
+
+        Player->Balance -= Cost;
+        State.BuildingTiers[Slot] = TargetTier;
+        State.InvestedBuildingCost[Slot] = SafeAddInt(State.InvestedBuildingCost[Slot], Cost);
+
+        Result.Status = EBuildStatus::Success;
+        Result.NewTier = TargetTier;
+        Result.CostPaid = Cost;
+        Result.BalanceAfter = Player->Balance;
+        return Result;
+    }
+
+    [[nodiscard]] inline FBuildResult TryUpgradeProperty(
+        FMonopolyGameState& State,
+        int PlayerId,
+        int TileIndex,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles) noexcept
+    {
+        if (TileIndex >= 0 && TileIndex < TileCount)
+        {
+            const auto Current = State.BuildingTiers[static_cast<std::size_t>(TileIndex)];
+            if (Current == EBuildingTier::Skyscraper)
+            {
+                return TryUpgradeProperty(State, PlayerId, TileIndex, EBuildingTier::Skyscraper, Tiles);
+            }
+            const auto Next = static_cast<EBuildingTier>(static_cast<std::uint8_t>(Current) + 1);
+            return TryUpgradeProperty(State, PlayerId, TileIndex, Next, Tiles);
+        }
+        return TryUpgradeProperty(State, PlayerId, TileIndex, EBuildingTier::House, Tiles);
+    }
+
+    [[nodiscard]] inline FCardResolution DrawAndApplyCard(
+        FMonopolyGameState& State,
+        int PlayerId,
+        ECardDeck Deck,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles) noexcept
+    {
+        FCardResolution Res{};
+        Res.Deck = Deck;
+
+        if (State.bFinished)
+        {
+            return Res;
+        }
+        FMonopolyPlayer* Player = FindMonopolyPlayerMutable(State, PlayerId);
+        if (Player == nullptr || Player->bBankrupt || Player->bDisconnected)
+        {
+            return Res;
+        }
+
+        const FCardDefinition& Card = (Deck == ECardDeck::Chance)
+            ? DefaultChanceCards[State.NextChanceIndex++ % DefaultChanceCards.size()]
+            : DefaultCommunityCards[State.NextCommunityIndex++ % DefaultCommunityCards.size()];
+
+        Res.bApplied = true;
+        Res.CardId = Card.CardId;
+        Res.Title = Card.Title;
+        Res.NewTileIndex = Player->TileIndex;
+
+        switch (Card.Effect)
+        {
+        case ECardEffectType::AdvanceToTile:
+        {
+            const int Target = WrapTileIndex(Card.PrimaryValue);
+            const bool bWrapped = (Target < Player->TileIndex);
+            Player->TileIndex = Target;
+            Res.NewTileIndex = Target;
+            if (Card.bGrantStartBonus && bWrapped)
+            {
+                Player->Balance = SafeAddInt(Player->Balance, State.Config.StartBonus);
+                ++Player->CompletedLaps;
+                Res.bPassedStart = true;
+                Res.CashDeltaNet = State.Config.StartBonus;
+            }
+            break;
+        }
+        case ECardEffectType::AdvanceToNearestGroup:
+        {
+            const int Target = FindNearestTileInGroup(Player->TileIndex, Card.PrimaryValue, Tiles);
+            if (Target >= 0)
+            {
+                const bool bWrapped = (Target < Player->TileIndex);
+                Player->TileIndex = Target;
+                Res.NewTileIndex = Target;
+                if (Card.bGrantStartBonus && bWrapped)
+                {
+                    Player->Balance = SafeAddInt(Player->Balance, State.Config.StartBonus);
+                    ++Player->CompletedLaps;
+                    Res.bPassedStart = true;
+                    Res.CashDeltaNet = State.Config.StartBonus;
+                }
+            }
+            break;
+        }
+        case ECardEffectType::MoveSteps:
+        {
+            const int Target = WrapTileIndex(Player->TileIndex + Card.PrimaryValue);
+            Player->TileIndex = Target;
+            Res.NewTileIndex = Target;
+            break;
+        }
+        case ECardEffectType::GoToJail:
+            SendPlayerToJail(State, *Player);
+            Res.NewTileIndex = MonopolyJailTileIndex;
+            Res.bSentToJail = true;
+            break;
+        case ECardEffectType::GetOutOfJailFree:
+            if (Player->FreeJailCards < (std::numeric_limits<int>::max)())
+            {
+                ++Player->FreeJailCards;
+            }
+            Res.bGrantedJailCard = true;
+            break;
+        case ECardEffectType::CashDelta:
+            if (Card.PrimaryValue >= 0)
+            {
+                Player->Balance = SafeAddInt(Player->Balance, Card.PrimaryValue);
+                Res.CashDeltaNet = Card.PrimaryValue;
+            }
+            else
+            {
+                int Ded = 0;
+                int Cred = 0;
+                bool Bankrupt = false;
+                const int Cost = (Card.PrimaryValue == (std::numeric_limits<int>::min)())
+                    ? (std::numeric_limits<int>::max)()
+                    : -Card.PrimaryValue;
+                ChargeMonopolyPlayer(State, *Player, Cost, nullptr, Ded, Cred, Bankrupt);
+                Res.CashDeltaNet = -Ded;
+                Res.bBankrupted = Bankrupt;
+            }
+            break;
+        case ECardEffectType::CollectFromEachPlayer:
+        {
+            int TotalCollected = 0;
+            for (auto& Other : State.Players)
+            {
+                if (Other.PlayerId == PlayerId || Other.bBankrupt || Other.bDisconnected)
+                {
+                    continue;
+                }
+                int Ded = 0;
+                int Cred = 0;
+                bool OtherBankrupt = false;
+                ChargeMonopolyPlayer(State, Other, Card.PrimaryValue, Player, Ded, Cred, OtherBankrupt);
+                TotalCollected = SafeAddInt(TotalCollected, Cred);
+            }
+            Res.CashDeltaNet = TotalCollected;
+            break;
+        }
+        case ECardEffectType::PayEachPlayer:
+        {
+            int TotalPaid = 0;
+            for (auto& Other : State.Players)
+            {
+                if (Player->bBankrupt)
+                {
+                    break;
+                }
+                if (Other.PlayerId == PlayerId || Other.bBankrupt || Other.bDisconnected)
+                {
+                    continue;
+                }
+                int Ded = 0;
+                int Cred = 0;
+                bool SelfBankrupt = false;
+                ChargeMonopolyPlayer(State, *Player, Card.PrimaryValue, &Other, Ded, Cred, SelfBankrupt);
+                TotalPaid = SafeAddInt(TotalPaid, Ded);
+                if (SelfBankrupt)
+                {
+                    Res.bBankrupted = true;
+                }
+            }
+            Res.CashDeltaNet = -TotalPaid;
+            break;
+        }
+        case ECardEffectType::MaintenancePerBuilding:
+        {
+            std::int64_t TotalCost = 0;
+            for (std::size_t Slot = 0; Slot < State.Owners.size(); ++Slot)
+            {
+                if (State.Owners[Slot] != PlayerId)
+                {
+                    continue;
+                }
+                switch (State.BuildingTiers[Slot])
+                {
+                case EBuildingTier::House:
+                    TotalCost += static_cast<std::int64_t>(Card.PrimaryValue);
+                    break;
+                case EBuildingTier::Apartment:
+                    TotalCost += static_cast<std::int64_t>(Card.SecondaryValue);
+                    break;
+                case EBuildingTier::Complex:
+                    TotalCost += static_cast<std::int64_t>(Card.TertiaryValue);
+                    break;
+                case EBuildingTier::Skyscraper:
+                    TotalCost += static_cast<std::int64_t>(Card.QuaternaryValue);
+                    break;
+                case EBuildingTier::Land:
+                    break;
+                }
+            }
+            int Ded = 0;
+            int Cred = 0;
+            bool Bankrupt = false;
+            ChargeMonopolyPlayer(State, *Player, ClampInt64ToInt(TotalCost), nullptr, Ded, Cred, Bankrupt);
+            Res.CashDeltaNet = -Ded;
+            Res.bBankrupted = Bankrupt;
+            break;
+        }
+        }
+
+        return Res;
+    }
+
+    [[nodiscard]] inline FMonopolyTurnResult ProcessMonopolyTurn(
+        FMonopolyGameState& State,
+        const FMonopolyTurnInput& Input,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles) noexcept
+    {
+        FMonopolyTurnResult Result{};
+        if (State.bFinished)
+        {
+            Result.RejectionReason = "Oyun sona erdi.";
+            return Result;
+        }
+        if (State.ActivePlayerSlot < 0 ||
+            static_cast<std::size_t>(State.ActivePlayerSlot) >= State.Players.size())
+        {
+            Result.RejectionReason = "Geçersiz aktif oyuncu.";
+            return Result;
+        }
+
+        FMonopolyPlayer& Active = State.Players[static_cast<std::size_t>(State.ActivePlayerSlot)];
+        if (Active.PlayerId != Input.PlayerId || Active.bBankrupt || Active.bDisconnected)
+        {
+            Result.RejectionReason = "Sıra bu oyuncuda değil.";
+            return Result;
+        }
+
+        if (Input.bDisconnectBeforeTurn)
+        {
+            Active.bDisconnected = true;
+            Active.ConsecutiveDoubles = 0;
+            ReleaseMonopolyPlayerProperties(State, Active.PlayerId);
+            ++State.CompletedTurns;
+            Result.bAccepted = true;
+            Result.NewTileIndex = Active.TileIndex;
+            Result.BalanceAfter = Active.Balance;
+            EvaluateMonopolyGameEnd(State, Tiles);
+            if (!State.bFinished)
+            {
+                AdvanceMonopolyActiveSlot(State);
+                EvaluateMonopolyGameEnd(State, Tiles);
+            }
+            return Result;
+        }
+
+        if (!IsValidDiceRoll(Input.Roll))
+        {
+            Result.RejectionReason = "Geçersiz zar.";
+            return Result;
+        }
+
+        const bool bIsDouble = (Input.Roll.First == Input.Roll.Second);
+        bool bEscapedFromJailThisTurn = false;
+
+        if (Active.bInJail)
+        {
+            if (Input.JailAction == EJailEscapeAction::UseFreeJailCard && Active.FreeJailCards > 0)
+            {
+                --Active.FreeJailCards;
+                Active.bInJail = false;
+                Active.JailTurnsLeft = 0;
+                bEscapedFromJailThisTurn = true;
+                Result.bEscapedJail = true;
+            }
+            else if (Input.JailAction == EJailEscapeAction::PayBail &&
+                     Active.Balance >= State.Config.JailBailFee)
+            {
+                Active.Balance -= State.Config.JailBailFee;
+                Result.AmountDeducted = SafeAddInt(Result.AmountDeducted, State.Config.JailBailFee);
+                Active.bInJail = false;
+                Active.JailTurnsLeft = 0;
+                bEscapedFromJailThisTurn = true;
+                Result.bEscapedJail = true;
+            }
+            else if (bIsDouble)
+            {
+                Active.bInJail = false;
+                Active.JailTurnsLeft = 0;
+                bEscapedFromJailThisTurn = true;
+                Result.bEscapedJail = true;
+            }
+            else
+            {
+                --Active.JailTurnsLeft;
+                if (Active.JailTurnsLeft <= 0)
+                {
+                    int Ded = 0;
+                    int Cred = 0;
+                    bool Bankrupt = false;
+                    ChargeMonopolyPlayer(State, Active, State.Config.JailBailFee, nullptr, Ded, Cred, Bankrupt);
+                    Result.AmountDeducted = SafeAddInt(Result.AmountDeducted, Ded);
+                    if (Bankrupt)
+                    {
+                        Active.bInJail = false;
+                        Active.JailTurnsLeft = 0;
+                        Result.bAccepted = true;
+                        Result.bBankrupted = true;
+                        Result.NewTileIndex = Active.TileIndex;
+                        Result.BalanceAfter = Active.Balance;
+                        ++State.CompletedTurns;
+                        EvaluateMonopolyGameEnd(State, Tiles);
+                        if (!State.bFinished)
+                        {
+                            AdvanceMonopolyActiveSlot(State);
+                            EvaluateMonopolyGameEnd(State, Tiles);
+                        }
+                        return Result;
+                    }
+                    Active.bInJail = false;
+                    Active.JailTurnsLeft = 0;
+                    bEscapedFromJailThisTurn = true;
+                    Result.bEscapedJail = true;
+                }
+                else
+                {
+                    Result.bAccepted = true;
+                    Result.bStayedInJail = true;
+                    Result.NewTileIndex = Active.TileIndex;
+                    Result.BalanceAfter = Active.Balance;
+                    ++State.CompletedTurns;
+                    AdvanceMonopolyActiveSlot(State);
+                    EvaluateMonopolyGameEnd(State, Tiles);
+                    return Result;
+                }
+            }
+        }
+        else if (bIsDouble)
+        {
+            ++Active.ConsecutiveDoubles;
+            if (Active.ConsecutiveDoubles >= State.Config.MaxConsecutiveDoubles)
+            {
+                SendPlayerToJail(State, Active);
+                Result.bAccepted = true;
+                Result.bSentToJail = true;
+                Result.NewTileIndex = MonopolyJailTileIndex;
+                Result.BalanceAfter = Active.Balance;
+                ++State.CompletedTurns;
+                AdvanceMonopolyActiveSlot(State);
+                EvaluateMonopolyGameEnd(State, Tiles);
+                return Result;
+            }
+        }
+        else
+        {
+            Active.ConsecutiveDoubles = 0;
+        }
+
+        const auto MoveOpt = AdvanceTileIndex(Active.TileIndex, Input.Roll);
+        if (!MoveOpt)
+        {
+            Result.RejectionReason = "Hareket hesaplanamadı.";
+            return Result;
+        }
+
+        Active.TileIndex = MoveOpt->NewIndex;
+        Result.bAccepted = true;
+        Result.NewTileIndex = MoveOpt->NewIndex;
+        if (MoveOpt->bPassedStart)
+        {
+            Active.Balance = SafeAddInt(Active.Balance, State.Config.StartBonus);
+            ++Active.CompletedLaps;
+            Result.bPassedStart = true;
+            Result.AmountCredited = SafeAddInt(Result.AmountCredited, State.Config.StartBonus);
+        }
+
+        // Resolve destination tile (bounded chain so card movements like -3 or nearest airport settle properly).
+        for (int Chain = 0; Chain < 3; ++Chain)
+        {
+            const auto Slot = static_cast<std::size_t>(Active.TileIndex);
+            const auto& Tile = Tiles[Slot];
+            bool bMovedByCard = false;
+
+            switch (Tile.Kind)
+            {
+            case ETileKind::Property:
+            {
+                const int OwnerId = State.Owners[Slot];
+                if (OwnerId == UnownedTile)
+                {
+                    if (Input.bWantsToBuy && Active.Balance >= Tile.PurchasePrice)
+                    {
+                        Active.Balance -= Tile.PurchasePrice;
+                        State.Owners[Slot] = Active.PlayerId;
+                        State.BuildingTiers[Slot] = EBuildingTier::Land;
+                        State.InvestedBuildingCost[Slot] = 0;
+                        Result.bBoughtProperty = true;
+                        Result.AmountDeducted = SafeAddInt(Result.AmountDeducted, Tile.PurchasePrice);
+                    }
+                }
+                else if (OwnerId != Active.PlayerId)
+                {
+                    const int Rent = ComputeTileRent(State, Active.TileIndex, Tiles);
+                    FMonopolyPlayer* Owner = FindMonopolyPlayerMutable(State, OwnerId);
+                    if (Rent > 0 && Owner != nullptr && !Owner->bBankrupt && !Owner->bDisconnected)
+                    {
+                        int Ded = 0;
+                        int Cred = 0;
+                        bool Bankrupt = false;
+                        ChargeMonopolyPlayer(State, Active, Rent, Owner, Ded, Cred, Bankrupt);
+                        Result.bPaidRent = (Ded > 0);
+                        Result.AmountDeducted = SafeAddInt(Result.AmountDeducted, Ded);
+                        Result.bBankrupted = Bankrupt;
+                    }
+                }
+                break;
+            }
+            case ETileKind::Tax:
+            {
+                const int DueTaxAmount = (Active.TileIndex == LuxuryTaxTileIndex)
+                    ? State.Config.LuxuryTax
+                    : State.Config.IncomeTax;
+                int Ded = 0;
+                int Cred = 0;
+                bool Bankrupt = false;
+                ChargeMonopolyPlayer(State, Active, DueTaxAmount, nullptr, Ded, Cred, Bankrupt);
+                Result.bPaidTax = (Ded > 0);
+                Result.AmountDeducted = SafeAddInt(Result.AmountDeducted, Ded);
+                Result.bBankrupted = Bankrupt;
+                break;
+            }
+            case ETileKind::Chance:
+            case ETileKind::Community:
+            {
+                const int BeforeCardTile = Active.TileIndex;
+                const ECardDeck Deck = (Tile.Kind == ETileKind::Chance)
+                    ? ECardDeck::Chance
+                    : ECardDeck::Community;
+                const auto CardRes = DrawAndApplyCard(State, Active.PlayerId, Deck, Tiles);
+                Result.DrawnCard = CardRes;
+                Result.NewTileIndex = Active.TileIndex;
+                Result.bSentToJail = CardRes.bSentToJail;
+                Result.bBankrupted = CardRes.bBankrupted;
+                if (CardRes.bPassedStart)
+                {
+                    Result.bPassedStart = true;
+                }
+                if (CardRes.CashDeltaNet > 0)
+                {
+                    Result.AmountCredited = SafeAddInt(Result.AmountCredited, CardRes.CashDeltaNet);
+                }
+                else if (CardRes.CashDeltaNet < 0)
+                {
+                    const int Loss = (CardRes.CashDeltaNet == (std::numeric_limits<int>::min)())
+                        ? (std::numeric_limits<int>::max)()
+                        : -CardRes.CashDeltaNet;
+                    Result.AmountDeducted = SafeAddInt(Result.AmountDeducted, Loss);
+                }
+                if (!CardRes.bSentToJail && !CardRes.bBankrupted && Active.TileIndex != BeforeCardTile)
+                {
+                    bMovedByCard = true;
+                }
+                break;
+            }
+            case ETileKind::GoToPenalty:
+                SendPlayerToJail(State, Active);
+                Result.NewTileIndex = MonopolyJailTileIndex;
+                Result.bSentToJail = true;
+                break;
+            case ETileKind::Start:
+            case ETileKind::FreeParking:
+            case ETileKind::PenaltyZone:
+                break;
+            }
+
+            if (!bMovedByCard)
+            {
+                break;
+            }
+        }
+
+        Result.BalanceAfter = Active.Balance;
+        ++State.CompletedTurns;
+
+        EvaluateMonopolyGameEnd(State, Tiles);
+        if (!State.bFinished)
+        {
+            const bool bGrantBonusTurn =
+                bIsDouble && !bEscapedFromJailThisTurn && !Result.bSentToJail && !Result.bBankrupted;
+            if (bGrantBonusTurn)
+            {
+                Result.bBonusTurn = true;
+            }
+            else
+            {
+                AdvanceMonopolyActiveSlot(State);
+                EvaluateMonopolyGameEnd(State, Tiles);
+            }
+        }
+
+        return Result;
+    }
+
+    [[nodiscard]] inline FEndGameScreenState BuildMonopolyEndGameScreen(
+        const FMonopolyGameState& State,
+        const std::array<FTileDefinition, TileCount>& Tiles = DefaultBoardTiles)
+    {
+        EEndGameReasonUi UiReason = EEndGameReasonUi::Ongoing;
+        if (State.bFinished)
+        {
+            UiReason = (State.EndReason == EGameEndReason::MaxRoundsReached)
+                ? EEndGameReasonUi::MaxRoundsReached
+                : EEndGameReasonUi::LastPlayerStanding;
+        }
+
+        std::vector<FPlayerStandingUi> Standings;
+        Standings.reserve(State.Players.size());
+        for (const auto& Player : State.Players)
+        {
+            const std::int64_t Worth64 = ComputeMonopolyNetWorth64(State, Player.PlayerId, Tiles);
+            const std::int64_t PropertyValue64 = Worth64 - static_cast<std::int64_t>(Player.Balance);
+            Standings.push_back(FPlayerStandingUi{
+                Player.PlayerId,
+                Player.Name,
+                Player.Balance,
+                ClampInt64ToInt(PropertyValue64),
+                0,
+                Player.bBankrupt,
+                Player.bDisconnected,
+                0
+            });
+        }
+        return BuildEndGameScreen(UiReason, Standings);
+    }
+}
