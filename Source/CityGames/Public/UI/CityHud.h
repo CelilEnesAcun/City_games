@@ -7,6 +7,7 @@
 #include "CityHud.generated.h"
 
 class UTexture2D;
+class ACityPlayerController;
 
 UENUM(BlueprintType)
 enum class ECityCardModalKind : uint8
@@ -341,6 +342,23 @@ public:
     bool MatchesEndScreenState(const ACityHud* Other) const;
 
 private:
+    TMap<FName, TFunction<void(ACityPlayerController&)>> ContextActions;
+    FCityMonopolyTradeOffer TradeDraft;
+    bool bTradeComposerOpen = false;
+    int32 TradeTileCursor[2]{INDEX_NONE, INDEX_NONE};
+    bool bOwnedAssetsOpen = false;
+    int32 ManagedTileIndex = INDEX_NONE;
+    int32 InspectedTileIndex = INDEX_NONE;
+    bool bShowMatchAnalytics = false;
+    int32 DiceHistogram[13]{};
+    int64 ObservedRent = 0;
+    int64 ObservedTax = 0;
+    int64 ObservedTiles = 0;
+    int32 ObservedBuildings = 0;
+    int32 ObservedLargestRent = 0;
+    int32 ObservedRentPayer = INDEX_NONE;
+    int32 ObservedRentReceiver = INDEX_NONE;
+
     CityGames::FToastQueue SharedToastQueue;
     CityGames::FEventCardModal SharedEventCard;
 

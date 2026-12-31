@@ -888,6 +888,17 @@ void ACityHud::CloseCardModal()
 
 void ACityHud::ResetTransientHudObservers()
 {
+    TradeDraft = {};
+    bTradeComposerOpen = false;
+    TradeTileCursor[0] = TradeTileCursor[1] = INDEX_NONE;
+    bOwnedAssetsOpen = false;
+    ManagedTileIndex = INDEX_NONE;
+    InspectedTileIndex = INDEX_NONE;
+    bShowMatchAnalytics = false;
+    FMemory::Memzero(DiceHistogram);
+    ObservedRent = ObservedTax = ObservedTiles = 0;
+    ObservedBuildings = ObservedLargestRent = 0;
+    ObservedRentPayer = ObservedRentReceiver = INDEX_NONE;
     CloseCardModal();
     SharedToastQueue.Clear();
     ActiveToasts.Empty();
@@ -1124,6 +1135,16 @@ bool ACityHud::HandleHudButtonClick(FName BoxName)
         return true;
     };
 
+    if (const auto* Action = ContextActions.Find(BoxName))
+    {
+        if (!TryAcquireMonopolyRpcSlot())
+        {
+            return false;
+        }
+        (*Action)(*Controller);
+        return true;
+    }
+
     if (BoxName == HitBoxRollDice)
     {
         return Controller->TriggerRollAction();
@@ -1315,12 +1336,21 @@ void ACityHud::SyncFromGameState()
                 PushToastNotification(Ev.Message.IsEmpty() ? TEXT("Mülk satın alındı") : Ev.Message, ECityToastKind::Info, 3.4);
                 break;
             case ECityMonopolyVisualEventKind::BuildingConstructed:
+                ++ObservedBuildings;
                 PushToastNotification(Ev.Message.IsEmpty() ? TEXT("Bina inşa edildi") : Ev.Message, ECityToastKind::Info, 3.4);
                 break;
             case ECityMonopolyVisualEventKind::RentPaid:
+                ObservedRent += Ev.Amount;
+                if (Ev.Amount > ObservedLargestRent)
+                {
+                    ObservedLargestRent = Ev.Amount;
+                    ObservedRentPayer = Ev.PrimaryPlayerId;
+                    ObservedRentReceiver = Ev.SecondaryPlayerId;
+                }
                 PushToastNotification(FString::Printf(TEXT("Kira ödendi: -%d TL"), Ev.Amount), ECityToastKind::Rent, 3.6);
                 break;
             case ECityMonopolyVisualEventKind::TaxPaid:
+                ObservedTax += Ev.Amount;
                 PushToastNotification(FString::Printf(TEXT("Vergi: -%d TL"), Ev.Amount), ECityToastKind::Tax, 3.6);
                 break;
             case ECityMonopolyVisualEventKind::PassedStart:
@@ -1328,6 +1358,13 @@ void ACityHud::SyncFromGameState()
                 break;
             case ECityMonopolyVisualEventKind::PlayerJailed:
                 PushToastNotification(TEXT("Hapse gönderildi!"), ECityToastKind::Jail, 3.6);
+                break;
+            case ECityMonopolyVisualEventKind::PawnMoved:
+                ObservedTiles += FMath::Abs(static_cast<int64>(Ev.Amount));
+                if (Ev.Amount >= 2 && Ev.Amount <= 12)
+                {
+                    ++DiceHistogram[Ev.Amount];
+                }
                 break;
             default:
                 break;
@@ -1492,6 +1529,7 @@ void ACityHud::ApplyMonopolySnapshot(const FCityMonopolyHudSnapshot& Snapshot)
     {
         FCityPlayerSummary S;
         S.PlayerId = P.PlayerId;
+        S.PlayerNumber = P.PlayerNumber;
         S.DisplayName = P.DisplayName;
         S.TileIndex = P.TileIndex;
         S.Balance = P.Balance;
@@ -1524,6 +1562,22 @@ void ACityHud::ApplyMonopolySnapshot(const FCityMonopolyHudSnapshot& Snapshot)
 
     if (Snapshot.Phase == ECityMatchPhase::Finished)
     {
+        SortedStandings.StableSort([Winner = Snapshot.WinnerPlayerId](const FCityPlayerSummary& A, const FCityPlayerSummary& B)
+        {
+            if ((A.PlayerId == Winner) != (B.PlayerId == Winner))
+            {
+                return A.PlayerId == Winner;
+            }
+            if (A.NetWorth != B.NetWorth)
+            {
+                return A.NetWorth > B.NetWorth;
+            }
+            if (A.OwnedPropertyCount != B.OwnedPropertyCount)
+            {
+                return A.OwnedPropertyCount > B.OwnedPropertyCount;
+            }
+            return A.PlayerNumber < B.PlayerNumber;
+        });
         bShowEndScreen = true;
         bReturnToMenuEnabled = true;
         WinnerPlayerId = Snapshot.WinnerPlayerId;
@@ -1541,6 +1595,7 @@ void ACityHud::ApplyMonopolySnapshot(const FCityMonopolyHudSnapshot& Snapshot)
 void ACityHud::DrawHUD()
 {
     Super::DrawHUD();
+    ContextActions.Reset();
 
     if (!Canvas)
     {
@@ -1709,7 +1764,9 @@ void ACityHud::DrawHUD()
                 const double Width = FMath::Min(260.0, W * 0.42);
                 const double BelowBoard = Zones.BoardOuter.Y + Zones.BoardOuter.Height + 6.0;
                 const double Top = bNarrowLayout ? FMath::Min(BelowBoard, H - 80.0) : H - 92.0;
-                const CityGames::FRect2D Prompt{(W - Width) * 0.5, Top, Width, 74.0};
+                const bool bUseSideSlot = !bNarrowLayout && H <= 800;
+                const double X = bUseSideSlot ? FMath::Max(12.0, W * 0.40 - Width) : (W - Width) * 0.5;
+                const CityGames::FRect2D Prompt{X, Top, Width, 74.0};
                 DrawCreamCardFrame(Canvas, Prompt, SrgbLinear(34, 102, 101), 31.0);
                 if (UTexture2D* RollIcon = GetOrLoadUiIcon(TEXT("icon_prompt_roll_dice.png")))
                 {
@@ -1728,6 +1785,40 @@ void ACityHud::DrawHUD()
     const bool bMonopolyAuction = ActiveMonopolySnapshot.bActive && ActiveMonopolySnapshot.SubPhase == ECityMonopolySubPhase::AwaitingAuctionBids;
     const bool bMonopolyDebt = ActiveMonopolySnapshot.bActive && ActiveMonopolySnapshot.SubPhase == ECityMonopolySubPhase::AwaitingDebtLiquidation;
     const bool bMonopolyPostMove = ActiveMonopolySnapshot.bActive && ActiveMonopolySnapshot.SubPhase == ECityMonopolySubPhase::PostMoveManagement;
+    const auto& Snapshot = ActiveMonopolySnapshot;
+    const auto& Actions = Snapshot.LocalActions;
+    const auto FindPlayer = [&Snapshot](int32 Id)
+    {
+        return Snapshot.Players.FindByPredicate([Id](const FCityMonopolyPlayerState& P) { return P.PlayerId == Id; });
+    };
+    const auto FindTile = [&Snapshot](int32 Id)
+    {
+        return Snapshot.Tiles.FindByPredicate([Id](const FCityMonopolyTileState& T) { return T.TileIndex == Id; });
+    };
+    const auto PlayerName = [FindPlayer](int32 Id)
+    {
+        const auto* Player = FindPlayer(Id);
+        return Player ? Player->DisplayName : FString(TEXT("—"));
+    };
+    const auto* Local = FindPlayer(LocalPlayerId);
+    const auto* PendingTrade = State && Snapshot.bActive && Snapshot.Phase == ECityMatchPhase::InGame &&
+        State->PendingMonopolyTrade.bActive ? &State->PendingMonopolyTrade.Offer : nullptr;
+    const bool bShowTrade = PendingTrade
+        ? PendingTrade->FromPlayerId == LocalPlayerId || PendingTrade->ToPlayerId == LocalPlayerId
+        : bTradeComposerOpen && bMonopolyPostMove && Actions.bCanManageAssets;
+    const bool bShowJail = Local && Local->bInJail && Snapshot.Phase == ECityMatchPhase::InGame &&
+        Snapshot.SubPhase == ECityMonopolySubPhase::WaitingForRoll && LocalPlayerId == ActivePlayerId;
+    const auto ContextButton = [&](const TCHAR* Id, const CityGames::FRect2D& Rect, const FString& Label,
+        bool bEnabled, TFunction<void(ACityPlayerController&)> Action)
+    {
+        const FName Name(Id);
+        if (bEnabled)
+        {
+            ContextActions.Add(Name, MoveTemp(Action));
+        }
+        DrawButton(this, Canvas, Font, Name, Rect, Label, bEnabled, HoveredHitBoxName == Name,
+            SrgbLinear(37, 103, 104), SrgbLinear(107, 166, 160));
+    };
     const bool bExtraCardModalOpen = !bShowEndScreen && !bPurchaseModalOpen &&
         (ActiveCardModel.Kind == ECityCardModalKind::Upgrade ||
          ActiveCardModel.Kind == ECityCardModalKind::SellMortgage ||
@@ -1756,17 +1847,61 @@ void ACityHud::DrawHUD()
         {
             DrawPanelText(Canvas, Font, BannerMessage, DarkInk, EndRect.X + EndPad, InfoTop, EndRect.Width - EndPad * 2.0, RetBtnBox.Min.Y - 4.0);
         }
+        const FCityPlayerSummary* Winner = SortedStandings.FindByPredicate([this](const FCityPlayerSummary& P)
+        {
+            return P.PlayerId == WinnerPlayerId;
+        });
         DrawPanelText(
             Canvas,
             Font,
-            WinnerPlayerId >= 0 ? FString::Printf(TEXT("Kazanan: Oyuncu ID %d"), WinnerPlayerId) : TEXT("Kazanan yok"),
+            Winner ? FString::Printf(TEXT("Kazanan: %s"), *Winner->DisplayName) : TEXT("Kazanan yok"),
             GoldInk,
             EndRect.X + EndPad,
             bShortView ? InfoTop : (InfoTop + EndHeaderStep),
             EndRect.Width - EndPad * 2.0,
             RetBtnBox.Min.Y - 4.0);
 
-        for (int32 Index = 0; Index < SortedStandings.Num() && Index < RowBoxes.Num(); ++Index)
+        if (Snapshot.bActive)
+        {
+            const CityGames::FRect2D Tab{EndRect.X + EndRect.Width - 120.0, EndRect.Y + 5.0, 112.0, 24.0};
+            ContextButton(TEXT("CityHud_EndAnalytics"), Tab, bShowMatchAnalytics ? TEXT("Sıralama") : TEXT("İstatistikler"), true,
+                [this](ACityPlayerController&) { bShowMatchAnalytics = !bShowMatchAnalytics; });
+        }
+        if (Snapshot.bActive && bShowMatchAnalytics && !RowBoxes.IsEmpty())
+        {
+            const double X = EndRect.X + EndPad;
+            const double Y = RowBoxes[0].Min.Y;
+            const double Width = EndRect.Width - EndPad * 2.0;
+            const double Bottom = RetBtnBox.Min.Y - 4.0;
+            DrawPanelText(Canvas, Font, TEXT("Bu oturumda gözlenen olaylar"), DarkInk, X, Y, Width, Bottom);
+            DrawPanelText(Canvas, Font, FString::Printf(TEXT("Kira %lld TL  ·  Vergi %lld TL  ·  Bina %d  ·  Hareket %lld kare"),
+                ObservedRent, ObservedTax, ObservedBuildings, ObservedTiles), DarkInk, X, Y + 20.0, Width, Bottom);
+            if (ObservedLargestRent > 0)
+            {
+                DrawPanelText(Canvas, Font, FString::Printf(TEXT("En yüksek kira: %s → %s · %d TL"),
+                    *PlayerName(ObservedRentPayer), *PlayerName(ObservedRentReceiver), ObservedLargestRent), DarkInk, X, Y + 40.0, Width, Bottom);
+            }
+            int32 MaxCount = 1;
+            for (int32 Die = 2; Die <= 12; ++Die)
+            {
+                MaxCount = FMath::Max(MaxCount, DiceHistogram[Die]);
+            }
+            const double BarWidth = Width / 11.0;
+            const double BarTop = Y + 61.0;
+            const double BarHeight = FMath::Clamp(Bottom - BarTop - 30.0, 0.0, 100.0);
+            for (int32 Die = 2; Die <= 12; ++Die)
+            {
+                const double BarX = X + (Die - 2) * BarWidth;
+                const double Height = BarHeight * DiceHistogram[Die] / MaxCount;
+                if (Height > 0.0)
+                {
+                    FillSolidRect(Canvas, BarX + 3.0, BarTop + BarHeight - Height, BarWidth - 6.0, Height, SrgbLinear(37, 103, 104));
+                }
+                DrawPanelText(Canvas, Font, FString::Printf(TEXT("%d:%d"), Die, DiceHistogram[Die]), DarkInk,
+                    BarX + 2.0, BarTop + BarHeight + 3.0, BarWidth - 3.0, Bottom);
+            }
+        }
+        for (int32 Index = 0; (!Snapshot.bActive || !bShowMatchAnalytics) && Index < SortedStandings.Num() && Index < RowBoxes.Num(); ++Index)
         {
             const CityGames::FRect2D RowR = FromBox2D(RowBoxes[Index]);
             const FLinearColor RowBg = (Index == 0) ? SrgbLinear(248, 232, 178, 240) : ((Index % 2 == 0) ? SrgbLinear(240, 235, 222, 235) : SrgbLinear(248, 244, 234, 235));
@@ -1774,10 +1909,10 @@ void ACityHud::DrawHUD()
             DrawPanelRect(Canvas, RowR, RowBg, RowBorder);
             const FCityPlayerSummary& Player = SortedStandings[Index];
             const FString RowText = FString::Printf(
-                TEXT("#%d %s (ID %d) — Servet: %lld TL"),
+                TEXT("#%d %s · Oyuncu %d — Servet: %lld TL"),
                 Index + 1,
                 *Player.DisplayName,
-                Player.PlayerId,
+                Player.PlayerNumber > 0 ? Player.PlayerNumber : Index + 1,
                 static_cast<long long>(Player.NetWorth));
             DrawPanelText(Canvas, Font, RowText, DarkInk, RowR.X + 8.0, RowR.Y + FMath::Max(1.0, (RowR.Height - 14.0) * 0.5), RowR.Width - 14.0, RowR.Y + RowR.Height);
         }
@@ -1998,6 +2133,143 @@ void ACityHud::DrawHUD()
             DrawButton(this, Canvas, Font, HitBoxCloseCard, { CardRect.X + (CardRect.Width - OkW) * 0.5, BtnY, OkW, BtnH }, TEXT("Tamam"), true, HoveredHitBoxName == HitBoxCloseCard, SrgbLinear(33, 150, 243), SrgbLinear(25, 118, 210));
         }
     }
+    else if (bShowTrade)
+    {
+        const double W = FMath::Min(static_cast<double>(Canvas->SizeX) - 24.0, 580.0);
+        const double H = FMath::Min(static_cast<double>(Canvas->SizeY) - 24.0, 300.0);
+        const CityGames::FRect2D Rect{(Canvas->SizeX - W) * 0.5, (Canvas->SizeY - H) * 0.5, W, H};
+        DrawCreamCardFrame(Canvas, Rect, SrgbLinear(71, 71, 124), 42.0);
+        DrawPanelText(Canvas, Font, TEXT("TAKAS MASASI"), FLinearColor::White, Rect.X + 14.0, Rect.Y + 11.0, W - 28.0, Rect.Y + 42.0);
+        const auto& Offer = PendingTrade ? *PendingTrade : TradeDraft;
+        const double Column = (W - 40.0) * 0.5;
+        const double X[] = { Rect.X + 14.0, Rect.X + W * 0.5 + 6.0 };
+        const double First = Rect.Y + 56.0;
+        const auto Ink = SrgbLinear(34, 42, 56);
+        const auto DrawTradeColumn = [&](int32 Index, int32 PlayerId, int32 Cash, const TArray<int32>& Tiles)
+        {
+            DrawPanelText(Canvas, Font, PlayerName(PlayerId), Ink, X[Index], First, Column, First + 24.0);
+            DrawPanelText(Canvas, Font, FString::Printf(TEXT("Nakit: %d TL"), Cash), Ink, X[Index], First + 25.0, Column, First + 50.0);
+            FString Properties;
+            int64 Value = Cash;
+            for (const int32 TileId : Tiles)
+            {
+                if (const auto* Tile = FindTile(TileId))
+                {
+                    if (!Properties.IsEmpty()) Properties += TEXT(", ");
+                    Properties += Tile->Name;
+                    Value += Tile->PurchasePrice;
+                }
+            }
+            DrawPanelText(Canvas, Font, Properties.IsEmpty() ? TEXT("Mülk yok") : Properties, Ink, X[Index], First + 48.0, Column, First + 72.0);
+            return Value;
+        };
+        const int64 FromValue = DrawTradeColumn(0, Offer.FromPlayerId, Offer.CashFromTo, Offer.OfferedTileIndices);
+        const int64 ToValue = DrawTradeColumn(1, Offer.ToPlayerId, Offer.CashToFrom, Offer.RequestedTileIndices);
+        DrawPanelText(Canvas, Font, FString::Printf(TEXT("Tapu fiyatı + nakit farkı: %+lld TL"), ToValue - FromValue),
+            Ink, X[0], Rect.Y + H - 75.0, W - 28.0, Rect.Y + H - 48.0);
+        const double Footer = Rect.Y + H - 42.0;
+        if (PendingTrade)
+        {
+            const bool bRecipient = PendingTrade->ToPlayerId == LocalPlayerId;
+            if (bRecipient)
+            {
+                ContextButton(TEXT("CityHud_TradeAccept"), {X[0], Footer, Column, 30}, TEXT("Kabul Et"), true,
+                    [](ACityPlayerController& PC) { PC.ServerMonopolyRespondTrade(true); });
+                ContextButton(TEXT("CityHud_TradeReject"), {X[1], Footer, Column, 30}, TEXT("Reddet"), true,
+                    [](ACityPlayerController& PC) { PC.ServerMonopolyRespondTrade(false); });
+            }
+            else
+            {
+                DrawPanelText(Canvas, Font, TEXT("Karşı tarafın onayı bekleniyor"), Ink, X[0], Footer + 5.0, W - 28.0, Rect.Y + H);
+            }
+        }
+        else
+        {
+            const auto* Partner = FindPlayer(Offer.ToPlayerId);
+            TArray<int32> Partners;
+            for (const auto& P : Snapshot.Players)
+            {
+                if (P.PlayerId != LocalPlayerId && !P.bBankrupt && !P.bDisconnected)
+                {
+                    Partners.Add(P.PlayerId);
+                }
+            }
+            const auto DrawEdit = [&](int32 ColumnIndex, int32 PlayerId, int32 Cash, int32 Balance,
+                const TArray<int32>& Selection, bool bSending)
+            {
+                TArray<int32> Owned;
+                for (const auto& Tile : Snapshot.Tiles)
+                {
+                    if (Tile.OwnerPlayerId == PlayerId) Owned.Add(Tile.TileIndex);
+                }
+                const int32 Current = FMath::Max(0, Owned.Find(TradeTileCursor[ColumnIndex]));
+                const int32 Candidate = Owned.IsEmpty() ? INDEX_NONE : Owned[Current];
+                const int32 Next = Owned.IsEmpty() ? INDEX_NONE : Owned[(Current + 1) % Owned.Num()];
+                const double Half = (Column - 4.0) * 0.5;
+                const auto* CandidateTile = FindTile(Candidate);
+                const bool bAlreadySelected = Selection.Contains(Candidate);
+                ContextButton(bSending ? TEXT("CityHud_OfferTile") : TEXT("CityHud_WantTile"), {X[ColumnIndex], First + 75.0, Column - 36.0, 26},
+                    CandidateTile ? (bAlreadySelected ? TEXT("− ") : TEXT("+ ")) + CandidateTile->Name : FString(TEXT("Mülk yok")),
+                    CandidateTile != nullptr, [this, Candidate, bSending](ACityPlayerController&)
+                    {
+                        auto& Tiles = bSending ? TradeDraft.OfferedTileIndices : TradeDraft.RequestedTileIndices;
+                        if (Tiles.RemoveSingle(Candidate) == 0)
+                        {
+                            Tiles.Add(Candidate);
+                        }
+                    });
+                ContextButton(bSending ? TEXT("CityHud_NextOfferTile") : TEXT("CityHud_NextWantTile"),
+                    {X[ColumnIndex] + Column - 32.0, First + 75.0, 32.0, 26}, TEXT("›"), Owned.Num() > 1,
+                    [this, ColumnIndex, Next](ACityPlayerController&) { TradeTileCursor[ColumnIndex] = Next; });
+                ContextButton(bSending ? TEXT("CityHud_OfferCashPlus") : TEXT("CityHud_WantCashPlus"),
+                    {X[ColumnIndex], First + 105.0, Half, 24}, TEXT("+10 TL"), Cash < Balance,
+                    [this, bSending, Cash, Balance](ACityPlayerController&)
+                    {
+                        (bSending ? TradeDraft.CashFromTo : TradeDraft.CashToFrom) = Cash + FMath::Min(10, Balance - Cash);
+                    });
+                ContextButton(bSending ? TEXT("CityHud_OfferCashMinus") : TEXT("CityHud_WantCashMinus"),
+                    {X[ColumnIndex] + Half + 4.0, First + 105.0, Half, 24}, TEXT("−10 TL"), Cash > 0,
+                    [this, bSending, Cash](ACityPlayerController&)
+                    {
+                        (bSending ? TradeDraft.CashFromTo : TradeDraft.CashToFrom) = FMath::Max(0, Cash - 10);
+                    });
+            };
+            DrawEdit(0, LocalPlayerId, Offer.CashFromTo, Local ? Local->Balance : 0, Offer.OfferedTileIndices, true);
+            DrawEdit(1, Offer.ToPlayerId, Offer.CashToFrom, Partner ? Partner->Balance : 0, Offer.RequestedTileIndices, false);
+            const bool bHasTerms = Offer.CashFromTo || Offer.CashToFrom || !Offer.OfferedTileIndices.IsEmpty() || !Offer.RequestedTileIndices.IsEmpty();
+            const int32 NextPartner = Partners.IsEmpty() ? INDEX_NONE : Partners[(Partners.Find(Offer.ToPlayerId) + 1) % Partners.Num()];
+            const double FooterW = (W - 40.0) / 3.0;
+            ContextButton(TEXT("CityHud_NextTradePartner"), {X[0], Footer, FooterW, 30}, TEXT("Oyuncu değiştir"), Partners.Num() > 1,
+                [this, NextPartner](ACityPlayerController&)
+                {
+                    TradeDraft.ToPlayerId = NextPartner;
+                    TradeDraft.RequestedTileIndices.Reset();
+                    TradeDraft.CashToFrom = 0;
+                    TradeTileCursor[1] = INDEX_NONE;
+                });
+            ContextButton(TEXT("CityHud_SendTrade"), {X[0] + FooterW + 6.0, Footer, FooterW, 30}, TEXT("Teklif Gönder"), Partner && bHasTerms,
+                [this, Offer](ACityPlayerController& PC) { PC.ServerMonopolyProposeTrade(Offer); bTradeComposerOpen = false; });
+            ContextButton(TEXT("CityHud_CloseTrade"), {X[0] + (FooterW + 6.0) * 2.0, Footer, FooterW, 30}, TEXT("Vazgeç"), true,
+                [this](ACityPlayerController&) { bTradeComposerOpen = false; });
+        }
+    }
+    else if (bShowJail)
+    {
+        const double W = FMath::Min(static_cast<double>(Canvas->SizeX) - 24.0, 430.0);
+        const CityGames::FRect2D Rect{(Canvas->SizeX - W) * 0.5, (Canvas->SizeY - 146.0) * 0.5, W, 146.0};
+        DrawCreamCardFrame(Canvas, Rect, SrgbLinear(120, 68, 58), 37.0);
+        DrawPanelText(Canvas, Font, TEXT("HAPİSHANE"), FLinearColor::White, Rect.X + 12.0, Rect.Y + 8.0, W - 24.0, Rect.Y + 37.0);
+        DrawPanelText(Canvas, Font, FString::Printf(TEXT("Kalan tur: %d   ·   Çıkış kartı: %d"), Local->JailTurnsLeft, Local->FreeJailCards),
+            SrgbLinear(34, 42, 56), Rect.X + 12.0, Rect.Y + 55.0, W - 24.0, Rect.Y + 85.0);
+        const double ButtonW = (W - 40.0) / 3.0;
+        const double Y = Rect.Y + 102.0;
+        ContextButton(TEXT("CityHud_Bail"), {Rect.X + 12.0, Y, ButtonW, 31}, TEXT("50 TL Kefalet"), Actions.bCanPayJailBail,
+            [](ACityPlayerController& PC) { PC.ServerMonopolyPayJailBail(); });
+        ContextButton(TEXT("CityHud_JailCard"), {Rect.X + 20.0 + ButtonW, Y, ButtonW, 31}, TEXT("Çıkış Kartı"), Actions.bCanUseFreeJailCard,
+            [](ACityPlayerController& PC) { PC.ServerMonopolyUseFreeJailCard(); });
+        ContextButton(TEXT("CityHud_JailRoll"), {Rect.X + 28.0 + 2.0 * ButtonW, Y, ButtonW, 31}, TEXT("Çift Zar Dene"), Actions.bCanRoll,
+            [](ACityPlayerController& PC) { PC.ServerMonopolyRollDice(); });
+    }
     else if (bRentModalOpen || bMonopolyLobby || bMonopolyAuction || bMonopolyDebt || bMonopolyPostMove)
     {
         CityGames::FRect2D ActiveModalRect = Zones.ModalDialogZone;
@@ -2005,7 +2277,7 @@ void ACityHud::DrawHUD()
         {
             ActiveModalRect.Width = FMath::Min(ActiveModalRect.Width, 340.0);
             ActiveModalRect.X = Zones.ModalDialogZone.X + (Zones.ModalDialogZone.Width - ActiveModalRect.Width) * 0.5;
-            ActiveModalRect.Height = LineStep * 2.0 + Pad * 2.5;
+            ActiveModalRect.Height = bOwnedAssetsOpen ? 170.0 : 102.0;
         }
         DrawCreamCardFrame(Canvas, ActiveModalRect, SrgbLinear(39, 96, 108), LineStep + Pad);
         const double ModalMaxW = ActiveModalRect.Width - Pad * 2.0;
@@ -2038,65 +2310,122 @@ void ACityHud::DrawHUD()
         }
         else if (bMonopolyAuction)
         {
-            DrawPanelText(Canvas, Font, TEXT("AÇIK ARTIRMA"), TextAccent, ActiveModalRect.X + Pad, ModalY, ModalMaxW, ModalMaxY);
-            ModalY += LineStep;
-            DrawPanelText(
-                Canvas,
-                Font,
-                FString::Printf(TEXT("Kare #%d | En Yüksek: %d (P%d)"), ActiveMonopolySnapshot.ActiveAuction.TileIndex, ActiveMonopolySnapshot.ActiveAuction.HighestBid, ActiveMonopolySnapshot.ActiveAuction.HighestBidderId),
-                SrgbLinear(34, 42, 56),
-                ActiveModalRect.X + Pad,
-                ModalY,
-                ModalMaxW,
-                ModalMaxY);
-            ModalY += LineStep;
-            DrawPanelText(
-                Canvas,
-                Font,
-                ActiveMonopolySnapshot.LocalActions.bCanBidAuction ? TEXT("[TEKLİF VER] / [ÇEKİL]") : TEXT("Diğer oyuncular teklif veriyor..."),
-                TextAccent,
-                ActiveModalRect.X + Pad,
-                ModalY,
-                ModalMaxW,
-                ModalMaxY);
+            const auto& Auction = Snapshot.ActiveAuction;
+            const auto* Tile = FindTile(Auction.TileIndex);
+            const int32 Floor = Tile ? FMath::Max(1, Tile->PurchasePrice / 2) : 1;
+            const auto Ink = SrgbLinear(34, 42, 56);
+            DrawPanelText(Canvas, Font, TEXT("AÇIK ARTIRMA"), FLinearColor::White, ActiveModalRect.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+            ModalY += LineStep + 8.0;
+            DrawPanelText(Canvas, Font, FString::Printf(TEXT("%s · Taban %d TL"), Tile ? *Tile->Name : TEXT("Mülk"), Floor),
+                Ink, ActiveModalRect.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+            DrawPanelText(Canvas, Font, Auction.HighestBidderId == INDEX_NONE ? TEXT("İlk teklif bekleniyor")
+                : FString::Printf(TEXT("Lider: %s · %d TL"), *PlayerName(Auction.HighestBidderId), Auction.HighestBid),
+                SrgbLinear(123, 83, 21), ActiveModalRect.X + Pad, ModalY + LineStep, ModalMaxW, ModalMaxY);
+            const double Y = ModalY + LineStep * 2.0 + 8.0;
+            const double ButtonW = (ModalMaxW - 18.0) / 4.0;
+            const TCHAR* ButtonIds[] = {TEXT("CityHud_Bid10"), TEXT("CityHud_Bid50"), TEXT("CityHud_Bid100")};
+            const int32 Steps[] = {10, 50, 100};
+            for (int32 Index = 0; Index < 3; ++Index)
+            {
+                const int64 Bid = Auction.HighestBid > 0
+                    ? static_cast<int64>(Auction.HighestBid) + Steps[Index]
+                    : static_cast<int64>(Floor) + Steps[Index] - Steps[0];
+                const bool bCanBid = Auction.bActive && Actions.bCanBidAuction && Local && Bid <= Local->Balance;
+                const FString Label = Auction.HighestBid > 0 ? FString::Printf(TEXT("+%d"), Steps[Index]) : FString::Printf(TEXT("%lld TL"), Bid);
+                ContextButton(ButtonIds[Index], {ActiveModalRect.X + Pad + Index * (ButtonW + 6.0), Y, ButtonW, 32}, Label, bCanBid,
+                    [Bid](ACityPlayerController& PC) { PC.ServerMonopolyAuctionBid(static_cast<int32>(Bid)); });
+            }
+            ContextButton(TEXT("CityHud_AuctionPass"), {ActiveModalRect.X + Pad + 3.0 * (ButtonW + 6.0), Y, ButtonW, 32},
+                TEXT("Pas"), Auction.bActive && Actions.bCanPassAuction,
+                [](ACityPlayerController& PC) { PC.ServerMonopolyAuctionPass(); });
         }
-        else if (bMonopolyDebt)
+        else if (bMonopolyDebt || bMonopolyPostMove)
         {
-            DrawPanelText(Canvas, Font, TEXT("BORÇ TASFİYESİ"), TextAccent, ActiveModalRect.X + Pad, ModalY, ModalMaxW, ModalMaxY);
-            ModalY += LineStep;
-            DrawPanelText(
-                Canvas,
-                Font,
-                FString::Printf(TEXT("Borçlu: P%d | Tutar: %d | %s"), ActiveMonopolySnapshot.PendingDebt.DebtorPlayerId, ActiveMonopolySnapshot.PendingDebt.AmountOwed, *ActiveMonopolySnapshot.PendingDebt.Reason),
-                SrgbLinear(34, 42, 56),
-                ActiveModalRect.X + Pad,
-                ModalY,
-                ModalMaxW,
-                ModalMaxY);
-            ModalY += LineStep;
-            DrawPanelText(
-                Canvas,
-                Font,
-                ActiveMonopolySnapshot.LocalActions.bMustResolveDebt ? TEXT("[YAPI SAT] [İPOTEK] [BANKAYA SAT] [İFLAS]") : TEXT("Borç tasfiyesi bekleniyor..."),
-                TextAccent,
-                ActiveModalRect.X + Pad,
-                ModalY,
-                ModalMaxW,
-                ModalMaxY);
-        }
-        else if (bMonopolyPostMove)
-        {
-            DrawPanelText(Canvas, Font, TEXT("YÖNETİM AŞAMASI"), TextAccent, ActiveModalRect.X + Pad, ModalY, ModalMaxW, ModalMaxY);
-            ModalY += LineStep;
-            DrawPanelText(
-                Canvas,
-                Font,
-                ActiveMonopolySnapshot.LocalActions.bCanManageAssets ? TEXT("[BİNA KUR] [İPOTEK] [TAKAS] [TURU BİTİR]") : TEXT("Aktif oyuncu turunu yönetiyor..."),
-                SrgbLinear(34, 42, 56),
-                ActiveModalRect.X + Pad,
-                ModalY,
-                ModalMaxW,
-                ModalMaxY);
+            const auto Ink = SrgbLinear(34, 42, 56);
+            DrawPanelText(Canvas, Font, bMonopolyDebt ? TEXT("BORÇ TASFİYESİ") : TEXT("TUR YÖNETİMİ"), FLinearColor::White,
+                ActiveModalRect.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+            ModalY += LineStep + 8.0;
+            if (bMonopolyDebt)
+            {
+                DrawPanelText(Canvas, Font, FString::Printf(TEXT("%s · %d TL borç"), *PlayerName(Snapshot.PendingDebt.DebtorPlayerId), Snapshot.PendingDebt.AmountOwed),
+                    Ink, ActiveModalRect.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+                ModalY += LineStep;
+            }
+            const double Gap = 6.0;
+            const double ButtonW = (ModalMaxW - 2.0 * Gap) / 3.0;
+            const double X = ActiveModalRect.X + Pad;
+            TArray<int32> Owned;
+            if (Local && (Actions.bCanLiquidateAssets || Actions.bCanManageAssets))
+            {
+                for (const auto& Tile : Snapshot.Tiles)
+                {
+                    if (Tile.OwnerPlayerId == LocalPlayerId) Owned.Add(Tile.TileIndex);
+                }
+            }
+            const int32 Selected = Owned.Contains(ManagedTileIndex) ? ManagedTileIndex : (Owned.IsEmpty() ? INDEX_NONE : Owned[0]);
+            const auto* Tile = FindTile(Selected);
+            const int32 Next = Owned.IsEmpty() ? INDEX_NONE : Owned[(Owned.Find(Selected) + 1) % Owned.Num()];
+            ContextButton(TEXT("CityHud_OwnedAssets"), {X, ModalY, ButtonW, 28}, bOwnedAssetsOpen ? TEXT("Mülkü Gizle") : TEXT("Mülklerim"),
+                !Owned.IsEmpty(), [this](ACityPlayerController&) { bOwnedAssetsOpen = !bOwnedAssetsOpen; });
+            if (!bMonopolyDebt)
+            {
+                const auto* Partner = Snapshot.Players.FindByPredicate([this](const FCityMonopolyPlayerState& P)
+                {
+                    return P.PlayerId != LocalPlayerId && !P.bDisconnected && !P.bBankrupt;
+                });
+                ContextButton(TEXT("CityHud_TradeCompose"), {X + ButtonW + Gap, ModalY, ButtonW, 28}, TEXT("Takas"),
+                    Actions.bCanManageAssets && Partner && !PendingTrade,
+                    [this, PartnerId = Partner ? Partner->PlayerId : INDEX_NONE](ACityPlayerController&)
+                    {
+                        TradeDraft = {};
+                        TradeTileCursor[0] = TradeTileCursor[1] = INDEX_NONE;
+                        TradeDraft.FromPlayerId = LocalPlayerId;
+                        TradeDraft.ToPlayerId = PartnerId;
+                        bTradeComposerOpen = true;
+                    });
+                ContextButton(TEXT("CityHud_EndTurn"), {X + 2.0 * (ButtonW + Gap), ModalY, ButtonW, 28}, TEXT("Turu Bitir [E]"), Actions.bCanEndTurn,
+                    [this](ACityPlayerController& PC) { PC.ServerMonopolyEndTurn(); bOwnedAssetsOpen = false; });
+            }
+            else
+            {
+                ContextButton(TEXT("CityHud_SettleDebt"), {X + ButtonW + Gap, ModalY, ButtonW, 28}, TEXT("Borcu Öde"),
+                    Actions.bMustResolveDebt && Local && Local->Balance >= Snapshot.PendingDebt.AmountOwed,
+                    [](ACityPlayerController& PC) { PC.ServerMonopolySettlePendingDebt(); });
+                ContextButton(TEXT("CityHud_Bankrupt"), {X + 2.0 * (ButtonW + Gap), ModalY, ButtonW, 28}, TEXT("İflas Et"), Actions.bCanDeclareBankruptcy,
+                    [](ACityPlayerController& PC) { PC.ServerMonopolyDeclareBankruptcy(); });
+                if (Snapshot.PlayMode == ECityMatchPlayMode::Teams2v2 && Actions.bCanTransferCashToTeammate && Local && Local->Balance > 0)
+                {
+                    const auto* Mate = Snapshot.Players.FindByPredicate([Local](const FCityMonopolyPlayerState& P)
+                    {
+                        return P.PlayerId != Local->PlayerId && P.TeamId == Local->TeamId && !P.bBankrupt && !P.bDisconnected;
+                    });
+                    if (Mate)
+                    {
+                        const int32 Amount = FMath::Min(50, Local->Balance);
+                        ContextButton(TEXT("CityHud_DebtTransfer"), {X, ModalY + 34.0, ModalMaxW, 28},
+                            FString::Printf(TEXT("%s oyuncusuna %d TL aktar"), *Mate->DisplayName, Amount), true,
+                            [To = Mate->PlayerId, Amount](ACityPlayerController& PC) { PC.ServerMonopolyTransferCashToTeammate(To, Amount); });
+                        ModalY += 34.0;
+                    }
+                }
+            }
+            if (Tile && (bOwnedAssetsOpen || (bMonopolyDebt && Actions.bCanLiquidateAssets)))
+            {
+                ModalY += 35.0;
+                ContextButton(TEXT("CityHud_CycleOwned"), {X, ModalY, ModalMaxW, 27}, Tile->Name + TEXT("  ›"), Owned.Num() > 1,
+                    [this, Next](ACityPlayerController&) { ManagedTileIndex = Next; });
+                ModalY += 33.0;
+                ContextButton(TEXT("CityHud_Downgrade"), {X, ModalY, ButtonW, 28}, TEXT("Bina Sat"), Tile->bCanDowngrade,
+                    [Selected](ACityPlayerController& PC) { PC.ServerMonopolyDowngradeProperty(Selected); });
+                ContextButton(TEXT("CityHud_ManageMortgage"), {X + ButtonW + Gap, ModalY, ButtonW, 28}, TEXT("İpotek Et"),
+                    !Tile->bMortgaged && Tile->Tier == ECityBuildingTier::Land && (Actions.bCanLiquidateAssets || Actions.bCanManageAssets),
+                    [Selected](ACityPlayerController& PC) { PC.ServerMonopolyMortgageProperty(Selected); });
+                if (!bMonopolyDebt)
+                {
+                    ContextButton(TEXT("CityHud_ManageBuild"), {X + 2.0 * (ButtonW + Gap), ModalY, ButtonW, 28}, TEXT("Bina İnşa Et"),
+                        Tile->bCanBuild, [Selected](ACityPlayerController& PC) { PC.ServerMonopolyBuildProperty(Selected); });
+                }
+            }
         }
         else if (bRentModalOpen)
         {
@@ -2104,6 +2433,91 @@ void ACityHud::DrawHUD()
             ModalY += LineStep;
             const FString& DisplayRentText = RentModalMessage.IsEmpty() ? BannerMessage : RentModalMessage;
             DrawPanelText(Canvas, Font, DisplayRentText, SrgbLinear(34, 42, 56), ActiveModalRect.X + Pad, ModalY, ModalMaxW, ModalMaxY);
+        }
+    }
+
+    if (Controller && Snapshot.bActive && Snapshot.Phase == ECityMatchPhase::InGame &&
+        !bMonopolyAuction && !bMonopolyDebt && !bMonopolyPostMove && !bShowTrade && !bShowJail && !IsAnyCardModalOpen())
+    {
+        double MouseX = 0.0;
+        double MouseY = 0.0;
+        const auto* Board = Cast<ABoardGenerator>(Controller->GetViewTarget());
+        FVector RayOrigin;
+        FVector RayDirection;
+        FVector TilePlane;
+        const FCityMonopolyTileState* HoveredTile = nullptr;
+        if (Board && Controller->GetMousePosition(MouseX, MouseY) &&
+            Controller->DeprojectMousePositionToWorld(RayOrigin, RayDirection) && Board->GetTileWorldCenter(0, TilePlane) &&
+            !FMath::IsNearlyZero(RayDirection.Z))
+        {
+            const double Distance = (TilePlane.Z + Board->GetTileHeight() * 0.5 - RayOrigin.Z) / RayDirection.Z;
+            const FTransform& BoardTransform = Board->GetActorTransform();
+            const FVector LocalHit = BoardTransform.InverseTransformPosition(RayOrigin + RayDirection * Distance);
+            double BestDistance = TNumericLimits<double>::Max();
+            if (Distance > 0.0)
+            {
+                for (const auto& Tile : Snapshot.Tiles)
+                {
+                    FVector Center;
+                    if (!Board->GetTileWorldCenter(Tile.TileIndex, Center))
+                    {
+                        continue;
+                    }
+                    const FVector Delta = LocalHit - BoardTransform.InverseTransformPosition(Center);
+                    const double Radius = Board->GetTileSize() * 0.53;
+                    if (FMath::Abs(Delta.X) <= Radius && FMath::Abs(Delta.Y) <= Radius && Delta.SizeSquared2D() < BestDistance)
+                    {
+                        BestDistance = Delta.SizeSquared2D();
+                        HoveredTile = &Tile;
+                    }
+                }
+            }
+        }
+        const auto* Inspected = FindTile(InspectedTileIndex);
+        const auto* Tile = Inspected ? Inspected : HoveredTile;
+        if (Tile)
+        {
+            const double Width = FMath::Min(300.0, static_cast<double>(Canvas->SizeX) - 24.0);
+            const double Height = Inspected ? 194.0 : 75.0;
+            const double PreferredX = Inspected ? (Canvas->SizeX - Width) * 0.5 : MouseX + 14.0;
+            const double PreferredY = Inspected ? (Canvas->SizeY - Height) * 0.5 : MouseY + 14.0;
+            const CityGames::FRect2D Rect{
+                FMath::Clamp(PreferredX, 10.0, FMath::Max(10.0, Canvas->SizeX - Width - 10.0)),
+                FMath::Clamp(PreferredY, 10.0, FMath::Max(10.0, Canvas->SizeY - Height - 10.0)), Width, Height};
+            const auto Profile = CityGames::GetPawnVisualProfile(Tile->OwnerProfileIndex);
+            const FLinearColor Accent = Profile ? FLinearColor(Profile->Color.R, Profile->Color.G, Profile->Color.B) : SrgbLinear(62, 105, 111);
+            DrawCreamCardFrame(Canvas, Rect, Accent, 25.0);
+            DrawPanelText(Canvas, Font, Tile->Name, FLinearColor::White, Rect.X + 9.0, Rect.Y + 5.0, Width - 18.0, Rect.Y + 25.0);
+            const FString OwnerLabel = Tile->OwnerPlayerId >= 0
+                ? FString::Printf(TEXT("%d · %s"), Tile->OwnerPlayerNumber, *PlayerName(Tile->OwnerPlayerId))
+                : FString(TEXT("Sahipsiz"));
+            const auto Ink = SrgbLinear(34, 42, 56);
+            const int32 Tier = FMath::Clamp(static_cast<int32>(Tile->Tier), 0, 4);
+            const TCHAR* Tiers[] = {TEXT("Arsa"), TEXT("Ev"), TEXT("Apartman"), TEXT("Site"), TEXT("Gökdelen")};
+            DrawPanelText(Canvas, Font, FString::Printf(TEXT("%s · %s%s"), *OwnerLabel, Tiers[Tier], Tile->bMortgaged ? TEXT(" · İpotekli") : TEXT("")),
+                Ink, Rect.X + 9.0, Rect.Y + 31.0, Width - 18.0, Rect.Y + Height);
+            if (Inspected)
+            {
+                for (int32 Index = 0; Index < 5; ++Index)
+                {
+                    const int64 Rent = static_cast<int64>(Tile->BaseRent) *
+                        CityGames::GetTierRentMultiplier(static_cast<CityGames::EBuildingTier>(Index));
+                    const double Y = Rect.Y + 54.0 + Index * 17.0;
+                    DrawPanelText(Canvas, Font, FString::Printf(TEXT("%s · %lld TL%s"), Tiers[Index], Rent, Index == Tier ? TEXT(" · Mevcut") : TEXT("")),
+                        Ink, Rect.X + 9.0, Y, Width - 18.0, Rect.Y + 150.0);
+                }
+                ContextButton(TEXT("CityHud_CloseDeed"), {Rect.X + 9.0, Rect.Y + 156.0, Width - 18.0, 28}, TEXT("Kapat"), true,
+                    [this](ACityPlayerController&) { InspectedTileIndex = INDEX_NONE; });
+            }
+            else
+            {
+                const float W = static_cast<float>(Board->GetTileSize() * 0.5);
+                // Keep the click target at the tile; the tooltip is intentionally offset from the pointer.
+                const double HitW = FMath::Clamp(static_cast<double>(W), 12.0, 28.0);
+                const FName Name(TEXT("CityHud_InspectTile"));
+                ContextActions.Add(Name, [this, TileId = Tile->TileIndex](ACityPlayerController&) { InspectedTileIndex = TileId; });
+                AddHitBox(FVector2D(MouseX - HitW * 0.5, MouseY - HitW * 0.5), FVector2D(HitW, HitW), Name, false, -1);
+            }
         }
     }
 
