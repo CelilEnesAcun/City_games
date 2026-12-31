@@ -399,11 +399,11 @@ bool ACityGameMode::SetRegisteredPlayerDisplayName(int32 PlayerId, const FString
     CleanName.ReplaceInline(TEXT("\r"), TEXT(""));
     CleanName.ReplaceInline(TEXT("\n"), TEXT(""));
     CleanName = CleanName.TrimStartAndEnd();
-    if (CleanName.Len() > 24)
+    if (CleanName.Len() > 32)
     {
-        CleanName.LeftInline(24);
+        CleanName.LeftInline(32);
     }
-    if (CleanName.Len() < 2)
+    if (CleanName.Len() < 1)
     {
         return false;
     }
@@ -429,6 +429,65 @@ bool ACityGameMode::SetRegisteredPlayerDisplayName(int32 PlayerId, const FString
             }
         }
     }
+    SyncToGameState();
+    return true;
+}
+
+bool ACityGameMode::ChangeRegisteredPlayerSeat(int32 CurrentPlayerId, int32 NewSeatId, FString& OutError)
+{
+    OutError.Reset();
+    if (!AuthState)
+    {
+        OutError = TEXT("Sunucu durumu hazır değil.");
+        return false;
+    }
+    if (AuthState->MatchPhase != ECityMatchPhase::Lobby && AuthState->MatchPhase != ECityMatchPhase::MainMenu)
+    {
+        OutError = TEXT("Maç başladıktan sonra koltuk değiştirilemez.");
+        return false;
+    }
+    if (NewSeatId < 0 || NewSeatId > 4)
+    {
+        OutError = TEXT("Koltuk numarası 0–4 arasında olmalıdır.");
+        return false;
+    }
+
+    FCityRegisteredPlayer* Caller = AuthState->FindRegistered(CurrentPlayerId);
+    if (!Caller)
+    {
+        OutError = TEXT("Oyuncu kaydı bulunamadı.");
+        return false;
+    }
+    if (CurrentPlayerId == NewSeatId)
+    {
+        return true;
+    }
+    if (AuthState->FindRegistered(NewSeatId) != nullptr)
+    {
+        OutError = TEXT("Bu koltuk başka bir oyuncu tarafından dolu.");
+        return false;
+    }
+
+    Caller->PlayerId = NewSeatId;
+    if (UWorld* World = GetWorld())
+    {
+        for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+        {
+            if (APlayerController* PC = It->Get())
+            {
+                if (ACityPlayerState* PS = PC->GetPlayerState<ACityPlayerState>(); PS && PS->CityPlayerId == CurrentPlayerId)
+                {
+                    PS->CityPlayerId = NewSeatId;
+                    if (ACityPlayerController* CityPC = Cast<ACityPlayerController>(PC))
+                    {
+                        CityPC->LocalCityPlayerId = NewSeatId;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    AuthState->NextPlayerId = FMath::Max(AuthState->NextPlayerId, NewSeatId + 1);
     SyncToGameState();
     return true;
 }

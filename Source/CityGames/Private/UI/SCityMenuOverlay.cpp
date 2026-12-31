@@ -141,6 +141,7 @@ void SCityMenuOverlay::Construct(const FArguments& InArgs)
 
     SyncJoinInputsFromProfile();
     RebuildLobbyRosterBox();
+    RebuildLobbySeatSelector();
 }
 
 void SCityMenuOverlay::SyncJoinInputsFromProfile()
@@ -154,6 +155,10 @@ void SCityMenuOverlay::SyncJoinInputsFromProfile()
         if (JoinPortInput.IsValid())
         {
             JoinPortInput->SetText(FText::FromString(FString::FromInt(Profile->GetLastJoinPort())));
+        }
+        if (EditDisplayNameInput.IsValid() && Profile->IsSignedIn())
+        {
+            EditDisplayNameInput->SetText(FText::FromString(Profile->GetSignedInDisplayName()));
         }
     }
 }
@@ -207,12 +212,12 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildAuthScreen()
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
         [
-            SNew(STextBlock).Text(FText::FromString(TEXT("Kullanıcı Adı"))).ColorAndOpacity(Srgb(218, 228, 242))
+            SNew(STextBlock).Text(FText::FromString(TEXT("Profil Kimliği"))).ColorAndOpacity(Srgb(218, 228, 242))
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 8.0f)
         [
-            SAssignNew(UsernameInput, SEditableTextBox)
-            .HintText(FText::FromString(TEXT("ör. furkan")))
+            SAssignNew(ProfileHandleInput, SEditableTextBox)
+            .HintText(FText::FromString(TEXT("ör. furkan (3–24 ASCII)")))
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
         [
@@ -228,15 +233,12 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildAuthScreen()
                 .HintText(FText::FromString(TEXT("ör. Furkan Ş.")))
             ]
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 2.0f, 0.0f, 14.0f)
         [
-            SNew(STextBlock).Text(FText::FromString(TEXT("Parola"))).ColorAndOpacity(Srgb(218, 228, 242))
-        ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 16.0f)
-        [
-            SAssignNew(PasswordInput, SEditableTextBox)
-            .IsPassword(true)
-            .HintText(FText::FromString(TEXT("En az 4 karakter")))
+            SNew(STextBlock)
+            .Text(FText::FromString(TEXT("Yerel LAN profili · Parola gerektirmez")))
+            .Font(FCoreStyle::GetDefaultFontStyle("Italic", 9))
+            .ColorAndOpacity(Srgb(164, 186, 214))
         ]
         + SVerticalBox::Slot().AutoHeight()
         [
@@ -263,12 +265,42 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildAuthScreen()
 TSharedRef<SWidget> SCityMenuOverlay::BuildMainMenuScreen()
 {
     return SNew(SVerticalBox)
-        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 16.0f)
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 10.0f)
         [
             SNew(STextBlock)
             .Text(this, &SCityMenuOverlay::GetSignedInBadgeText)
             .Font(FCoreStyle::GetDefaultFontStyle("Bold", 12))
             .ColorAndOpacity(Srgb(92, 224, 144))
+        ]
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+        [
+            SNew(SVerticalBox)
+            + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 3.0f)
+            [
+                SNew(STextBlock)
+                .Text(FText::FromString(TEXT("Görünen Adı Güncelle")))
+                .Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
+                .ColorAndOpacity(Srgb(184, 204, 228))
+            ]
+            + SVerticalBox::Slot().AutoHeight()
+            [
+                SNew(SHorizontalBox)
+                + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 6.0f, 0.0f)
+                [
+                    SAssignNew(EditDisplayNameInput, SEditableTextBox)
+                    .HintText(FText::FromString(TEXT("Yeni görünen ad")))
+                ]
+                + SHorizontalBox::Slot().AutoWidth()
+                [
+                    MakeFlatButton(
+                        FText::FromString(TEXT("Kaydet")),
+                        Srgb(235, 184, 52),
+                        Srgb(16, 22, 34),
+                        10,
+                        FMargin(12.0f, 5.0f),
+                        FOnClicked::CreateSP(this, &SCityMenuOverlay::OnSaveDisplayNameClicked))
+                ]
+            ]
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 5.0f)
         [
@@ -398,6 +430,21 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildLobbyScreen()
             .Padding(FMargin(14.0f, 12.0f))
             [
                 SAssignNew(LobbyRosterBox, SVerticalBox)
+            ]
+        ]
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+        [
+            SNew(SVerticalBox)
+            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 4.0f)
+            [
+                SNew(STextBlock)
+                .Text(FText::FromString(TEXT("Koltuk Seç (0–4)")))
+                .Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
+                .ColorAndOpacity(Srgb(184, 214, 242))
+            ]
+            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+            [
+                SAssignNew(LobbySeatBox, SHorizontalBox)
             ]
         ]
         + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 12.0f)
@@ -610,14 +657,17 @@ FText SCityMenuOverlay::GetAuthTitleText() const
 
 FText SCityMenuOverlay::GetAuthSubmitText() const
 {
-    return FText::FromString(bRegisterMode ? TEXT("Kayıt Ol ve Devam Et") : TEXT("Giriş Yap"));
+    return FText::FromString(bRegisterMode ? TEXT("Profil Oluştur ve Devam Et") : TEXT("Giriş Yap"));
 }
 
 FText SCityMenuOverlay::GetSignedInBadgeText() const
 {
     if (const UCityProfileSubsystem* Profile = GetProfile(); Profile && Profile->IsSignedIn())
     {
-        return FText::FromString(FString::Printf(TEXT("Hoş geldin, %s"), *Profile->GetSignedInDisplayName()));
+        return FText::FromString(FString::Printf(
+            TEXT("Hoş geldin, %s (@%s)"),
+            *Profile->GetSignedInDisplayName(),
+            *Profile->GetSignedInProfileHandle()));
     }
     return FText::FromString(TEXT("Misafir"));
 }
@@ -688,14 +738,13 @@ FReply SCityMenuOverlay::OnAuthSubmit()
         return FReply::Handled();
     }
 
-    const FString User = UsernameInput.IsValid() ? UsernameInput->GetText().ToString() : FString();
+    const FString Handle = ProfileHandleInput.IsValid() ? ProfileHandleInput->GetText().ToString() : FString();
     const FString Disp = DisplayNameInput.IsValid() ? DisplayNameInput->GetText().ToString() : FString();
-    const FString Pass = PasswordInput.IsValid() ? PasswordInput->GetText().ToString() : FString();
 
     FString Err;
     const bool bOk = bRegisterMode
-        ? Profile->RegisterAccount(User, Disp, Pass, Err)
-        : Profile->LoginAccount(User, Pass, Err);
+        ? Profile->RegisterProfile(Handle, Disp, Err)
+        : Profile->LoginProfile(Handle, Err);
     if (!bOk)
     {
         InlineError = Err;
@@ -703,14 +752,66 @@ FReply SCityMenuOverlay::OnAuthSubmit()
     }
 
     InlineError.Reset();
-    if (PasswordInput.IsValid())
+    if (EditDisplayNameInput.IsValid())
     {
-        PasswordInput->SetText(FText::GetEmpty());
+        EditDisplayNameInput->SetText(FText::FromString(Profile->GetSignedInDisplayName()));
+    }
+    if (ACityPlayerController* PC = OwningPC.Get())
+    {
+        PC->ServerSetPlayerDisplayName(Profile->GetSignedInDisplayName());
+        if (Profile->GetPreferredMatchPlayerId() >= 0)
+        {
+            PC->ServerRequestChangeLobbySeat(Profile->GetPreferredMatchPlayerId());
+        }
+    }
+    return FReply::Handled();
+}
+
+FReply SCityMenuOverlay::OnSaveDisplayNameClicked()
+{
+    UCityProfileSubsystem* Profile = GetProfile();
+    if (!Profile)
+    {
+        InlineError = TEXT("Profil sistemi başlatılamadı.");
+        return FReply::Handled();
+    }
+    const FString NewName = EditDisplayNameInput.IsValid() ? EditDisplayNameInput->GetText().ToString() : FString();
+    FString Err;
+    if (!Profile->UpdateDisplayName(NewName, Err))
+    {
+        InlineError = Err;
+        return FReply::Handled();
+    }
+    InlineError.Reset();
+    if (EditDisplayNameInput.IsValid())
+    {
+        EditDisplayNameInput->SetText(FText::FromString(Profile->GetSignedInDisplayName()));
     }
     if (ACityPlayerController* PC = OwningPC.Get())
     {
         PC->ServerSetPlayerDisplayName(Profile->GetSignedInDisplayName());
     }
+    return FReply::Handled();
+}
+
+FReply SCityMenuOverlay::OnSeatClicked(int32 SeatId)
+{
+    InlineError.Reset();
+    if (UCityProfileSubsystem* Profile = GetProfile(); Profile && Profile->IsSignedIn())
+    {
+        FString Err;
+        if (!Profile->UpdatePreferredMatchPlayerId(SeatId, Err))
+        {
+            InlineError = Err;
+            return FReply::Handled();
+        }
+    }
+    if (ACityPlayerController* PC = OwningPC.Get())
+    {
+        PC->ServerRequestChangeLobbySeat(SeatId);
+    }
+    LastRosterHash = 0;
+    RebuildLobbySeatSelector();
     return FReply::Handled();
 }
 
@@ -859,7 +960,11 @@ void SCityMenuOverlay::RebuildLobbyRosterBox()
         const FLinearColor DotCol = ProfileOpt.has_value()
             ? FLinearColor(ProfileOpt->Color.R, ProfileOpt->Color.G, ProfileOpt->Color.B, 1.0f)
             : FLinearColor::White;
-        const FString Label = FString::Printf(TEXT("%s%s"), *P.DisplayName, P.bIsHost ? TEXT("  [Kurucu]") : TEXT(""));
+        const FString Label = FString::Printf(
+            TEXT("[#%d] %s%s"),
+            P.PlayerId,
+            *P.DisplayName,
+            P.bIsHost ? TEXT("  [Kurucu]") : TEXT(""));
 
         LobbyRosterBox->AddSlot().AutoHeight().Padding(0.0f, 3.0f)
         [
@@ -878,7 +983,68 @@ void SCityMenuOverlay::RebuildLobbyRosterBox()
                 SNew(STextBlock)
                 .Text(FText::FromString(Label))
                 .Font(FCoreStyle::GetDefaultFontStyle(P.bIsHost ? "Bold" : "Regular", 11))
-                .ColorAndOpacity(P.bIsHost ? FLinearColor(0.98f, 0.84f, 0.36f, 1.0f) : FLinearColor::White)
+                .ColorAndOpacity(P.bIsHost ? Srgb(248, 206, 86) : FLinearColor::White)
+            ]
+        ];
+    }
+}
+
+void SCityMenuOverlay::RebuildLobbySeatSelector()
+{
+    if (!LobbySeatBox.IsValid())
+    {
+        return;
+    }
+    LobbySeatBox->ClearChildren();
+
+    const ACityPlayerController* PC = OwningPC.Get();
+    const UWorld* World = PC ? PC->GetWorld() : nullptr;
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    int32 LocalSeat = PC ? PC->GetEffectiveCityPlayerId() : -1;
+    if (LocalSeat < 0)
+    {
+        if (const UCityProfileSubsystem* Profile = GetProfile())
+        {
+            LocalSeat = Profile->GetPreferredMatchPlayerId();
+        }
+    }
+
+    for (int32 Seat = 0; Seat <= 4; ++Seat)
+    {
+        bool bOccupiedByOther = false;
+        if (GS)
+        {
+            for (const FCityPlayerSummary& P : GS->PlayerSummaries)
+            {
+                if (P.PlayerId == Seat && P.PlayerId != LocalSeat)
+                {
+                    bOccupiedByOther = true;
+                    break;
+                }
+            }
+        }
+        const bool bIsMine = (Seat == LocalSeat);
+        const FLinearColor Bg = bIsMine
+            ? Srgb(40, 114, 198)
+            : (bOccupiedByOther ? Srgb(30, 36, 48) : Srgb(40, 56, 82));
+        const FLinearColor Fg = bOccupiedByOther ? Srgb(112, 124, 144) : FLinearColor::White;
+
+        LobbySeatBox->AddSlot()
+        .AutoWidth()
+        .Padding(3.0f, 0.0f)
+        [
+            SNew(SBox)
+            .WidthOverride(44.0f)
+            .IsEnabled(!bOccupiedByOther)
+            [
+                MakeFlatButton(
+                    FText::AsNumber(Seat),
+                    Bg,
+                    Fg,
+                    11,
+                    FMargin(8.0f, 6.0f),
+                    FOnClicked::CreateSP(this, &SCityMenuOverlay::OnSeatClicked, Seat),
+                    bIsMine)
             ]
         ];
     }
@@ -889,10 +1055,10 @@ void SCityMenuOverlay::RefreshState()
     const ACityPlayerController* PC = OwningPC.Get();
     const UWorld* World = PC ? PC->GetWorld() : nullptr;
     const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
-    uint32 Hash = 0;
+    uint32 Hash = GetTypeHash(PC ? PC->GetEffectiveCityPlayerId() : -1);
     if (GS)
     {
-        Hash = GetTypeHash(GS->PlayerSummaries.Num());
+        Hash = HashCombine(Hash, GetTypeHash(GS->PlayerSummaries.Num()));
         for (const FCityPlayerSummary& P : GS->PlayerSummaries)
         {
             Hash = HashCombine(Hash, GetTypeHash(P.PlayerId));
@@ -904,5 +1070,6 @@ void SCityMenuOverlay::RefreshState()
     {
         LastRosterHash = Hash;
         RebuildLobbyRosterBox();
+        RebuildLobbySeatSelector();
     }
 }

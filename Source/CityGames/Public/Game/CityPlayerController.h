@@ -111,6 +111,9 @@ public:
     UFUNCTION(Server, Reliable)
     void ServerSetPlayerDisplayName(const FString& DisplayName);
 
+    UFUNCTION(Server, Reliable)
+    void ServerRequestChangeLobbySeat(int32 NewSeatId);
+
     UFUNCTION(BlueprintCallable, Category = "CityGames|Menu")
     void ExitGameFromMenu();
 

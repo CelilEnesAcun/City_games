@@ -61,6 +61,8 @@ private:
     FReply OnSwitchToLoginTab();
     FReply OnSwitchToRegisterTab();
     FReply OnAuthSubmit();
+    FReply OnSaveDisplayNameClicked();
+    FReply OnSeatClicked(int32 SeatId);
     FReply OnHostRoomClicked();
     FReply OnOpenJoinScreenClicked();
     FReply OnSignOutClicked();
@@ -71,16 +73,18 @@ private:
     FReply OnLeaveLobbyToMenuClicked();
 
     void RebuildLobbyRosterBox();
+    void RebuildLobbySeatSelector();
 
     TWeakObjectPtr<ACityPlayerController> OwningPC;
     bool bRegisterMode = false;
     FString InlineError;
     uint32 LastRosterHash = 0;
 
-    TSharedPtr<SEditableTextBox> UsernameInput;
+    TSharedPtr<SEditableTextBox> ProfileHandleInput;
     TSharedPtr<SEditableTextBox> DisplayNameInput;
-    TSharedPtr<SEditableTextBox> PasswordInput;
+    TSharedPtr<SEditableTextBox> EditDisplayNameInput;
     TSharedPtr<SEditableTextBox> JoinIpInput;
     TSharedPtr<SEditableTextBox> JoinPortInput;
     TSharedPtr<SVerticalBox> LobbyRosterBox;
+    TSharedPtr<SHorizontalBox> LobbySeatBox;
 };

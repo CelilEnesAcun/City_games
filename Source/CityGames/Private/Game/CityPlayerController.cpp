@@ -165,6 +165,11 @@ void ACityPlayerController::BeginPlay()
                 if (Profile->IsSignedIn())
                 {
                     ServerSetPlayerDisplayName(Profile->GetSignedInDisplayName());
+                    const int32 PreferredSeat = Profile->GetPreferredMatchPlayerId();
+                    if (PreferredSeat >= 0 && PreferredSeat <= 4)
+                    {
+                        ServerRequestChangeLobbySeat(PreferredSeat);
+                    }
                 }
             }
         }
@@ -382,23 +387,30 @@ void ACityPlayerController::HandleTravelFailure(UWorld* InWorld, ETravelFailure:
 
 void ACityPlayerController::HandleHostNetworkFailure(const FString& Reason)
 {
+    if (GetNetMode() == NM_ListenServer || GetNetMode() == NM_DedicatedServer)
+    {
+        return;
+    }
+
+    UWorld* World = GetWorld();
+    ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (GS && GS->MatchPhase == ECityMatchPhase::Finished)
+    {
+        return;
+    }
+
     NotifyConnectionFailed(Reason);
 
-    if (UWorld* World = GetWorld())
+    if (GS && GS->MatchPhase == ECityMatchPhase::InGame)
     {
-        if (ACityGameState* GS = World->GetGameState<ACityGameState>())
-        {
-            if (GS->MatchPhase == ECityMatchPhase::InGame)
-            {
-                GS->MatchPhase = ECityMatchPhase::Finished;
-                GS->EndReason = ECityEndReason::HostDisconnected;
-                GS->PendingOffer.bVisible = false;
+        GS->MatchPhase = ECityMatchPhase::Finished;
+        GS->EndReason = ECityEndReason::HostDisconnected;
+        GS->WinnerPlayerId = -1;
+        GS->PendingOffer.bVisible = false;
 
-                if (ACityHud* Hud = Cast<ACityHud>(GetHUD()); Hud && GS->PlayerSummaries.Num() > 0)
-                {
-                    Hud->ApplyEndGameSnapshot(ECityEndReason::HostDisconnected, GS->PlayerSummaries);
-                }
-            }
+        if (ACityHud* Hud = Cast<ACityHud>(GetHUD()); Hud && GS->PlayerSummaries.Num() > 0)
+        {
+            Hud->ApplyEndGameSnapshot(ECityEndReason::HostDisconnected, GS->PlayerSummaries);
         }
     }
 }
@@ -636,9 +648,9 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                         }
                         else
                         {
-                            if (!Profile->LoginAccount(TEXT("furkan"), TEXT("Demo1234"), AuthErr))
+                            if (!Profile->LoginProfile(TEXT("furkan"), AuthErr))
                             {
-                                Profile->RegisterAccount(TEXT("furkan"), TEXT("Furkan Ş."), TEXT("Demo1234"), AuthErr);
+                                Profile->RegisterProfile(TEXT("furkan"), TEXT("Furkan Ş."), AuthErr);
                             }
                             if (CaptureMode.Equals(TEXT("issue57_main_menu"), ESearchCase::IgnoreCase))
                             {
@@ -999,11 +1011,17 @@ bool ACityPlayerController::SyncLobbyRosterFromGameState(const ACityGameState* S
     }
 
     LanClientState->UiState.LocalPlayerId = ResolveEffectivePlayerId();
-    return CityGames::ApplyServerRosterSnapshot(
+    const bool bApplied = CityGames::ApplyServerRosterSnapshot(
         LanClientState->UiState,
         Roster,
         State->ActivePlayerId,
         State->MatchPhase == ECityMatchPhase::InGame);
+    if (bApplied)
+    {
+        bInConnectionError = false;
+        LastLanError.Reset();
+    }
+    return bApplied;
 }
 
 bool ACityPlayerController::CanLocalStartLanMatch() const
@@ -1313,6 +1331,24 @@ void ACityPlayerController::ServerSetPlayerDisplayName_Implementation(const FStr
     if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
     {
         GM->SetRegisteredPlayerDisplayName(ResolveEffectivePlayerId(), SafeName);
+    }
+}
+
+void ACityPlayerController::ServerRequestChangeLobbySeat_Implementation(int32 NewSeatId)
+{
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
+    if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+    {
+        FString Err;
+        if (!GM->ChangeRegisteredPlayerSeat(ResolveEffectivePlayerId(), NewSeatId, Err))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("ServerRequestChangeLobbySeat(%d) rejected: %s"), NewSeatId, *Err);
+        }
     }
 }
 

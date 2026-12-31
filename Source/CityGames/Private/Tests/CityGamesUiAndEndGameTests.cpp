@@ -455,37 +455,46 @@ bool FCityGamesIssue57ProfileAndMenuTest::RunTest(const FString&)
     Profile->SetStoreFilePathForTest(TempStorePath);
 
     FString Err;
-    TestTrue(TEXT("Register Furkan with Turkish display name"), Profile->RegisterAccount(TEXT("Furkan"), TEXT("Furkan Ş."), TEXT("Gizli123!"), Err));
+    TestTrue(TEXT("Register Furkan passwordless with Turkish display name"), Profile->RegisterProfile(TEXT("Furkan"), TEXT("Furkan Ş."), Err));
     TestTrue(TEXT("Signed in after register"), Profile->IsSignedIn());
     TestEqual(TEXT("Display name preserved"), Profile->GetSignedInDisplayName(), FString(TEXT("Furkan Ş.")));
     TestEqual(TEXT("Menu transitions to MainMenu"), Profile->GetCurrentMenuScreen(), ECityMenuScreen::MainMenu);
 
-    // Duplicate username rejected (case-insensitive)
-    TestFalse(TEXT("Duplicate username rejected"), Profile->RegisterAccount(TEXT("furkan"), TEXT("Baska"), TEXT("Pass999!"), Err));
+    // Duplicate handle rejected (case-insensitive)
+    TestFalse(TEXT("Duplicate handle rejected"), Profile->RegisterProfile(TEXT("furkan"), TEXT("Baska"), Err));
+    // Invalid handle rejected
+    TestFalse(TEXT("Invalid handle with spaces rejected"), Profile->RegisterProfile(TEXT("bad name"), TEXT("Baska"), Err));
 
-    // Register second account
+    // Update display name, handle, and preferred seat
+    TestTrue(TEXT("Update display name with Turkish chars"), Profile->UpdateDisplayName(TEXT("Furkan Şahin"), Err));
+    TestTrue(TEXT("Update profile handle"), Profile->UpdateProfileHandle(TEXT("Furkan_19"), Err));
+    TestTrue(TEXT("Update preferred seat to 3"), Profile->UpdatePreferredMatchPlayerId(3, Err));
+    TestFalse(TEXT("Out-of-range seat rejected"), Profile->UpdatePreferredMatchPlayerId(5, Err));
+
+    // Register second profile
     Profile->SignOut();
     TestEqual(TEXT("Menu transitions to Auth on SignOut"), Profile->GetCurrentMenuScreen(), ECityMenuScreen::Auth);
-    TestTrue(TEXT("Register Cuneyt"), Profile->RegisterAccount(TEXT("cuneyt"), TEXT("Cüneyt G."), TEXT("Parola456"), Err));
+    TestTrue(TEXT("Register Cuneyt"), Profile->RegisterProfile(TEXT("cuneyt"), TEXT("Cüneyt G."), Err));
 
-    // Verify plaintext password is NOT stored on disk
+    // Verify NO password/salt/hash fields exist on disk
     FString DiskJson;
     TestTrue(TEXT("Profile JSON written"), FFileHelper::LoadFileToString(DiskJson, *TempStorePath));
-    TestFalse(TEXT("Plaintext password 1 absent from disk"), DiskJson.Contains(TEXT("Gizli123!")));
-    TestFalse(TEXT("Plaintext password 2 absent from disk"), DiskJson.Contains(TEXT("Parola456")));
+    TestFalse(TEXT("No password field stored"), DiskJson.Contains(TEXT("password"), ESearchCase::IgnoreCase));
+    TestFalse(TEXT("No salt field stored"), DiskJson.Contains(TEXT("salt"), ESearchCase::IgnoreCase));
 
     // Simulate restart reload with a brand new subsystem instance
     UGameInstance* ReloadedOuter = NewObject<UGameInstance>(GEngine ? static_cast<UObject*>(GEngine) : static_cast<UObject*>(GetTransientPackage()));
     UCityProfileSubsystem* Reloaded = NewObject<UCityProfileSubsystem>(ReloadedOuter);
     Reloaded->SetStoreFilePathForTest(TempStorePath);
-    TestFalse(TEXT("Wrong password rejected"), Reloaded->LoginAccount(TEXT("furkan"), TEXT("WrongPass"), Err));
-    TestTrue(TEXT("Login Furkan after reload"), Reloaded->LoginAccount(TEXT("furkan"), TEXT("Gizli123!"), Err));
-    TestEqual(TEXT("Turkish display name persisted across reload"), Reloaded->GetSignedInDisplayName(), FString(TEXT("Furkan Ş.")));
+    TestFalse(TEXT("Unknown handle rejected"), Reloaded->LoginProfile(TEXT("unknown_user"), Err));
+    TestTrue(TEXT("Login Furkan_19 case-insensitive after reload"), Reloaded->LoginProfile(TEXT("furkan_19"), Err));
+    TestEqual(TEXT("Turkish display name persisted across reload"), Reloaded->GetSignedInDisplayName(), FString(TEXT("Furkan Şahin")));
+    TestEqual(TEXT("Preferred seat persisted across reload"), Reloaded->GetPreferredMatchPlayerId(), 3);
     Reloaded->SignOut();
-    TestTrue(TEXT("Login Cuneyt after reload"), Reloaded->LoginAccount(TEXT("cuneyt"), TEXT("Parola456"), Err));
+    TestTrue(TEXT("Login Cuneyt after reload"), Reloaded->LoginProfile(TEXT("cuneyt"), Err));
     TestEqual(TEXT("Second account display name persisted"), Reloaded->GetSignedInDisplayName(), FString(TEXT("Cüneyt G.")));
 
-    // Verify ServerSetPlayerDisplayName updates authoritative PlayerSummaries
+    // Verify ServerSetPlayerDisplayName, ChangeRegisteredPlayerSeat, and PR #50 error guards
     UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue57TestWorld"));
     if (TestNotNull(TEXT("Issue57 world created"), World))
     {
@@ -498,14 +507,38 @@ bool FCityGamesIssue57ProfileAndMenuTest::RunTest(const FString&)
         World->SetGameMode(FURL());
         ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>();
         ACityGameState* GS = World->SpawnActor<ACityGameState>();
-        if (TestNotNull(TEXT("GM valid"), GM) && TestNotNull(TEXT("GS valid"), GS))
+        ACityPlayerController* PC = World->SpawnActor<ACityPlayerController>();
+        if (TestNotNull(TEXT("GM valid"), GM) && TestNotNull(TEXT("GS valid"), GS) && TestNotNull(TEXT("PC valid"), PC))
         {
             World->SetGameState(GS);
             GM->SetOverrideGameState(GS);
             int32 P0Id = -1;
-            TestTrue(TEXT("Register player in lobby"), GM->RegisterLanPlayer(TEXT("Initial"), true, P0Id, Err));
+            int32 P1Id = -1;
+            TestTrue(TEXT("Register player 0 in lobby"), GM->RegisterLanPlayer(TEXT("Initial"), true, P0Id, Err));
+            TestTrue(TEXT("Register player 1 in lobby"), GM->RegisterLanPlayer(TEXT("Cüneyt"), false, P1Id, Err));
             TestTrue(TEXT("Server updates display name"), GM->SetRegisteredPlayerDisplayName(P0Id, TEXT("Furkan Ş.?&=")));
             TestEqual(TEXT("Sanitized Turkish name replicated in PlayerSummaries"), GS->PlayerSummaries[0].DisplayName, FString(TEXT("Furkan Ş.")));
+
+            // Seat change: P0 -> 3 succeeds, P1 -> 3 fails (occupied), P0 -> 5 fails (out of range)
+            TestTrue(TEXT("P0 moves to free seat 3"), GM->ChangeRegisteredPlayerSeat(P0Id, 3, Err));
+            TestFalse(TEXT("P1 cannot take occupied seat 3"), GM->ChangeRegisteredPlayerSeat(P1Id, 3, Err));
+            TestFalse(TEXT("Out-of-range seat rejected on server"), GM->ChangeRegisteredPlayerSeat(P1Id, 5, Err));
+
+            // PR #50 review fix: SyncLobbyRosterFromGameState clears stale connection error
+            PC->NotifyConnectionFailed(TEXT("Gecici baglanti hatasi"));
+            TestTrue(TEXT("Connection error flagged"), PC->IsInConnectionError());
+            TestTrue(TEXT("SyncLobbyRoster succeeds"), PC->SyncLobbyRosterFromGameState(GS));
+            TestFalse(TEXT("Connection error cleared on valid roster"), PC->IsInConnectionError());
+            TestTrue(TEXT("LastLanError cleared on valid roster"), PC->GetLastLanError().IsEmpty());
+
+            // Seat change locked after match starts
+            TestTrue(TEXT("Start match locks seats"), GM->StartRegisteredLanMatch(500, 40));
+            TestFalse(TEXT("Seat change rejected after match starts"), GM->ChangeRegisteredPlayerSeat(3, 2, Err));
+
+            // PR #50 review fix: HandleHostNetworkFailure is a no-op outside NM_Client
+            GS->MatchPhase = ECityMatchPhase::Finished;
+            PC->HandleHostNetworkFailure(TEXT("Late failure"));
+            TestFalse(TEXT("No spurious connection error on standalone/server"), PC->IsInConnectionError());
         }
         World->SetGameInstance(nullptr);
         World->DestroyWorld(false);

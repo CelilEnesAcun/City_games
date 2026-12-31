@@ -3,7 +3,6 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "HAL/FileManager.h"
-#include "Hash/Blake3.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
@@ -30,55 +29,62 @@ void UCityProfileSubsystem::SetStoreFilePathForTest(const FString& CustomPath)
 {
     OverrideStoreFilePath = CustomPath;
     bSignedIn = false;
-    SignedInUsername.Reset();
+    SignedInProfileHandle.Reset();
+    SignedInProfileHandleLower.Reset();
     SignedInDisplayName.Reset();
+    SignedInPreferredSeatId = -1;
     CurrentScreen = ECityMenuScreen::Auth;
     ReloadAccountsFromDisk();
 }
 
-FString UCityProfileSubsystem::NormalizeUsername(const FString& RawUsername)
+FString UCityProfileSubsystem::NormalizeHandle(const FString& RawHandle)
 {
-    return RawUsername.TrimStartAndEnd().ToLower();
+    return RawHandle.TrimStartAndEnd().ToLower();
+}
+
+bool UCityProfileSubsystem::ValidateProfileHandle(const FString& RawHandle, FString& OutCleanHandle)
+{
+    OutCleanHandle = RawHandle.TrimStartAndEnd();
+    if (OutCleanHandle.Len() < 3 || OutCleanHandle.Len() > 24)
+    {
+        return false;
+    }
+    for (TCHAR Ch : OutCleanHandle)
+    {
+        const bool bAlphaNum =
+            (Ch >= TEXT('A') && Ch <= TEXT('Z')) ||
+            (Ch >= TEXT('a') && Ch <= TEXT('z')) ||
+            (Ch >= TEXT('0') && Ch <= TEXT('9'));
+        const bool bExtra = (Ch == TEXT('_') || Ch == TEXT('-'));
+        if (!bAlphaNum && !bExtra)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 FString UCityProfileSubsystem::SanitizeDisplayName(const FString& RawName)
 {
-    FString Clean = RawName;
-    Clean.ReplaceInline(TEXT("?"), TEXT(""));
-    Clean.ReplaceInline(TEXT("&"), TEXT(""));
-    Clean.ReplaceInline(TEXT("="), TEXT(""));
-    Clean.ReplaceInline(TEXT("\r"), TEXT(""));
-    Clean.ReplaceInline(TEXT("\n"), TEXT(""));
-    Clean = Clean.TrimStartAndEnd();
-    if (Clean.Len() > 24)
+    FString Clean;
+    Clean.Reserve(RawName.Len());
+    for (TCHAR Ch : RawName)
     {
-        Clean.LeftInline(24);
+        if (Ch < 0x20 || Ch == 0x7F ||
+            Ch == TEXT('?') || Ch == TEXT('&') || Ch == TEXT('=') ||
+            Ch == TEXT('\r') || Ch == TEXT('\n'))
+        {
+            continue;
+        }
+        Clean.AppendChar(Ch);
+    }
+    Clean = Clean.TrimStartAndEnd();
+    if (Clean.Len() > 32)
+    {
+        Clean.LeftInline(32);
+        Clean = Clean.TrimStartAndEnd();
     }
     return Clean;
-}
-
-FString UCityProfileSubsystem::ComputeSaltedHashHex(const FString& SaltHex, const FString& Password)
-{
-    FTCHARToUTF8 SaltUtf8(*SaltHex);
-    FTCHARToUTF8 PassUtf8(*Password);
-
-    TArray<uint8> Seed;
-    Seed.Reserve(SaltUtf8.Length() + PassUtf8.Length() + 1);
-    Seed.Append(reinterpret_cast<const uint8*>(SaltUtf8.Get()), SaltUtf8.Length());
-    Seed.Add(static_cast<uint8>(':'));
-    Seed.Append(reinterpret_cast<const uint8*>(PassUtf8.Get()), PassUtf8.Length());
-
-    FBlake3Hash Digest = FBlake3::HashBuffer(Seed.GetData(), Seed.Num());
-    constexpr int32 Iterations = 4096;
-    uint8 Work[32 + 64];
-    const int32 SaltCopy = FMath::Min(SaltUtf8.Length(), 64);
-    for (int32 i = 0; i < Iterations; ++i)
-    {
-        FMemory::Memcpy(Work, Digest.GetBytes(), 32);
-        FMemory::Memcpy(Work + 32, SaltUtf8.Get(), SaltCopy);
-        Digest = FBlake3::HashBuffer(Work, 32 + SaltCopy);
-    }
-    return BytesToHex(Digest.GetBytes(), 32);
 }
 
 bool UCityProfileSubsystem::ReloadAccountsFromDisk()
@@ -116,13 +122,28 @@ bool UCityProfileSubsystem::ReloadAccountsFromDisk()
         {
             FStoredAccount Acc;
             (*ObjPtr)->TryGetStringField(TEXT("account_id"), Acc.AccountId);
-            (*ObjPtr)->TryGetStringField(TEXT("username"), Acc.UsernameLower);
-            (*ObjPtr)->TryGetStringField(TEXT("display_name"), Acc.DisplayName);
-            (*ObjPtr)->TryGetStringField(TEXT("salt"), Acc.SaltHex);
-            (*ObjPtr)->TryGetStringField(TEXT("password_hash"), Acc.PasswordHashHex);
-            if (!Acc.UsernameLower.IsEmpty() && !Acc.PasswordHashHex.IsEmpty())
+            if (!(*ObjPtr)->TryGetStringField(TEXT("profile_handle"), Acc.ProfileHandle))
             {
-                Accounts.Add(MoveTemp(Acc));
+                // Graceful fallback for legacy JSON entries; password fields are ignored.
+                (*ObjPtr)->TryGetStringField(TEXT("username"), Acc.ProfileHandle);
+            }
+            (*ObjPtr)->TryGetStringField(TEXT("display_name"), Acc.DisplayName);
+            double SeatVal = -1.0;
+            if ((*ObjPtr)->TryGetNumberField(TEXT("preferred_match_player_id"), SeatVal))
+            {
+                const int32 ParsedSeat = FMath::RoundToInt(SeatVal);
+                Acc.PreferredMatchPlayerId = (ParsedSeat >= 0 && ParsedSeat <= 4) ? ParsedSeat : -1;
+            }
+            FString CleanHandle;
+            if (ValidateProfileHandle(Acc.ProfileHandle, CleanHandle))
+            {
+                Acc.ProfileHandle = CleanHandle;
+                Acc.ProfileHandleLower = NormalizeHandle(CleanHandle);
+                Acc.DisplayName = SanitizeDisplayName(Acc.DisplayName);
+                if (!Acc.DisplayName.IsEmpty())
+                {
+                    Accounts.Add(MoveTemp(Acc));
+                }
             }
         }
     }
@@ -147,10 +168,9 @@ bool UCityProfileSubsystem::SaveAccountsToDisk() const
     {
         TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
         Obj->SetStringField(TEXT("account_id"), Acc.AccountId);
-        Obj->SetStringField(TEXT("username"), Acc.UsernameLower);
+        Obj->SetStringField(TEXT("profile_handle"), Acc.ProfileHandle);
         Obj->SetStringField(TEXT("display_name"), Acc.DisplayName);
-        Obj->SetStringField(TEXT("salt"), Acc.SaltHex);
-        Obj->SetStringField(TEXT("password_hash"), Acc.PasswordHashHex);
+        Obj->SetNumberField(TEXT("preferred_match_player_id"), Acc.PreferredMatchPlayerId);
         Arr.Add(MakeShared<FJsonValueObject>(Obj));
     }
     Root->SetArrayField(TEXT("accounts"), Arr);
@@ -164,88 +184,83 @@ bool UCityProfileSubsystem::SaveAccountsToDisk() const
     return FFileHelper::SaveStringToFile(OutJson, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
-bool UCityProfileSubsystem::RegisterAccount(const FString& Username, const FString& DisplayName, const FString& Password, FString& OutError)
+bool UCityProfileSubsystem::RegisterProfile(const FString& ProfileHandle, const FString& DisplayName, FString& OutError)
 {
     OutError.Reset();
-    const FString NormUser = NormalizeUsername(Username);
+    FString CleanHandle;
+    if (!ValidateProfileHandle(ProfileHandle, CleanHandle))
+    {
+        OutError = TEXT("Profil kimliği 3–24 karakter (harf, rakam, _, -) olmalıdır.");
+        return false;
+    }
+
     const FString CleanDisplay = SanitizeDisplayName(DisplayName);
-
-    if (NormUser.Len() < 3 || NormUser.Len() > 24)
+    if (CleanDisplay.IsEmpty())
     {
-        OutError = TEXT("Kullanıcı adı 3–24 karakter arasında olmalıdır.");
-        return false;
-    }
-    if (CleanDisplay.Len() < 2)
-    {
-        OutError = TEXT("Görünen ad en az 2 karakter olmalıdır.");
-        return false;
-    }
-    if (Password.Len() < 4)
-    {
-        OutError = TEXT("Parola en az 4 karakter olmalıdır.");
+        OutError = TEXT("Görünen ad boş olamaz (en fazla 32 karakter).");
         return false;
     }
 
+    const FString HandleLower = NormalizeHandle(CleanHandle);
     for (const FStoredAccount& Existing : Accounts)
     {
-        if (Existing.UsernameLower == NormUser)
+        if (Existing.ProfileHandleLower == HandleLower)
         {
-            OutError = TEXT("Bu kullanıcı adı zaten kayıtlı.");
+            OutError = TEXT("Bu profil kimliği zaten kayıtlı.");
             return false;
         }
     }
 
     FStoredAccount NewAcc;
     NewAcc.AccountId = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower);
-    NewAcc.UsernameLower = NormUser;
+    NewAcc.ProfileHandle = CleanHandle;
+    NewAcc.ProfileHandleLower = HandleLower;
     NewAcc.DisplayName = CleanDisplay;
-    NewAcc.SaltHex = FGuid::NewGuid().ToString(EGuidFormats::DigitsLower);
-    NewAcc.PasswordHashHex = ComputeSaltedHashHex(NewAcc.SaltHex, Password);
+    NewAcc.PreferredMatchPlayerId = -1;
 
     Accounts.Add(NewAcc);
     if (!SaveAccountsToDisk())
     {
         Accounts.Pop();
-        OutError = TEXT("Hesap bilgisi diske kaydedilemedi.");
+        OutError = TEXT("Profil bilgisi diske kaydedilemedi.");
         return false;
     }
 
     bSignedIn = true;
-    SignedInUsername = NewAcc.UsernameLower;
+    SignedInProfileHandle = NewAcc.ProfileHandle;
+    SignedInProfileHandleLower = NewAcc.ProfileHandleLower;
     SignedInDisplayName = NewAcc.DisplayName;
+    SignedInPreferredSeatId = NewAcc.PreferredMatchPlayerId;
     CurrentScreen = ECityMenuScreen::MainMenu;
     return true;
 }
 
-bool UCityProfileSubsystem::LoginAccount(const FString& Username, const FString& Password, FString& OutError)
+bool UCityProfileSubsystem::LoginProfile(const FString& ProfileHandle, FString& OutError)
 {
     OutError.Reset();
-    const FString NormUser = NormalizeUsername(Username);
-    if (NormUser.IsEmpty() || Password.IsEmpty())
+    FString CleanHandle;
+    if (!ValidateProfileHandle(ProfileHandle, CleanHandle))
     {
-        OutError = TEXT("Kullanıcı adı ve parola gereklidir.");
+        OutError = TEXT("Geçerli bir profil kimliği girin (3–24 karakter).");
         return false;
     }
 
+    const FString HandleLower = NormalizeHandle(CleanHandle);
     for (const FStoredAccount& Acc : Accounts)
     {
-        if (Acc.UsernameLower == NormUser)
+        if (Acc.ProfileHandleLower == HandleLower)
         {
-            const FString CandidateHash = ComputeSaltedHashHex(Acc.SaltHex, Password);
-            if (CandidateHash == Acc.PasswordHashHex)
-            {
-                bSignedIn = true;
-                SignedInUsername = Acc.UsernameLower;
-                SignedInDisplayName = Acc.DisplayName;
-                CurrentScreen = ECityMenuScreen::MainMenu;
-                return true;
-            }
-            OutError = TEXT("Parola hatalı.");
-            return false;
+            bSignedIn = true;
+            SignedInProfileHandle = Acc.ProfileHandle;
+            SignedInProfileHandleLower = Acc.ProfileHandleLower;
+            SignedInDisplayName = Acc.DisplayName;
+            SignedInPreferredSeatId = Acc.PreferredMatchPlayerId;
+            CurrentScreen = ECityMenuScreen::MainMenu;
+            return true;
         }
     }
 
-    OutError = TEXT("Kullanıcı bulunamadı.");
+    OutError = TEXT("Profil bulunamadı.");
     return false;
 }
 
@@ -254,23 +269,25 @@ bool UCityProfileSubsystem::UpdateDisplayName(const FString& NewDisplayName, FSt
     OutError.Reset();
     if (!bSignedIn)
     {
-        OutError = TEXT("Önce giriş yapmalısınız.");
+        OutError = TEXT("Önce bir profile giriş yapmalısınız.");
         return false;
     }
     const FString CleanDisplay = SanitizeDisplayName(NewDisplayName);
-    if (CleanDisplay.Len() < 2)
+    if (CleanDisplay.IsEmpty())
     {
-        OutError = TEXT("Görünen ad en az 2 karakter olmalıdır.");
+        OutError = TEXT("Görünen ad boş olamaz (en fazla 32 karakter).");
         return false;
     }
 
     for (FStoredAccount& Acc : Accounts)
     {
-        if (Acc.UsernameLower == SignedInUsername)
+        if (Acc.ProfileHandleLower == SignedInProfileHandleLower)
         {
+            const FString Prev = Acc.DisplayName;
             Acc.DisplayName = CleanDisplay;
             if (!SaveAccountsToDisk())
             {
+                Acc.DisplayName = Prev;
                 OutError = TEXT("Görünen ad kaydedilemedi.");
                 return false;
             }
@@ -279,15 +296,101 @@ bool UCityProfileSubsystem::UpdateDisplayName(const FString& NewDisplayName, FSt
         }
     }
 
-    OutError = TEXT("Aktif hesap bulunamadı.");
+    OutError = TEXT("Aktif profil bulunamadı.");
+    return false;
+}
+
+bool UCityProfileSubsystem::UpdateProfileHandle(const FString& NewProfileHandle, FString& OutError)
+{
+    OutError.Reset();
+    if (!bSignedIn)
+    {
+        OutError = TEXT("Önce bir profile giriş yapmalısınız.");
+        return false;
+    }
+    FString CleanHandle;
+    if (!ValidateProfileHandle(NewProfileHandle, CleanHandle))
+    {
+        OutError = TEXT("Profil kimliği 3–24 karakter (harf, rakam, _, -) olmalıdır.");
+        return false;
+    }
+    const FString NewLower = NormalizeHandle(CleanHandle);
+    for (const FStoredAccount& Existing : Accounts)
+    {
+        if (Existing.ProfileHandleLower == NewLower && Existing.ProfileHandleLower != SignedInProfileHandleLower)
+        {
+            OutError = TEXT("Bu profil kimliği zaten kullanılıyor.");
+            return false;
+        }
+    }
+
+    for (FStoredAccount& Acc : Accounts)
+    {
+        if (Acc.ProfileHandleLower == SignedInProfileHandleLower)
+        {
+            const FString PrevHandle = Acc.ProfileHandle;
+            const FString PrevLower = Acc.ProfileHandleLower;
+            Acc.ProfileHandle = CleanHandle;
+            Acc.ProfileHandleLower = NewLower;
+            if (!SaveAccountsToDisk())
+            {
+                Acc.ProfileHandle = PrevHandle;
+                Acc.ProfileHandleLower = PrevLower;
+                OutError = TEXT("Profil kimliği kaydedilemedi.");
+                return false;
+            }
+            SignedInProfileHandle = CleanHandle;
+            SignedInProfileHandleLower = NewLower;
+            return true;
+        }
+    }
+
+    OutError = TEXT("Aktif profil bulunamadı.");
+    return false;
+}
+
+bool UCityProfileSubsystem::UpdatePreferredMatchPlayerId(int32 NewSeatId, FString& OutError)
+{
+    OutError.Reset();
+    if (!bSignedIn)
+    {
+        OutError = TEXT("Önce bir profile giriş yapmalısınız.");
+        return false;
+    }
+    if (NewSeatId != -1 && (NewSeatId < 0 || NewSeatId > 4))
+    {
+        OutError = TEXT("Koltuk numarası -1 (otomatik) veya 0–4 olmalıdır.");
+        return false;
+    }
+
+    for (FStoredAccount& Acc : Accounts)
+    {
+        if (Acc.ProfileHandleLower == SignedInProfileHandleLower)
+        {
+            const int32 PrevSeat = Acc.PreferredMatchPlayerId;
+            Acc.PreferredMatchPlayerId = NewSeatId;
+            if (!SaveAccountsToDisk())
+            {
+                Acc.PreferredMatchPlayerId = PrevSeat;
+                OutError = TEXT("Koltuk tercihi kaydedilemedi.");
+                return false;
+            }
+            SignedInPreferredSeatId = NewSeatId;
+            return true;
+        }
+    }
+
+    OutError = TEXT("Aktif profil bulunamadı.");
     return false;
 }
 
 void UCityProfileSubsystem::SignOut()
 {
     bSignedIn = false;
-    SignedInUsername.Reset();
+    SignedInProfileHandle.Reset();
+    SignedInProfileHandleLower.Reset();
     SignedInDisplayName.Reset();
+    SignedInPreferredSeatId = -1;
     CurrentScreen = ECityMenuScreen::Auth;
 }
 

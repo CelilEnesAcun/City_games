@@ -15,9 +15,9 @@ enum class ECityMenuScreen : uint8
 };
 
 /**
- * Local persistent profile adapter for Issue #57.
- * Ready to swap backing store with Cüneyt's Issue #54 SQLite auth service.
- * Passwords are NEVER stored in plaintext, logged, or replicated.
+ * Passwordless local persistent profile adapter aligned with PR #59 (Shared/CityProfileStore.h).
+ * Zero passwords or session tokens are stored, logged, or replicated.
+ * Ready to swap backing store directly with SQLite (FCityProfileStore) on host.
  */
 UCLASS()
 class CITYGAMES_API UCityProfileSubsystem : public UGameInstanceSubsystem
@@ -28,13 +28,19 @@ public:
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Profile")
-    bool RegisterAccount(const FString& Username, const FString& DisplayName, const FString& Password, FString& OutError);
+    bool RegisterProfile(const FString& ProfileHandle, const FString& DisplayName, FString& OutError);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Profile")
-    bool LoginAccount(const FString& Username, const FString& Password, FString& OutError);
+    bool LoginProfile(const FString& ProfileHandle, FString& OutError);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Profile")
     bool UpdateDisplayName(const FString& NewDisplayName, FString& OutError);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Profile")
+    bool UpdateProfileHandle(const FString& NewProfileHandle, FString& OutError);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Profile")
+    bool UpdatePreferredMatchPlayerId(int32 NewSeatId, FString& OutError);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Profile")
     void SignOut();
@@ -43,10 +49,13 @@ public:
     bool IsSignedIn() const { return bSignedIn; }
 
     UFUNCTION(BlueprintPure, Category = "CityGames|Profile")
-    FString GetSignedInUsername() const { return SignedInUsername; }
+    FString GetSignedInProfileHandle() const { return SignedInProfileHandle; }
 
     UFUNCTION(BlueprintPure, Category = "CityGames|Profile")
     FString GetSignedInDisplayName() const { return SignedInDisplayName; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Profile")
+    int32 GetPreferredMatchPlayerId() const { return SignedInPreferredSeatId; }
 
     UFUNCTION(BlueprintPure, Category = "CityGames|Profile")
     FString GetLastJoinIp() const { return LastJoinIp; }
@@ -69,27 +78,29 @@ public:
     void SetStoreFilePathForTest(const FString& CustomPath);
     bool ReloadAccountsFromDisk();
 
+    static bool ValidateProfileHandle(const FString& RawHandle, FString& OutCleanHandle);
     static FString SanitizeDisplayName(const FString& RawName);
 
 private:
     struct FStoredAccount
     {
         FString AccountId;
-        FString UsernameLower;
+        FString ProfileHandle;
+        FString ProfileHandleLower;
         FString DisplayName;
-        FString SaltHex;
-        FString PasswordHashHex;
+        int32 PreferredMatchPlayerId = -1; // -1 = auto-assign, or 0..4
     };
 
     bool SaveAccountsToDisk() const;
-    static FString ComputeSaltedHashHex(const FString& SaltHex, const FString& Password);
-    static FString NormalizeUsername(const FString& RawUsername);
+    static FString NormalizeHandle(const FString& RawHandle);
 
     TArray<FStoredAccount> Accounts;
     FString OverrideStoreFilePath;
     bool bSignedIn = false;
-    FString SignedInUsername;
+    FString SignedInProfileHandle;
+    FString SignedInProfileHandleLower;
     FString SignedInDisplayName;
+    int32 SignedInPreferredSeatId = -1;
     FString LastJoinIp = TEXT("127.0.0.1");
     int32 LastJoinPort = 7777;
     ECityMenuScreen CurrentScreen = ECityMenuScreen::Auth;
