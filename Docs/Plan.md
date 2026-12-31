@@ -2,16 +2,17 @@
 
 [Giriş ve kurulum](../README.md) · [Celil](Celil.md) · [Cüneyt](Cuneyt.md) · [Furkan](Furkan.md)
 
-**Furkan [Win64 paketini](Win64Teslim.md) hazırlayıp test edecek. Celil sonuçları inceleyecek ve gerçek oturumları koordine edecek.** Bu turdaki değişiklikler `fix/lan-session-validation` dalında. Önceki çalışmalar [Cüneyt](Cuneyt.md) ve [Furkan](Furkan.md) sayfalarında kayıtlı.
+**Furkan [DX12 hatasını](Evidence/Win64-Paket-Kontrolu.md) araştıracak. Cüneyt Ubuntu testlerini doğrulayacak. Celil gerçek oturumları koordine edecek.** Bu turdaki değişiklikler `fix/lan-session-validation` dalında. Önceki çalışmalar [Cüneyt](Cuneyt.md) ve [Furkan](Furkan.md) sayfalarında kayıtlı.
 
 ## Güncel durum
 
 - [x] Ortak kurallar ve sunum için [CU8](https://github.com/CelilEnesAcun/City_games/pull/4), [CU9](https://github.com/CelilEnesAcun/City_games/pull/6), [FU8](https://github.com/CelilEnesAcun/City_games/pull/2) ve [sınır düzeltmeleri](https://github.com/CelilEnesAcun/City_games/pull/11) birleşti.
 - [x] [UE 5.6.1 projesi](https://github.com/CelilEnesAcun/City_games/pull/5), [oyun akışı](https://github.com/CelilEnesAcun/City_games/pull/12) ve [harita ile test kayıtları](https://github.com/CelilEnesAcun/City_games/pull/17) ana dalda.
 - [x] Tekrar başlatma koruması, lobi değişiminde benzersiz piyonlar, kayıt karşılaştırma aracı ve kayıtları yeniden oynatan test bu dala eklendi.
-- [ ] Furkan, UE 5.6.1 ile Editor'ü derleyip otomasyon sonuçlarını PR #21'e yazacak.
+- [x] Furkan UE 5.6.1 derlemesini ve 8/8 otomasyon sonucunu PR #21'e yazdı.
 - [x] [PR #21](https://github.com/CelilEnesAcun/City_games/pull/21) paketleme düzeltmesi bu dala alındı. [Yayımlanmış pakette](Evidence/Win64-Paket-Kontrolu.md) yerel bağlantı ve grafik modları denendi.
-- [ ] Güncel daldan yeni bir Win64 Development paketi üret. DirectX 12'deki siyah görüntü sorununu yeniden kontrol et.
+- [x] v0.2 paketi doğrulandı. DX12 hatası iki bilgisayarda da tekrarlandı.
+- [ ] DX12 sorununu ayrı dalda incele. LAN testinde DX11 kullan.
 - [ ] [İki fiziksel PC testi](LanTesti.md) ve 4–5 oyunculu gerçek oturum için sonuç kaydet.
 
 ## Kabul ölçütleri

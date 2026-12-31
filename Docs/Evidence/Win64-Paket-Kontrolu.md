@@ -1,5 +1,27 @@
 # Win64 paket kontrolü
 
+## v0.2 · 1ebef54
+
+[Furkan'ın teslimi](https://github.com/CelilEnesAcun/City_games/pull/21#issuecomment-8248381202) · [Win64 Development paketi](https://github.com/CelilEnesAcun/City_games/releases/tag/v0.2-lan-test-1ebef54)
+
+Furkan UE 5.6.1 derlemesinde sıfır hata ve uyarı, oyun otomasyonunda 8/8 başarı bildirdi. İndirilen `CityGames-Win64-1ebef54.zip` için hesaplanan SHA-256 değeri teslimle eşleşti.
+
+```text
+6819C057819A192D7928FFFE72FC6FF3EBB22C58A30C08E20866E8688565973A
+```
+
+| Kontrol | Furkan | Celil |
+| --- | --- | --- |
+| DX11, iki açılış | 121/121, 121/121 | 121/121, 121/121 |
+| DX12, iki açılış | 0/121, 0/121 | 0/121, 0/121 |
+| Aynı bilgisayarda üç tur | Geçti | Geçti |
+
+Her iki makinedeki yerel denemede P0 üçüncü karenin sahibiydi. Bakiyeler 652 ve 488 oldu. İki bilgisayar henüz birbirine bağlanmadı. Fiziksel LAN testinde `-dx11` kullan. Arşivde oyun doğrudan `CityGames/Binaries/Win64/CityGames.exe` altında.
+
+**Furkan'ın sıradaki görevi** DX12'de siyah tahtanın nedenini ayrı bir dalda araştır. Aynı sahnede yalnızca tek ayarı değiştirerek dene. Düzeltme önerisinde kullanılan GPU, sürücü, RHI, ilk açılış ve tekrar sonuçlarını belirt. DX11 ve DX12 için ikişer görüntüde en az 100/121 örnek ve beş görünür piyon bekleniyor. Mevcut paketi koru.
+
+## Önceki paket
+
 [Yayımlanmış v0.1-lan-test](https://github.com/CelilEnesAcun/City_games/releases/tag/v0.1-lan-test) · [8ded6bf](https://github.com/CelilEnesAcun/City_games/commit/8ded6bf) · Windows · NVIDIA GeForce RTX 3060 Laptop GPU
 
 İndirilen arşivin SHA-256 değeri doğrulandı.

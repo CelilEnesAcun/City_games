@@ -10,7 +10,8 @@
 
 ## Unreal ve gerçek oturum
 
-- [ ] [Furkan'ın paket tesliminde](Win64Teslim.md) commit, UE 5.6.1 derlemesi, FU2 ve FU5 dahil sekiz oyun testinin sonuçlarını incele.
+- [x] [Furkan'ın paket tesliminde](Win64Teslim.md) commit, UE 5.6.1 derlemesi, FU2 ve FU5 dahil sekiz oyun testinin sonuçlarını incele.
 - [x] [Yayımlanmış pakette](Evidence/Win64-Paket-Kontrolu.md) iki yerel süreci ve DX11 ile DX12 görüntülerini kontrol et.
-- [ ] Furkan'ın hazırladığı Win64 Development paketinin SHA-256 değerini doğrula. İki PC'de [LAN rehberini](LanTesti.md) uygula. Yeni pakette DX11 ve DX12 sonuçlarını ayrı kaydet.
+- [x] [1ebef54 paketinin](Evidence/Win64-Paket-Kontrolu.md) SHA-256 değerini doğrula, yerel bağlantı ve grafik kontrollerini tekrarla.
+- [ ] İki fiziksel PC'de aynı paketi `-dx11` ile kullanarak [LAN rehberini](LanTesti.md) uygula.
 - [ ] Gerçek 4–5 oyunculu oturumda ayrılma, iflas, kazanan ve sıralamayı karşılaştır. Test edilen commit'i ve ilk farkı kaydet. Doğrulama sonrası birleştirme kararını ver.

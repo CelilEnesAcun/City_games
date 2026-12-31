@@ -1,6 +1,6 @@
 # İki bilgisayarda LAN testi
 
-İki Windows bilgisayarda aynı Win64 **Development** paketini ve aynı depo sürümünü kullan. Yayımlanmış [v0.1-lan-test](https://github.com/CelilEnesAcun/City_games/releases/tag/v0.1-lan-test) paketi `8ded6bf` koduna ait. Bu pakette sonraki maç başlatma ve piyon düzeltmeleri yok. Bu düzeltmelerin kabulü için güncel koddan yeniden paket almak gerekiyor.
+İki Windows bilgisayarda aynı Win64 **Development** paketini ve aynı depo sürümünü kullan. Güncel [v0.2 paketi](https://github.com/CelilEnesAcun/City_games/releases/tag/v0.2-lan-test-1ebef54) `1ebef54` koduna ait ve yeni lobi düzeltmelerini içeriyor. [SHA-256 kontrolünden](Evidence/Win64-Paket-Kontrolu.md) sonra `-dx11` ile kullan. Önceki [v0.1-lan-test](https://github.com/CelilEnesAcun/City_games/releases/tag/v0.1-lan-test) paketi `8ded6bf` koduna ait. Bu pakette sonraki maç başlatma ve piyon düzeltmeleri yok. Kabul testinde v0.2 kullan.
 
 ## Tek bilgisayarda hızlı kontrol
 
