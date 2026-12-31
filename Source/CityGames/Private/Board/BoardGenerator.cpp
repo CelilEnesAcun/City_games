@@ -23,6 +23,9 @@ namespace
     constexpr double TileVisualInsetScale = 0.98;
     const TCHAR* CubeMeshPath = TEXT("/Engine/BasicShapes/Cube.Cube");
     const TCHAR* BasicMaterialPath = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
+    const TCHAR* IstanbulMeshPath = TEXT("/Game/Art/WorldTour/Cities/SM_City_19_Istanbul.SM_City_19_Istanbul");
+    const TCHAR* ParisMeshPath = TEXT("/Game/Art/WorldTour/Cities/SM_City_32_Paris.SM_City_32_Paris");
+    const TCHAR* LondraMeshPath = TEXT("/Game/Art/WorldTour/Cities/SM_City_34_Londra.SM_City_34_Londra");
 
     UMaterialInstanceDynamic* EnsureDynamicMaterial(
         UObject* Outer,
@@ -73,10 +76,19 @@ ABoardGenerator::ABoardGenerator()
     KeyLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("KeyLight"));
     KeyLight->SetupAttachment(SceneRoot);
     KeyLight->SetMobility(EComponentMobility::Movable);
+    KeyLight->SetForwardShadingPriority(1);
 
     FillLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("FillLight"));
     FillLight->SetupAttachment(SceneRoot);
     FillLight->SetMobility(EComponentMobility::Movable);
+
+    BounceFillLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("BounceFillLight"));
+    BounceFillLight->SetupAttachment(SceneRoot);
+    BounceFillLight->SetMobility(EComponentMobility::Movable);
+    BounceFillLight->SetCastShadows(false);
+    BounceFillLight->SetForwardShadingPriority(0);
+    BounceFillLight->SetLightColor(FLinearColor(0.84f, 0.90f, 1.0f));
+    BounceFillLight->SetIntensity(1.65f);
 
     auto InitCornerLabel = [this](const TCHAR* Name, const FColor& TextColor) -> TObjectPtr<UTextRenderComponent>
     {
@@ -107,6 +119,24 @@ ABoardGenerator::ABoardGenerator()
     {
         CachedBaseShapeMaterial = BaseMatFinder.Object;
     }
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> IstanbulFinder(IstanbulMeshPath);
+    if (IstanbulFinder.Succeeded())
+    {
+        CachedCityMeshIstanbul = IstanbulFinder.Object;
+    }
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> ParisFinder(ParisMeshPath);
+    if (ParisFinder.Succeeded())
+    {
+        CachedCityMeshParis = ParisFinder.Object;
+    }
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> LondraFinder(LondraMeshPath);
+    if (LondraFinder.Succeeded())
+    {
+        CachedCityMeshLondra = LondraFinder.Object;
+    }
 }
 
 void ABoardGenerator::OnConstruction(const FTransform& Transform)
@@ -123,12 +153,14 @@ void ABoardGenerator::BeginPlay()
 
 void ABoardGenerator::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    ClearCityLandmarks();
     ClearVisualPawns();
     Super::EndPlay(EndPlayReason);
 }
 
 void ABoardGenerator::Destroyed()
 {
+    ClearCityLandmarks();
     ClearVisualPawns();
     Super::Destroyed();
 }
@@ -301,6 +333,13 @@ void ABoardGenerator::RebuildBoard()
         FillLight->SetIntensity(static_cast<float>(Lighting.FillIntensity));
     }
 
+    if (BounceFillLight)
+    {
+        BounceFillLight->SetRelativeRotation(FRotator(-34.0, Lighting.KeyLightYawDeg + 180.0, 0.0));
+        BounceFillLight->SetIntensity(1.65f);
+        BounceFillLight->SetCastShadows(false);
+    }
+
     auto UpdateCornerLabel = [&Config](UTextRenderComponent* Label, int32 TileIndex, const TCHAR* Text)
     {
         if (!Label)
@@ -320,9 +359,12 @@ void ABoardGenerator::RebuildBoard()
     UpdateCornerLabel(CornerLabel20, 20, TEXT("20"));
     UpdateCornerLabel(CornerLabel30, 30, TEXT("30"));
 
-    UE_LOG(LogTemp, Log, TEXT("ABoardGenerator rebuilt: %d normal tiles, %d corners."),
+    RebuildCityLandmarks();
+
+    UE_LOG(LogTemp, Log, TEXT("ABoardGenerator rebuilt: %d normal tiles, %d corners, %d city landmarks."),
         GetNormalTileInstanceCount(),
-        GetCornerTileInstanceCount());
+        GetCornerTileInstanceCount(),
+        GetCityLandmarkCount());
 
     if (VisualPawns.Num() > 0)
     {
@@ -422,6 +464,111 @@ void ABoardGenerator::ClearVisualPawns()
     VisualPawns.Empty();
     LastSyncedSummaries.Empty();
     bHasShowcasePawns = false;
+}
+
+void ABoardGenerator::ClearCityLandmarks()
+{
+    for (auto& Pair : CityLandmarkComponents)
+    {
+        if (Pair.Value && IsValid(Pair.Value))
+        {
+            Pair.Value->DestroyComponent();
+        }
+    }
+    CityLandmarkComponents.Empty();
+
+    for (auto& Pair : CityLabelComponents)
+    {
+        if (Pair.Value && IsValid(Pair.Value))
+        {
+            Pair.Value->DestroyComponent();
+        }
+    }
+    CityLabelComponents.Empty();
+}
+
+void ABoardGenerator::RebuildCityLandmarks()
+{
+    ClearCityLandmarks();
+
+    if (!(TileSize > 0.0) || !std::isfinite(TileSize) || !std::isfinite(TileHeight))
+    {
+        return;
+    }
+
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = TileSize;
+    Config.TileHeight = TileHeight;
+    Config.BaseThickness = BaseThickness;
+    Config.AspectRatio = AspectRatio;
+
+    struct FCityLandmarkSpec
+    {
+        int32 TileIndex;
+        const TCHAR* LabelText;
+        UStaticMesh* CachedMesh;
+        const TCHAR* MeshPath;
+        double SideSign;   // +1: landmark on +X (outer Edge 1), -1: landmark on -X (outer Edge 3)
+        float YawDeg;      // front (+X) faces inward toward board center
+    };
+
+    const FCityLandmarkSpec Specs[] = {
+        { 19, TEXT("ISTANBUL"), CachedCityMeshIstanbul.Get(), IstanbulMeshPath,  1.0, 180.0f },
+        { 32, TEXT("PARIS"),    CachedCityMeshParis.Get(),    ParisMeshPath,    -1.0,   0.0f },
+        { 34, TEXT("LONDRA"),   CachedCityMeshLondra.Get(),   LondraMeshPath,   -1.0,   0.0f },
+    };
+
+    const double ScaleRatio = 0.94 * (TileSize / 200.0);
+    const double LandmarkOffsetX = 0.30 * TileSize;
+    // Place city name just inside the board's inner rim with generous clearance so neither landmark nor center pawn occludes it.
+    const double LabelOffsetX = 0.95 * TileSize;
+
+    for (const FCityLandmarkSpec& Spec : Specs)
+    {
+        UStaticMesh* Mesh = Spec.CachedMesh ? Spec.CachedMesh : LoadObject<UStaticMesh>(nullptr, Spec.MeshPath);
+        if (!Mesh)
+        {
+            continue;
+        }
+
+        const auto CenterOpt = CityGames::TileIndexToWorldCenter(Spec.TileIndex, Config);
+        if (!CenterOpt.has_value())
+        {
+            continue;
+        }
+
+        const FName MeshCompName(*FString::Printf(TEXT("CityLandmark_%d"), Spec.TileIndex));
+        UStaticMeshComponent* MeshComp = NewObject<UStaticMeshComponent>(this, MeshCompName);
+        if (MeshComp)
+        {
+            MeshComp->SetupAttachment(SceneRoot);
+            MeshComp->SetMobility(EComponentMobility::Movable);
+            MeshComp->SetStaticMesh(Mesh);
+            MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            MeshComp->SetRelativeLocation(FVector(CenterOpt->X + Spec.SideSign * LandmarkOffsetX, CenterOpt->Y, TileHeight));
+            MeshComp->SetRelativeRotation(FRotator(0.0f, Spec.YawDeg, 0.0f));
+            MeshComp->SetRelativeScale3D(FVector(ScaleRatio));
+            MeshComp->RegisterComponent();
+            CityLandmarkComponents.Add(Spec.TileIndex, MeshComp);
+        }
+
+        const FName LabelCompName(*FString::Printf(TEXT("CityLabel_%d"), Spec.TileIndex));
+        UTextRenderComponent* LabelComp = NewObject<UTextRenderComponent>(this, LabelCompName);
+        if (LabelComp)
+        {
+            LabelComp->SetupAttachment(SceneRoot);
+            LabelComp->SetMobility(EComponentMobility::Movable);
+            LabelComp->SetHorizontalAlignment(EHTA_Center);
+            LabelComp->SetVerticalAlignment(EVRTA_TextCenter);
+            LabelComp->SetWorldSize(static_cast<float>(28.0 * (TileSize / 200.0)));
+            LabelComp->SetTextRenderColor(FColor(248, 250, 252));
+            LabelComp->SetText(FText::FromString(Spec.LabelText));
+            LabelComp->SetRelativeLocation(FVector(CenterOpt->X - Spec.SideSign * LabelOffsetX, CenterOpt->Y, TileHeight + 2.5));
+            LabelComp->SetRelativeRotation(FRotator(90.0f, 90.0f, 0.0f));
+            LabelComp->RegisterComponent();
+            CityLabelComponents.Add(Spec.TileIndex, LabelComp);
+        }
+    }
 }
 
 void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSummary>& Summaries)

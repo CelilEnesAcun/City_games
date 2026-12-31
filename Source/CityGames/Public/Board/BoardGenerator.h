@@ -57,6 +57,15 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Board")
     void ClearVisualPawns();
 
+    UFUNCTION(BlueprintCallable, Category = "Board")
+    void RebuildCityLandmarks();
+
+    UFUNCTION(BlueprintCallable, Category = "Board")
+    void ClearCityLandmarks();
+
+    UFUNCTION(BlueprintPure, Category = "Board")
+    int32 GetCityLandmarkCount() const { return CityLandmarkComponents.Num(); }
+
     double GetTileSize() const { return TileSize; }
     double GetTileHeight() const { return TileHeight; }
 
@@ -86,6 +95,9 @@ public:
     TObjectPtr<USkyLightComponent> FillLight;
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board")
+    TObjectPtr<UDirectionalLightComponent> BounceFillLight;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board")
     TObjectPtr<UTextRenderComponent> CornerLabel0;
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board")
@@ -99,6 +111,12 @@ public:
 
     UPROPERTY(Transient)
     TMap<int32, TObjectPtr<ACityPawn>> VisualPawns;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UStaticMeshComponent>> CityLandmarkComponents;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UTextRenderComponent>> CityLabelComponents;
 
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> BaseMaterial;
@@ -139,6 +157,15 @@ private:
 
     UPROPERTY()
     TObjectPtr<UMaterialInterface> CachedBaseShapeMaterial;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CachedCityMeshIstanbul;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CachedCityMeshParis;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CachedCityMeshLondra;
 
     UPROPERTY(Transient)
     TArray<FCityPlayerSummary> LastSyncedSummaries;
