@@ -582,21 +582,21 @@ void ABoardGenerator::UpdateCameraForViewport(int32 ViewportWidth, int32 Viewpor
     }
 
     const double ViewportAspect = static_cast<double>(ViewportWidth) / static_cast<double>(ViewportHeight);
+    const double FiniteBaseMargin = FMath::IsFinite(SafeMarginRatio) ? FMath::Clamp(SafeMarginRatio, 0.0, 0.85) : 0.14;
     CityGames::FBoardLayoutConfig Config;
     Config.TileSize = TileSize;
     Config.TileHeight = TileHeight;
     Config.BaseThickness = BaseThickness;
     Config.CameraPitchDeg = CameraPitchDeg;
     Config.VerticalFovDeg = VerticalFovDeg;
-    Config.SafeMarginRatio = SafeMarginRatio;
+    Config.SafeMarginRatio = FiniteBaseMargin;
     Config.AspectRatio = ViewportAspect;
 
     if (static_cast<double>(ViewportWidth) <= 0.90 * static_cast<double>(ViewportHeight))
     {
         // Keep the full 40-tile board inside the unobstructed middle band between top/bottom HUD panels.
-        const double ClampedBaseMargin = FMath::Clamp(Config.SafeMarginRatio, 0.0, 0.85);
-        const double MaxNdc = FMath::Min(1.0 - ClampedBaseMargin, 0.52 / FMath::Max(ViewportAspect, 0.1));
-        Config.SafeMarginRatio = FMath::Clamp(FMath::Max(ClampedBaseMargin, 1.0 - MaxNdc), 0.0, 0.85);
+        const double MaxNdc = FMath::Min(1.0 - FiniteBaseMargin, 0.52 / FMath::Max(ViewportAspect, 0.1));
+        Config.SafeMarginRatio = FMath::Clamp(FMath::Max(FiniteBaseMargin, 1.0 - MaxNdc), 0.0, 0.85);
     }
 
     const CityGames::FCameraFrameSetup Frame = CityGames::ComputeTopDownCameraFrame(Config);
@@ -816,6 +816,10 @@ void ABoardGenerator::RebuildCityLandmarks()
                 TileHeight));
             MeshComp->SetRelativeRotation(FRotator(0.0f, YawDeg, 0.0f));
             MeshComp->SetRelativeScale3D(FVector(ScaleRatio));
+            const bool bCoveredBySkyscraper =
+                (TileBuildingTiers.FindRef(Spec.TileIndex) == ECityBuildingTier::Skyscraper) &&
+                TileBuildingComponents.Contains(Spec.TileIndex);
+            MeshComp->SetVisibility(!bCoveredBySkyscraper);
         }
 
         UTextRenderComponent* LabelComp = nullptr;
@@ -902,6 +906,14 @@ void ABoardGenerator::ClearTileBuildingsAndMarkers()
     TileBuildingMaterials.Empty();
     TileBuildingTiers.Empty();
 
+    for (auto& Pair : CityLandmarkComponents)
+    {
+        if (Pair.Value && IsValid(Pair.Value))
+        {
+            Pair.Value->SetVisibility(true);
+        }
+    }
+
     for (auto& Pair : TileMortgageMarkers)
     {
         if (Pair.Value && IsValid(Pair.Value))
@@ -971,6 +983,10 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
             TileBuildingComponents.Remove(TileIndex);
         }
         TileBuildingMaterials.Remove(TileIndex);
+        if (TObjectPtr<UStaticMeshComponent>* BaseLandmark = CityLandmarkComponents.Find(TileIndex); BaseLandmark && *BaseLandmark && IsValid(*BaseLandmark))
+        {
+            (*BaseLandmark)->SetVisibility(true);
+        }
         return;
     }
 
@@ -1045,9 +1061,17 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
         Comp->SetRelativeRotation(FRotator(0.0f, YawDeg, 0.0f));
         Comp->SetRelativeScale3D(FVector(ScaleRatio));
         Comp->EmptyOverrideMaterials();
+        if (TObjectPtr<UStaticMeshComponent>* BaseLandmark = CityLandmarkComponents.Find(TileIndex); BaseLandmark && *BaseLandmark && IsValid(*BaseLandmark))
+        {
+            (*BaseLandmark)->SetVisibility(!LandmarkMesh);
+        }
     }
     else
     {
+        if (TObjectPtr<UStaticMeshComponent>* BaseLandmark = CityLandmarkComponents.Find(TileIndex); BaseLandmark && *BaseLandmark && IsValid(*BaseLandmark))
+        {
+            (*BaseLandmark)->SetVisibility(true);
+        }
         double SizeXY = 0.24 * (TileSize / 200.0);
         double HeightZ = 0.28 * (TileSize / 200.0);
         FLinearColor TierColor(0.18f, 0.72f, 0.36f); // House: emerald
@@ -1162,6 +1186,14 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
 {
     for (const FCityMonopolyVisualEvent& Ev : Events)
     {
+        if (Ev.Kind == ECityMonopolyVisualEventKind::MatchStarted)
+        {
+            ClearTileBuildingsAndMarkers();
+            LastDrawnCardId = -1;
+            LastProcessedVisualEventSeq = Ev.Seq;
+            continue;
+        }
+
         if (Ev.Seq > 0 && Ev.Seq <= LastProcessedVisualEventSeq)
         {
             continue;
@@ -1195,7 +1227,6 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
             UE_LOG(LogTemp, Log, TEXT("ABoardGenerator CardDrawn id=%d msg=%s"), Ev.CardId, *Ev.Message);
             break;
         case ECityMonopolyVisualEventKind::PawnMoved:
-        case ECityMonopolyVisualEventKind::PassedStart:
         case ECityMonopolyVisualEventKind::PlayerJailed:
             if (TObjectPtr<ACityPawn>* PawnPtr = VisualPawns.Find(Ev.PrimaryPlayerId); PawnPtr && *PawnPtr && IsValid(*PawnPtr))
             {

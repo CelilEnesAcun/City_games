@@ -531,6 +531,9 @@ struct FCityMonopolyHudSnapshot
     int32 WinningTeamId = -1;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
+    ECityEndReason EndReason = ECityEndReason::Ongoing;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
     FString LastBanner;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")

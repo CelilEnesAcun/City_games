@@ -124,6 +124,9 @@ public:
     void ServerMonopolyUnmortgageProperty(int32 TileIndex);
 
     UFUNCTION(Server, Reliable)
+    void ServerMonopolyTrade(const FCityMonopolyTradeOffer& Offer);
+
+    UFUNCTION(Server, Reliable)
     void ServerMonopolyTransferCashToTeammate(int32 ToPlayerId, int32 Amount);
 
     UFUNCTION(Server, Reliable)

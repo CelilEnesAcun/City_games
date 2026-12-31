@@ -224,24 +224,39 @@ void ACityPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ACityPlayerController::HandleNetworkFailure(UWorld* InWorld, UNetDriver* /*NetDriver*/, ENetworkFailure::Type FailureType, const FString& ErrorString)
 {
-    if (InWorld != nullptr && InWorld != GetWorld())
+    if (InWorld != GetWorld())
     {
         return;
     }
     const FString Reason = ErrorString.IsEmpty() ? FString(ENetworkFailure::ToString(FailureType)) : ErrorString;
     UE_LOG(LogTemp, Warning, TEXT("CityGames network failure: %s"), *Reason);
-    HandleHostNetworkFailure(Reason);
+    if (GetNetMode() == NM_Client)
+    {
+        HandleHostNetworkFailure(Reason);
+    }
+    else if (GetNetMode() == NM_Standalone && FailureType == ENetworkFailure::PendingConnectionFailure)
+    {
+        NotifyConnectionFailed(Reason);
+    }
 }
 
 void ACityPlayerController::HandleTravelFailure(UWorld* InWorld, ETravelFailure::Type FailureType, const FString& ErrorString)
 {
-    if (InWorld != nullptr && InWorld != GetWorld())
+    if (InWorld != GetWorld())
     {
         return;
     }
     const FString Reason = ErrorString.IsEmpty() ? FString(ETravelFailure::ToString(FailureType)) : ErrorString;
     UE_LOG(LogTemp, Warning, TEXT("CityGames travel failure: %s"), *Reason);
-    HandleHostNetworkFailure(Reason);
+    if (GetNetMode() == NM_Client)
+    {
+        HandleHostNetworkFailure(Reason);
+    }
+    else if (GetNetMode() == NM_Standalone &&
+             (FailureType == ETravelFailure::PendingNetGameCreateFailure || FailureType == ETravelFailure::ClientTravelFailure))
+    {
+        NotifyConnectionFailed(Reason);
+    }
 }
 
 void ACityPlayerController::HandleHostNetworkFailure(const FString& Reason)
@@ -257,11 +272,11 @@ void ACityPlayerController::HandleHostNetworkFailure(const FString& Reason)
                 GS->MatchPhase = ECityMatchPhase::Finished;
                 GS->EndReason = ECityEndReason::HostDisconnected;
                 GS->PendingOffer.bVisible = false;
-            }
 
-            if (ACityHud* Hud = Cast<ACityHud>(GetHUD()); Hud && GS->PlayerSummaries.Num() > 0)
-            {
-                Hud->ApplyEndGameSnapshot(ECityEndReason::HostDisconnected, GS->PlayerSummaries);
+                if (ACityHud* Hud = Cast<ACityHud>(GetHUD()); Hud && GS->PlayerSummaries.Num() > 0)
+                {
+                    Hud->ApplyEndGameSnapshot(ECityEndReason::HostDisconnected, GS->PlayerSummaries);
+                }
             }
         }
     }
@@ -858,7 +873,15 @@ void ACityPlayerController::ServerNotifyDisconnect_Implementation()
         {
             bIsHost = CityPS->bIsHost;
         }
-        GM->HandlePlayerDisconnect(ResolveEffectivePlayerId(), bIsHost);
+        const int32 CallerId = ResolveEffectivePlayerId();
+        if (GM->IsMonopolyModeActive())
+        {
+            GM->HandleMonopolyDisconnect(CallerId, bIsHost);
+        }
+        else
+        {
+            GM->HandlePlayerDisconnect(CallerId, bIsHost);
+        }
         if (UNetConnection* NetConn = GetNetConnection())
         {
             if (GM->GameSession)
@@ -1063,8 +1086,10 @@ void ACityPlayerController::ServerConfigureMonopolyLobby_Implementation(const FC
         {
             if (GM->IsPlayerAuthorizedHost(ResolveEffectivePlayerId()))
             {
+                FCityMonopolyLobbyConfig SafeConfig = Config;
+                SafeConfig.bAllowUpcomingThemes = false;
                 FString Err;
-                GM->ConfigureMonopolyLobby(Config, Err);
+                GM->ConfigureMonopolyLobby(SafeConfig, Err);
             }
         }
     }
@@ -1210,6 +1235,20 @@ void ACityPlayerController::ServerMonopolyUnmortgageProperty_Implementation(int3
         {
             FString Err;
             GM->HandleMonopolyUnmortgageProperty(ResolveEffectivePlayerId(), TileIndex, Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyTrade_Implementation(const FCityMonopolyTradeOffer& Offer)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FCityMonopolyTradeOffer SafeOffer = Offer;
+            SafeOffer.FromPlayerId = ResolveEffectivePlayerId();
+            FString Err;
+            GM->HandleMonopolyTrade(SafeOffer, Err);
         }
     }
 }
