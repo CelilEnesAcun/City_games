@@ -8,6 +8,7 @@
 #include "Game/CityGameState.h"
 #include "Game/CityPlayerController.h"
 #include "Game/CityPlayerState.h"
+#include "Misc/Paths.h"
 
 namespace
 {
@@ -323,6 +324,67 @@ bool FCityLanSessionCapAndErrorRecoveryTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Player 2 disconnects while awaiting purchase"), LobbyHarness.GameMode->HandlePlayerDisconnect(L2, true));
     TestEqual(TEXT("CompletedTurns incremented for pending turn"), LobbyHarness.GameState->CompletedTurns, TurnsBeforeDisconnect + 1);
     TestTrue(TEXT("TurnLog captured pending turn"), LobbyHarness.GameState->TurnLog.Num() >= 1);
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityReportSaveFailureTest,
+    "CityGames.FU5.ReportSaveFailure",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityReportSaveFailureTest::RunTest(const FString&)
+{
+    FCityTestHarness Harness;
+    if (!TestTrue(TEXT("SaveFailure harness initialized"), Harness.Initialize(TEXT("CityGamesSaveFailTest"))))
+    {
+        return false;
+    }
+
+    TestFalse(TEXT("Empty path fails SaveTurnLogReportToFile"), Harness.GameState->SaveTurnLogReportToFile(TEXT("")));
+    TestFalse(TEXT("Existing directory fails SaveTurnLogReportToFile"), Harness.GameState->SaveTurnLogReportToFile(FPaths::ProjectSavedDir()));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityNormalDisconnectCleanupTest,
+    "CityGames.FU5.NormalDisconnectCleanup",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityNormalDisconnectCleanupTest::RunTest(const FString&)
+{
+    FCityTestHarness Harness;
+    if (!TestTrue(TEXT("Disconnect harness initialized"), Harness.Initialize(TEXT("CityGamesNormalDisconnectTest"))))
+    {
+        return false;
+    }
+
+    const TArray<FString> Names = { TEXT("Host"), TEXT("Guest1"), TEXT("Guest2") };
+    TestTrue(TEXT("Start 3-player match"), Harness.GameMode->StartMatchWithPlayers(Names, 500, 40));
+    TestTrue(TEXT("P0 rolls past tile 2"), Harness.GameMode->HandleRollDiceRequest(0, 1, 1));
+    TestEqual(TEXT("Active player is P1"), Harness.GameState->ActivePlayerId, 1);
+    TestTrue(TEXT("P1 lands on tile 3"), Harness.GameMode->HandleRollDiceRequest(1, 1, 2));
+    TestTrue(TEXT("P1 buys tile 3"), Harness.GameMode->HandlePurchaseDecision(1, true));
+    TestEqual(TEXT("Tile 3 owned by P1"), Harness.GameState->TileOwners[3], 1);
+
+    TestTrue(TEXT("P1 disconnects normally"), Harness.GameMode->HandlePlayerDisconnect(1, false));
+    TestEqual(TEXT("Match stays InGame after guest disconnect"), Harness.GameState->MatchPhase, ECityMatchPhase::InGame);
+    TestEqual(TEXT("Tile 3 released to unowned"), Harness.GameState->TileOwners[3], -1);
+    const FCityPlayerSummary* P1 = FindSummary(Harness.GameState, 1);
+    TestNotNull(TEXT("P1 summary exists"), P1);
+    if (P1 != nullptr)
+    {
+        TestTrue(TEXT("P1 marked disconnected"), P1->bDisconnected);
+        TestEqual(TEXT("P1 owned property count cleared"), P1->OwnedPropertyCount, 0);
+    }
+
+    // Calling ServerNotifyDisconnect on a local controller without NetConnection must be safe.
+    ACityPlayerController* LocalPC = NewObject<ACityPlayerController>(Harness.World);
+    TestNotNull(TEXT("LocalPC created"), LocalPC);
+    if (LocalPC != nullptr)
+    {
+        LocalPC->ServerNotifyDisconnect_Implementation();
+    }
 
     return true;
 }
