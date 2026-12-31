@@ -1,5 +1,8 @@
 #include "../Shared/CityLanLobbyUi.h"
 
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <iostream>
 #include <vector>

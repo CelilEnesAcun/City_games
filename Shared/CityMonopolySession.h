@@ -173,6 +173,8 @@ namespace CityGames
         int PendingBuyTileIndex = -1;
         int PendingBuyPrice = 0;
         FMonopolyPendingDebt PendingDebt{};
+        bool bHasPendingTrade = false;
+        FTradeOffer PendingTradeOffer{};
         FMonopolyActiveAuction ActiveAuction{};
         bool bAuctionsEnabled = true;
         std::string LastBannerTr;
@@ -779,6 +781,91 @@ namespace CityGames
             return true;
         }
 
+        // Two-step server-authoritative trade consent (Issue #77 / #74 #2).
+        // ProposeTrade stores the offer without transferring assets until ToPlayerId calls RespondTrade(true).
+        [[nodiscard]] bool ProposeTrade(const FTradeOffer& Offer, std::string& OutError)
+        {
+            OutError.clear();
+            if (Phase != EMonopolySessionPhase::InGame || SubPhase != EMonopolyTurnSubPhase::PostMoveManagement)
+            {
+                OutError = "Takas yalnızca yönetim aşamasında teklif edilebilir.";
+                return false;
+            }
+            if (bHasPendingTrade)
+            {
+                OutError = "Zaten bekleyen bir takas teklifi var.";
+                return false;
+            }
+            if (Offer.FromPlayerId != GetActivePlayerId())
+            {
+                OutError = "Takas teklifini aktif oyuncu başlatmalıdır.";
+                return false;
+            }
+            if (Offer.ToPlayerId < 0 || Offer.ToPlayerId == Offer.FromPlayerId)
+            {
+                OutError = "Geçersiz takas hedefi.";
+                return false;
+            }
+            const FMonopolyPlayer* Target = FindMonopolyPlayerConst(CoreState, Offer.ToPlayerId);
+            if (Target == nullptr || Target->bBankrupt || Target->bDisconnected)
+            {
+                OutError = "Takas hedefi oyunda değil.";
+                return false;
+            }
+            if (Offer.OfferCash < 0 || Offer.RequestCash < 0 ||
+                Offer.OfferFreeJailCards < 0 || Offer.RequestFreeJailCards < 0)
+            {
+                OutError = "Takas tutarları negatif olamaz.";
+                return false;
+            }
+            PendingTradeOffer = Offer;
+            bHasPendingTrade = true;
+            LastBannerTr = "Takas teklifi gönderildi; karşı oyuncunun onayı bekleniyor.";
+            return true;
+        }
+
+        [[nodiscard]] bool RespondTrade(int RespondingPlayerId, bool bAccept, std::string& OutError)
+        {
+            OutError.clear();
+            if (!bHasPendingTrade)
+            {
+                OutError = "Bekleyen bir takas teklifi yok.";
+                return false;
+            }
+            if (RespondingPlayerId != PendingTradeOffer.ToPlayerId &&
+                !(!bAccept && RespondingPlayerId == PendingTradeOffer.FromPlayerId))
+            {
+                OutError = "Bu takas teklifine yalnızca hedef oyuncu yanıt verebilir.";
+                return false;
+            }
+            const FTradeOffer Offer = PendingTradeOffer;
+            PendingTradeOffer = FTradeOffer{};
+            bHasPendingTrade = false;
+            if (!bAccept)
+            {
+                LastBannerTr = "Takas teklifi reddedildi.";
+                return true;
+            }
+            if (Phase != EMonopolySessionPhase::InGame || SubPhase != EMonopolyTurnSubPhase::PostMoveManagement)
+            {
+                OutError = "Takas yalnızca yönetim aşamasında onaylanabilir.";
+                return false;
+            }
+            const auto& Board = GetBoardTilesForTheme(CoreState.Theme);
+            const auto Res = TryExecuteTrade(CoreState, Offer, Board);
+            if (Res.Status != ETradeStatus::Success)
+            {
+                OutError = "Takas koşulları sağlanamadı.";
+                return false;
+            }
+            LastBannerTr = "Takas başarıyla tamamlandı.";
+            EmitEvent(EMonopolyVisualEventKind::TradeExecuted, Offer.FromPlayerId, Offer.ToPlayerId, -1, Offer.OfferCash, EBuildingTier::Land, LastBannerTr);
+            return true;
+        }
+
+        [[nodiscard]] bool HasPendingTrade() const noexcept { return bHasPendingTrade; }
+        [[nodiscard]] const FTradeOffer& GetPendingTradeOffer() const noexcept { return PendingTradeOffer; }
+
         [[nodiscard]] bool ExecuteTrade(const FTradeOffer& Offer, std::string& OutError)
         {
             OutError.clear();
@@ -977,6 +1064,8 @@ namespace CityGames
                 return false;
             }
             const FMonopolyPlayer* Player = FindMonopolyPlayerConst(CoreState, PlayerId);
+            bHasPendingTrade = false;
+            PendingTradeOffer = FTradeOffer{};
             ++CoreState.CompletedTurns;
             const auto& Board = GetBoardTilesForTheme(CoreState.Theme);
             EvaluateMonopolyGameEnd(CoreState, Board);
@@ -1078,6 +1167,13 @@ namespace CityGames
                     PendingDebtQueue.end());
             }
 
+            if (bHasPendingTrade &&
+                (PendingTradeOffer.FromPlayerId == PlayerId || PendingTradeOffer.ToPlayerId == PlayerId))
+            {
+                bHasPendingTrade = false;
+                PendingTradeOffer = FTradeOffer{};
+            }
+
             if (SubPhase == EMonopolyTurnSubPhase::AwaitingDebtLiquidation)
             {
                 if (PendingDebt.DebtorPlayerId == PlayerId && !bWasActive)
@@ -1131,7 +1227,7 @@ namespace CityGames
                         if (PendingDebt.AmountOwed <= 0)
                         {
                             PendingDebt = FMonopolyPendingDebt{};
-                            SubPhase = EMonopolyTurnSubPhase::PostMoveManagement;
+                            ActivateNextQueuedDebtOrResume();
                         }
                         else
                         {
@@ -1181,6 +1277,9 @@ namespace CityGames
                     PendingBuyTileIndex = -1;
                     ActiveAuction = FMonopolyActiveAuction{};
                     PendingDebt = FMonopolyPendingDebt{};
+                    PendingDebtQueue.clear();
+                    bHasPendingTrade = false;
+                    PendingTradeOffer = FTradeOffer{};
                     bPendingForcedBailMove = false;
                     bEarnedExtraRoll = false;
                     LastBannerTr = "Maç sona erdi.";
@@ -1856,7 +1955,7 @@ namespace CityGames
                     ActiveAuction.EligibleBidderIds.push_back(P.PlayerId);
                 }
             }
-            if (ActiveAuction.EligibleBidderIds.empty())
+            if (ActiveAuction.EligibleBidderIds.size() < 2)
             {
                 return false;
             }
@@ -2005,6 +2104,8 @@ namespace CityGames
         int PendingBuyTileIndex = -1;
         FMonopolyPendingDebt PendingDebt{};
         std::vector<FMonopolyPendingDebt> PendingDebtQueue;
+        bool bHasPendingTrade = false;
+        FTradeOffer PendingTradeOffer{};
         FMonopolyActiveAuction ActiveAuction{};
         bool bEarnedExtraRoll = false;
         bool bPendingForcedBailMove = false;

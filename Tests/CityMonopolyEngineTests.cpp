@@ -1,5 +1,8 @@
 #include "../Shared/CityMonopolyEngine.h"
 
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <cstdlib>
 #include <iostream>

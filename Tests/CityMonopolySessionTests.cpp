@@ -1,5 +1,8 @@
 #include "../Shared/CityMonopolySession.h"
 
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
@@ -583,12 +586,42 @@ namespace
             assert(S2.EndTurn(A, Err) || true);
             assert(S2.EndTurn(B, Err));
             assert(S2.RollDice(A, 1, 1, Err)); // #5 İstanbul Havalimanı (200, MinFloor=100)
-            assert(S2.DecidePurchase(A, false, Err)); // Açık artırma: A(160) uygun, B(20) < 100 uygun değil
+            assert(S2.DecidePurchase(A, false, Err)); // Tek teklifçi A(160) -> solo açık artırma başlamaz (%50 indirim açığı kapalı)
             const auto BSnap = S2.BuildHudSnapshot(B);
             assert(!BSnap.LocalActions.bCanBidAuction);
             assert(!BSnap.LocalActions.bCanPassAuction);
             const auto ASnap = S2.BuildHudSnapshot(A);
-            assert(ASnap.LocalActions.bCanBidAuction);
+            assert(!ASnap.LocalActions.bCanBidAuction);
+            assert(ASnap.SubPhase == EMonopolyTurnSubPhase::PostMoveManagement);
+        }
+
+        // 1b) 3 oyunculu açık artırmada 2 uygun teklifçi (A,C) ve 1 yetersiz (B): artırma başlar, B teklif veremez
+        {
+            FMonopolySession S3;
+            std::string Err;
+            int A = -1, B = -1, C = -1;
+            assert(S3.RegisterPlayer("A", true, A, Err));
+            assert(S3.RegisterPlayer("B", false, B, Err));
+            assert(S3.RegisterPlayer("C", false, C, Err));
+            FMonopolySessionLobbyConfig C3;
+            C3.Setup = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 3, EMonopolyEconomyPreset::Custom);
+            C3.Setup.InitialBalance = 220;
+            C3.Setup.IncomeTax = 200;
+            C3.Setup.bEnablePropertyAuctions = true;
+            assert(S3.ConfigureLobby(C3, Err));
+            assert(S3.StartMatch(A, Err));
+            assert(S3.RollDice(A, 1, 2, Err)); // #3 (60) -> A=160
+            assert(S3.DecidePurchase(A, true, Err));
+            assert(S3.EndTurn(A, Err));
+            assert(S3.RollDice(B, 1, 3, Err)); // #4 vergi (200) -> B=20
+            assert(S3.EndTurn(B, Err));
+            assert(S3.RollDice(C, 4, 6, Err)); // #10 Ziyaretçi (çift değil, satın alma yok, C=220)
+            assert(S3.EndTurn(C, Err));
+            assert(S3.RollDice(A, 1, 1, Err)); // #5 (200, MinFloor=100)
+            assert(S3.DecidePurchase(A, false, Err)); // A(160) & C(220) uygun, B(20) uygun değil
+            assert(S3.BuildHudSnapshot(A).LocalActions.bCanBidAuction);
+            assert(S3.BuildHudSnapshot(C).LocalActions.bCanBidAuction);
+            assert(!S3.BuildHudSnapshot(B).LocalActions.bCanBidAuction);
         }
 
         // 2) CollectFromEachPlayer mülklü ama nakitsiz rakipte anında iflas yerine AwaitingDebtLiquidation açar
@@ -630,6 +663,46 @@ namespace
             }
         }
     }
+    void TestIssue77TwoStepTradeConsent()
+    {
+        FMonopolySession Session;
+        std::string Err;
+        int P0 = -1, P1 = -1;
+        assert(Session.RegisterPlayer("Host", true, P0, Err));
+        assert(Session.RegisterPlayer("Guest", false, P1, Err));
+        FMonopolySessionLobbyConfig Cfg;
+        Cfg.Setup = MakePreGameSetupFromPreset(EBoardTheme::WorldTour, 2, EMonopolyEconomyPreset::Classic);
+        assert(Session.ConfigureLobby(Cfg, Err));
+        assert(Session.StartMatch(P0, Err));
+        assert(Session.RollDice(P0, 1, 2, Err)); // #3 Kazablanka
+        assert(Session.DecidePurchase(P0, true, Err));
+
+        FTradeOffer Offer{};
+        Offer.FromPlayerId = P0;
+        Offer.ToPlayerId = P1;
+        Offer.OfferCash = 50;
+        Offer.RequestCash = 100;
+
+        // Proposer cannot self-accept
+        assert(Session.ProposeTrade(Offer, Err));
+        assert(Session.HasPendingTrade());
+        assert(!Session.RespondTrade(P0, true, Err));
+        assert(Session.HasPendingTrade());
+
+        // Reject clears pending offer without transferring money
+        assert(Session.RespondTrade(P1, false, Err));
+        assert(!Session.HasPendingTrade());
+
+        // Accept executes trade cleanly
+        assert(Session.ProposeTrade(Offer, Err));
+        assert(Session.RespondTrade(P1, true, Err));
+        assert(!Session.HasPendingTrade());
+
+        // Disconnect clears pending trade
+        assert(Session.ProposeTrade(Offer, Err));
+        Session.HandlePlayerDisconnect(P1, false);
+        assert(!Session.HasPendingTrade());
+    }
 }
 
 int main()
@@ -643,6 +716,7 @@ int main()
     TestAuctionAbortAndDebtLiquidationGuards();
     TestDoublesExtraRollAndThreeDoublesJail();
     TestIssue48AuctionFloorAndCollectDebtQueue();
+    TestIssue77TwoStepTradeConsent();
     RunInteractiveFuzzer();
     std::cout << "PASS: all CityMonopolySession unit tests succeeded.\n";
     return EXIT_SUCCESS;
