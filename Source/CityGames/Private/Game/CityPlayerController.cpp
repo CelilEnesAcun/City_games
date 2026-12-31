@@ -325,7 +325,8 @@ bool ACityPlayerController::TriggerPassAction()
 
 bool ACityPlayerController::TriggerReturnToLobbyAction()
 {
-    const ACityGameState* State = GetClassicGameState();
+    const UWorld* World = GetWorld();
+    const ACityGameState* State = World ? World->GetGameState<ACityGameState>() : nullptr;
     if (State && State->MatchPhase == ECityMatchPhase::Finished)
     {
         ReturnToMainMenuFromEndScreen();
@@ -2023,14 +2024,30 @@ void ACityPlayerController::ServerMonopolyUnmortgageProperty_Implementation(int3
 
 void ACityPlayerController::ServerMonopolyTrade_Implementation(const FCityMonopolyTradeOffer& Offer)
 {
+    // Issue #74 Critical #2: unilateral trade RPC now routes through the two-step consent proposal flow.
+    ServerMonopolyProposeTrade_Implementation(Offer);
+}
+
+void ACityPlayerController::ServerMonopolyProposeTrade_Implementation(const FCityMonopolyTradeOffer& Offer)
+{
     if (UWorld* World = GetWorld())
     {
         if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
         {
-            FCityMonopolyTradeOffer SafeOffer = Offer;
-            SafeOffer.FromPlayerId = ResolveEffectivePlayerId();
             FString Err;
-            GM->HandleMonopolyTrade(SafeOffer, Err);
+            GM->HandleMonopolyProposeTrade(ResolveEffectivePlayerId(), Offer, Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyRespondTrade_Implementation(bool bAccept)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyRespondTrade(ResolveEffectivePlayerId(), bAccept, Err);
         }
     }
 }

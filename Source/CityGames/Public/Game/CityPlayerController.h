@@ -176,6 +176,12 @@ public:
     void ServerMonopolyTrade(const FCityMonopolyTradeOffer& Offer);
 
     UFUNCTION(Server, Reliable)
+    void ServerMonopolyProposeTrade(const FCityMonopolyTradeOffer& Offer);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyRespondTrade(bool bAccept);
+
+    UFUNCTION(Server, Reliable)
     void ServerMonopolyTransferCashToTeammate(int32 ToPlayerId, int32 Amount);
 
     UFUNCTION(Server, Reliable)

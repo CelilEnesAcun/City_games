@@ -357,4 +357,5 @@ void ACityGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
     DOREPLIFETIME(ACityGameState, MonopolyLobbyConfig);
     DOREPLIFETIME(ACityGameState, MonopolySnapshot);
     DOREPLIFETIME(ACityGameState, RecentVisualEvents);
+    DOREPLIFETIME(ACityGameState, PendingMonopolyTrade);
 }

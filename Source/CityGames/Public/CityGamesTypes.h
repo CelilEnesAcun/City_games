@@ -439,6 +439,18 @@ struct FCityMonopolyTradeOffer
 };
 
 USTRUCT(BlueprintType)
+struct FCityMonopolyPendingTradeOffer
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
+    bool bActive = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
+    FCityMonopolyTradeOffer Offer;
+};
+
+USTRUCT(BlueprintType)
 struct FCityMonopolyVisualEvent
 {
     GENERATED_BODY()

@@ -1731,14 +1731,16 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
 
     const double RimOffset = 0.31 * TileSize;
     Comp->SetStaticMesh(ChosenMesh);
+    FVector DesiredTargetScale = FVector::OneVector;
 
     if (BuildingMesh)
     {
         const double ScaleRatio = 0.85 * (TileSize / 200.0);
         const float YawDeg = (DirX > 0.0) ? 180.0f : ((DirX < 0.0) ? 0.0f : ((DirY > 0.0) ? -90.0f : 90.0f));
+        DesiredTargetScale = FVector(ScaleRatio);
         Comp->SetRelativeLocation(FVector(CenterOpt->X + DirX * RimOffset, CenterOpt->Y + DirY * RimOffset, TileHeight));
         Comp->SetRelativeRotation(FRotator(0.0f, YawDeg, 0.0f));
-        Comp->SetRelativeScale3D(FVector(ScaleRatio));
+        Comp->SetRelativeScale3D(DesiredTargetScale);
         Comp->EmptyOverrideMaterials();
         if (TObjectPtr<UStaticMeshComponent>* BaseLandmark = CityLandmarkComponents.Find(TileIndex); BaseLandmark && *BaseLandmark && IsValid(*BaseLandmark))
         {
@@ -1774,9 +1776,10 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
         }
 
         const double HalfHeightCm = HeightZ * BasicCubeSizeCm * 0.5;
+        DesiredTargetScale = FVector(SizeXY, SizeXY, HeightZ);
         Comp->SetRelativeLocation(FVector(CenterOpt->X + DirX * RimOffset, CenterOpt->Y + DirY * RimOffset, TileHeight + HalfHeightCm));
         Comp->SetRelativeRotation(FRotator::ZeroRotator);
-        Comp->SetRelativeScale3D(FVector(SizeXY, SizeXY, HeightZ));
+        Comp->SetRelativeScale3D(DesiredTargetScale);
 
         if (UMaterialInterface* BaseShapeMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath))
         {
@@ -1807,7 +1810,7 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
         PopIn.Component = Comp;
         PopIn.Material = TileBuildingMaterials.FindRef(TileIndex).Get();
         PopIn.BaseLocation = Comp->GetRelativeLocation();
-        PopIn.TargetScale = Comp->GetRelativeScale3D();
+        PopIn.TargetScale = DesiredTargetScale;
         PopIn.ElapsedSec = 0.0;
         PopIn.DurationSec = 0.42;
         PopIn.bShrinkingToDestroy = false;
@@ -2090,6 +2093,17 @@ void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSumma
 
             const int32 ProfileId = ProfileById.FindChecked(PlayerId);
             const bool bNeedsProfile = bNewlySpawned || Pawn->PlayerId != PlayerId || Pawn->GetVisualProfileId() != ProfileId;
+            if (bNeedsProfile && !Pawn->ConfigureForRosterPlayer(PlayerId, ProfileId))
+            {
+                UE_LOG(LogTemp, Warning, TEXT("ABoardGenerator::SyncVisualPawnsFromSummaries failed to configure player %d (profile %d)."), PlayerId, ProfileId);
+                Pawn->Destroy();
+                if (!bNewlySpawned)
+                {
+                    VisualPawns.Remove(PlayerId);
+                }
+                continue;
+            }
+
             bool bMovedOk = true;
             if (bNewlySpawned || bSnapImmediate)
             {
@@ -2110,7 +2124,7 @@ void ABoardGenerator::SyncVisualPawnsFromSummaries(const TArray<FCityPlayerSumma
             {
                 bMovedOk = Pawn->PlaceOnBoardTile(this, TileIndex, SlotIdx, TotalOnTile);
             }
-            if ((bNeedsProfile && !Pawn->ConfigureForRosterPlayer(PlayerId, ProfileId)) || !bMovedOk)
+            if (!bMovedOk)
             {
                 UE_LOG(LogTemp, Warning, TEXT("ABoardGenerator::SyncVisualPawnsFromSummaries failed to place player %d on tile %d."), PlayerId, TileIndex);
                 Pawn->Destroy();

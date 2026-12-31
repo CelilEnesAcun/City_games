@@ -405,6 +405,8 @@ private:
 
     UPROPERTY(Transient)
     TMap<int32, FCityBuildingAnimState> BuildingAnims;
+
+    UPROPERTY(Transient)
     TArray<TObjectPtr<UStaticMeshComponent>> DiePipComponents;
 
     void ClearTileBuildingsAndMarkers();

@@ -510,4 +510,117 @@ bool FCityGamesMonopolyReviewFixesTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue74TwoStepTradeAndSyncTest,
+    "CityGames.Monopoly.Issue74TwoStepTradeAndSync",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue74TwoStepTradeAndSyncTest::RunTest(const FString&)
+{
+    FMonopolyTestHarness H;
+    if (!TestTrue(TEXT("Issue74 harness initialized"), H.Initialize(TEXT("CityGamesIssue74TradeAndSync"))))
+    {
+        return false;
+    }
+
+    FString Err;
+    FCityMonopolyLobbyConfig Cfg;
+    Cfg.Theme = ECityBoardTheme::WorldTour;
+    Cfg.PlayMode = ECityMatchPlayMode::FreeForAll;
+    Cfg.InitialBalance = 1500;
+    Cfg.MaxRounds = 40;
+    Cfg.TurnOrderSeed = 42;
+    Cfg.CardDeckSeed = 99;
+    TestTrue(TEXT("Configure Monopoly lobby"), H.GameMode->ConfigureMonopolyLobby(Cfg, Err));
+
+    int32 P0 = -1, P1 = -1;
+    TestTrue(TEXT("Register P0 host"), H.GameMode->RegisterMonopolyPlayer(TEXT("Initial0"), true, P0, Err));
+    TestTrue(TEXT("Register P1 guest"), H.GameMode->RegisterMonopolyPlayer(TEXT("Initial1"), false, P1, Err));
+
+    // Issue #74 Medium #8: SetRegisteredPlayerDisplayName works in Monopoly Lobby.
+    TestTrue(TEXT("Rename P0 in Monopoly lobby"), H.GameMode->SetRegisteredPlayerDisplayName(P0, TEXT("Furkan Ş.?&")));
+    TestEqual(TEXT("Sanitized Monopoly name replicated"), H.GameState->PlayerSummaries[0].DisplayName, FString(TEXT("Furkan Ş.")));
+
+    // Issue #74 Medium #7: SyncMonopolyToGameState updates ACityPlayerState fields.
+    ACityPlayerState* PS0 = H.World->SpawnActor<ACityPlayerState>();
+    if (TestNotNull(TEXT("PS0 spawned"), PS0))
+    {
+        PS0->CityPlayerId = P0;
+        H.GameState->PlayerArray.Add(PS0);
+    }
+
+    TestTrue(TEXT("Start 2-player Monopoly match"), H.GameMode->StartMonopolyMatch(P0, Err));
+    TestFalse(TEXT("Rename rejected after Monopoly match starts"), H.GameMode->SetRegisteredPlayerDisplayName(P0, TEXT("LateName")));
+    if (PS0)
+    {
+        TestEqual(TEXT("PlayerState Balance synced"), PS0->Balance, 1500);
+        TestTrue(TEXT("PlayerState bIsHost synced"), PS0->bIsHost);
+        TestEqual(TEXT("PlayerState NetWorth64 synced"), PS0->NetWorth64, 1500LL);
+    }
+
+    // Issue #74 Critical #2: Two-step trade consent.
+    const int32 ActiveId = H.GameState->ActivePlayerId;
+    const int32 OtherId = (ActiveId == P0) ? P1 : P0;
+    TestTrue(TEXT("Active player rolls (1,2)"), H.GameMode->HandleMonopolyRollDice(ActiveId, 1, 2, Err));
+    TestTrue(TEXT("Active player buys tile 3"), H.GameMode->HandleMonopolyPurchaseDecision(ActiveId, true, Err));
+
+    auto GetBal = [&](int32 Id) -> int32
+    {
+        for (const FCityMonopolyPlayerState& P : H.GameState->MonopolySnapshot.Players)
+        {
+            if (P.PlayerId == Id) return P.Balance;
+        }
+        return -1;
+    };
+    const int32 ActiveBalBefore = GetBal(ActiveId);
+    const int32 OtherBalBefore = GetBal(OtherId);
+
+    FCityMonopolyTradeOffer Offer;
+    Offer.FromPlayerId = ActiveId;
+    Offer.ToPlayerId = OtherId;
+    Offer.CashFromTo = 50;
+    Offer.CashToFrom = 100;
+
+    // Legacy HandleMonopolyTrade must propose (NOT execute unilaterally).
+    TestTrue(TEXT("HandleMonopolyTrade queues proposal without executing"), H.GameMode->HandleMonopolyTrade(Offer, Err));
+    TestTrue(TEXT("PendingMonopolyTrade replicated active"), H.GameState->PendingMonopolyTrade.bActive);
+    TestEqual(TEXT("Active balance unchanged pending consent"), GetBal(ActiveId), ActiveBalBefore);
+    TestEqual(TEXT("Other balance unchanged pending consent"), GetBal(OtherId), OtherBalBefore);
+
+    // Wrong responder (proposer) cannot accept own trade.
+    TestFalse(TEXT("Proposer cannot accept own trade"), H.GameMode->HandleMonopolyRespondTrade(ActiveId, true, Err));
+    TestTrue(TEXT("Pending trade still active after wrong responder"), H.GameState->PendingMonopolyTrade.bActive);
+
+    // Target declining clears pending trade with zero balance change.
+    TestTrue(TEXT("Target declines trade"), H.GameMode->HandleMonopolyRespondTrade(OtherId, false, Err));
+    TestFalse(TEXT("Pending trade cleared on decline"), H.GameState->PendingMonopolyTrade.bActive);
+    TestEqual(TEXT("Active balance unchanged after decline"), GetBal(ActiveId), ActiveBalBefore);
+
+    // Re-propose and accept executes trade atomically.
+    TestTrue(TEXT("Re-propose trade"), H.GameMode->HandleMonopolyProposeTrade(ActiveId, Offer, Err));
+    TestTrue(TEXT("Target accepts trade"), H.GameMode->HandleMonopolyRespondTrade(OtherId, true, Err));
+    TestFalse(TEXT("Pending trade cleared on accept"), H.GameState->PendingMonopolyTrade.bActive);
+    TestEqual(TEXT("Active gained net +50"), GetBal(ActiveId), ActiveBalBefore + 50);
+    TestEqual(TEXT("Other paid net -50"), GetBal(OtherId), OtherBalBefore - 50);
+
+    // EndTurn clears any unresponded pending trade.
+    TestTrue(TEXT("Propose second trade before EndTurn"), H.GameMode->HandleMonopolyProposeTrade(ActiveId, Offer, Err));
+    TestTrue(TEXT("Active ends turn"), H.GameMode->HandleMonopolyEndTurn(ActiveId, Err));
+    TestFalse(TEXT("Pending trade cleared on EndTurn"), H.GameState->PendingMonopolyTrade.bActive);
+
+    // Issue #74 High #6: BuildLocalMonopolyHudSnapshot masks bCanDowngrade for non-debtors.
+    H.GameState->MonopolySnapshot.SubPhase = ECityMonopolySubPhase::AwaitingDebtLiquidation;
+    H.GameState->MonopolySnapshot.PendingDebt.bActive = true;
+    H.GameState->MonopolySnapshot.PendingDebt.DebtorPlayerId = OtherId;
+    H.GameState->MonopolySnapshot.ActivePlayerId = ActiveId;
+    H.GameState->MonopolySnapshot.Tiles[3].OwnerPlayerId = OtherId;
+    H.GameState->MonopolySnapshot.Tiles[3].bCanDowngrade = true;
+    const FCityMonopolyHudSnapshot DebtorView = H.GameState->BuildLocalMonopolyHudSnapshot(OtherId);
+    const FCityMonopolyHudSnapshot ActiveNonDebtorView = H.GameState->BuildLocalMonopolyHudSnapshot(ActiveId);
+    TestTrue(TEXT("Non-active debtor retains bCanDowngrade"), DebtorView.Tiles[3].bCanDowngrade);
+    TestFalse(TEXT("Non-debtor active player has bCanDowngrade masked"), ActiveNonDebtorView.Tiles[3].bCanDowngrade);
+
+    return true;
+}
+
 #endif
