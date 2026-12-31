@@ -41,7 +41,7 @@ namespace
 
 ACityPawn::ACityPawn()
 {
-    PrimaryActorTick.bCanEverTick = false;
+    PrimaryActorTick.bCanEverTick = true;
     SetActorEnableCollision(false);
 
     SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
@@ -52,6 +52,13 @@ ACityPawn::ACityPawn()
     PawnMesh->SetMobility(EComponentMobility::Movable);
     PawnMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+    ShadowDisc = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ShadowDisc"));
+    ShadowDisc->SetupAttachment(SceneRoot);
+    ShadowDisc->SetMobility(EComponentMobility::Movable);
+    ShadowDisc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    ShadowDisc->SetCastShadow(false);
+    ShadowDisc->SetVisibility(false);
+
     LabelComponent = CreateDefaultSubobject<UTextRenderComponent>(TEXT("LabelComponent"));
     LabelComponent->SetupAttachment(SceneRoot);
     LabelComponent->SetMobility(EComponentMobility::Movable);
@@ -59,7 +66,7 @@ ACityPawn::ACityPawn()
     LabelComponent->SetVerticalAlignment(EVRTA_TextCenter);
     LabelComponent->SetWorldSize(42.0f);
     LabelComponent->SetTextRenderColor(FColor::White);
-    LabelComponent->SetRelativeRotation(FRotator(90.0, 90.0, 0.0));
+    LabelComponent->SetRelativeRotation(FRotator(52.0, -45.0, 0.0));
     LabelComponent->SetRelativeLocation(FVector(0.0, 0.0, PawnHeight * 0.65 + 24.0));
 
     static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -156,12 +163,39 @@ bool ACityPawn::ConfigureForRosterPlayer(int32 NetworkId, int32 ProfileId)
         PawnMesh->SetRelativeScale3D(FVector(RadiusScale, RadiusScale, HeightScale));
         const double MeshRelativeZ = (HeightScale * BasicShapeSizeCm - PawnHeight) * 0.5;
         PawnMesh->SetRelativeLocation(FVector(0.0, 0.0, MeshRelativeZ));
+        BasePawnScale = FVector(RadiusScale, RadiusScale, HeightScale);
+        BaseMeshRelZ = MeshRelativeZ;
+
+        if (ShadowDisc)
+        {
+            UStaticMesh* DiscMesh = CylinderMesh.Get() ? CylinderMesh.Get() : LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+            if (DiscMesh)
+            {
+                ShadowDisc->SetStaticMesh(DiscMesh);
+            }
+            const double ShadowScale = (PawnRadius * 2.15) / BasicShapeSizeCm;
+            ShadowDisc->SetRelativeScale3D(FVector(ShadowScale, ShadowScale, 0.015));
+            ShadowDisc->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 + 1.5));
+            if (!ShadowMaterial)
+            {
+                UMaterialInterface* BaseMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+                if (BaseMat)
+                {
+                    ShadowMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
+                }
+            }
+            if (ShadowMaterial)
+            {
+                ShadowMaterial->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.05f, 0.08f, 0.14f));
+                ShadowDisc->SetMaterial(0, ShadowMaterial);
+            }
+        }
 
         if (LabelComponent)
         {
             LabelComponent->SetText(FText::FromString(ShortTag));
             LabelComponent->SetRelativeLocation(FVector(0.0, 0.0, MeshRelativeZ + HeightScale * BasicShapeSizeCm * 0.5 + 24.0));
-            LabelComponent->SetRelativeRotation(FRotator(90.0, 90.0, 0.0));
+            LabelComponent->SetRelativeRotation(FRotator(52.0, -45.0, 0.0));
         }
 
         if (!PawnMaterial)
@@ -218,9 +252,203 @@ bool ACityPawn::PlaceOnBoardTile(
         Placement->WorldPosition.X,
         Placement->WorldPosition.Y,
         Placement->WorldPosition.Z);
+    bHopping = false;
+    HopTargets.Empty();
+    HopStepIndex = 0;
+    HopElapsedSec = 0.0;
+    CurrentHopZOffset = 0.0;
+    GroundTileHeight = Board->GetTileHeight();
+    if (PawnMesh)
+    {
+        PawnMesh->SetRelativeScale3D(BasePawnScale);
+        PawnMesh->SetRelativeLocation(FVector(0.0, 0.0, BaseMeshRelZ));
+    }
+    if (ShadowDisc)
+    {
+        ShadowDisc->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 + 1.5));
+        ShadowDisc->SetVisibility(false);
+    }
     SetActorLocation(Board->GetActorTransform().TransformPosition(LocalPos));
     CurrentTileIndex = TileIndex;
     return true;
+}
+
+void ACityPawn::Tick(float DeltaTime)
+{
+    Super::Tick(DeltaTime);
+    if (bHopping)
+    {
+        AdvanceHopAnimation(static_cast<double>(DeltaTime));
+    }
+}
+
+void ACityPawn::OrientLabelTowardYaw(double CameraYawDeg)
+{
+    if (LabelComponent)
+    {
+        LabelComponent->SetRelativeRotation(FRotator(52.0, CameraYawDeg, 0.0));
+    }
+}
+
+bool ACityPawn::StartHopMoveToTile(
+    ABoardGenerator* Board,
+    int32 TargetTileIndex,
+    int32 SlotInTile,
+    int32 TotalOnTile)
+{
+    if (!Board || TargetTileIndex < 0 || TargetTileIndex >= CityGames::TileCount)
+    {
+        return false;
+    }
+
+    if (CurrentTileIndex == TargetTileIndex)
+    {
+        bLastMovePassedStart = false;
+        return PlaceOnBoardTile(Board, TargetTileIndex, SlotInTile, TotalOnTile);
+    }
+
+    const TArray<int32> Path = StartClockwiseMoveToTile(Board, TargetTileIndex);
+    if (Path.Num() == 0)
+    {
+        bLastMovePassedStart = false;
+        return PlaceOnBoardTile(Board, TargetTileIndex, SlotInTile, TotalOnTile);
+    }
+
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = Board->GetTileSize();
+    Config.TileHeight = Board->GetTileHeight();
+    GroundTileHeight = Board->GetTileHeight();
+
+    HopTargets.Reset(Path.Num());
+    bLastMovePassedStart = false;
+    for (int32 i = 0; i < Path.Num(); ++i)
+    {
+        const int32 StepTile = Path[i];
+        if (StepTile == 0 && CurrentTileIndex != 0)
+        {
+            bLastMovePassedStart = true;
+        }
+        const int32 StepSlot = (i == Path.Num() - 1) ? SlotInTile : 0;
+        const int32 StepTotal = (i == Path.Num() - 1) ? TotalOnTile : 1;
+        const auto Placement = CityGames::ComputePawnPlacement(
+            VisualProfileId, StepTile, StepSlot, StepTotal, PawnHeight, PawnRadius, Config);
+        if (!Placement.has_value())
+        {
+            continue;
+        }
+        const FVector LocalPos(Placement->WorldPosition.X, Placement->WorldPosition.Y, Placement->WorldPosition.Z);
+        HopTargets.Add(Board->GetActorTransform().TransformPosition(LocalPos));
+    }
+
+    if (HopTargets.Num() == 0)
+    {
+        return PlaceOnBoardTile(Board, TargetTileIndex, SlotInTile, TotalOnTile);
+    }
+
+    HopStartPos = GetActorLocation();
+    HopStartPos.Z = Board->GetActorTransform().TransformPosition(FVector(0.0, 0.0, GroundTileHeight + PawnHeight * 0.5)).Z;
+    HopStepIndex = 0;
+    HopElapsedSec = 0.0;
+    CurrentHopZOffset = 0.0;
+    HopHeightCm = FMath::Clamp(Board->GetTileSize() * 0.48, 65.0, 140.0);
+    bHopping = true;
+    HopOwnerBoard = Board;
+    CurrentTileIndex = TargetTileIndex;
+
+    if (ShadowDisc)
+    {
+        ShadowDisc->SetVisibility(true);
+    }
+
+    return true;
+}
+
+bool ACityPawn::AdvanceHopAnimation(double DeltaTime)
+{
+    if (!bHopping || HopTargets.Num() == 0)
+    {
+        return false;
+    }
+
+    bool bPassedStartThisFrame = false;
+    const double StepDur = FMath::Max(0.08, MoveStepDurationSec);
+    HopElapsedSec += FMath::Max(0.0, DeltaTime);
+
+    while (HopElapsedSec >= StepDur && HopStepIndex < HopTargets.Num() - 1)
+    {
+        const int32 PrevStepIdx = HopStepIndex;
+        HopElapsedSec -= StepDur;
+        HopStartPos = HopTargets[HopStepIndex];
+        ++HopStepIndex;
+        if ((ActiveMovePath.IsValidIndex(PrevStepIdx) && ActiveMovePath[PrevStepIdx] == 0) ||
+            (ActiveMovePath.IsValidIndex(HopStepIndex) && ActiveMovePath[HopStepIndex] == 0))
+        {
+            bPassedStartThisFrame = true;
+            if (ABoardGenerator* Board = HopOwnerBoard.Get())
+            {
+                Board->TriggerStartPassFlash();
+            }
+        }
+    }
+
+    const FVector& TargetPos = HopTargets[HopStepIndex];
+    const double RawAlpha = FMath::Clamp(HopElapsedSec / StepDur, 0.0, 1.0);
+    const double SmoothAlpha = RawAlpha * RawAlpha * (3.0 - 2.0 * RawAlpha);
+
+    // Parabolic hop arc peaking at mid-step
+    const double Arc = 4.0 * RawAlpha * (1.0 - RawAlpha);
+    CurrentHopZOffset = Arc * HopHeightCm;
+
+    FVector NewLoc = FMath::Lerp(HopStartPos, TargetPos, SmoothAlpha);
+    NewLoc.Z += CurrentHopZOffset;
+    SetActorLocation(NewLoc);
+
+    // Subtle squash-and-stretch during jump
+    if (PawnMesh)
+    {
+        double StretchZ = 1.0 + 0.16 * Arc;
+        if (RawAlpha > 0.85)
+        {
+            const double LandT = (RawAlpha - 0.85) / 0.15;
+            StretchZ = 1.0 - 0.12 * FMath::Sin(LandT * PI);
+        }
+        const double SquashXY = 1.0 / FMath::Sqrt(FMath::Max(0.5, StretchZ));
+        PawnMesh->SetRelativeScale3D(FVector(BasePawnScale.X * SquashXY, BasePawnScale.Y * SquashXY, BasePawnScale.Z * StretchZ));
+    }
+
+    if (ShadowDisc)
+    {
+        const double ShadowScale = (PawnRadius * 2.15 * (1.0 - 0.25 * Arc)) / BasicShapeSizeCm;
+        ShadowDisc->SetRelativeScale3D(FVector(ShadowScale, ShadowScale, 0.015));
+        ShadowDisc->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 - CurrentHopZOffset + 2.0));
+        ShadowDisc->SetVisibility(true);
+    }
+
+    if (HopStepIndex >= HopTargets.Num() - 1 && RawAlpha >= 1.0)
+    {
+        SetActorLocation(HopTargets.Last());
+        bHopping = false;
+        HopTargets.Empty();
+        HopStepIndex = 0;
+        HopElapsedSec = 0.0;
+        CurrentHopZOffset = 0.0;
+        if (PawnMesh)
+        {
+            PawnMesh->SetRelativeScale3D(BasePawnScale);
+            PawnMesh->SetRelativeLocation(FVector(0.0, 0.0, BaseMeshRelZ));
+        }
+        if (ShadowDisc)
+        {
+            ShadowDisc->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 + 1.5));
+            ShadowDisc->SetVisibility(false);
+        }
+        if (bLastMovePassedStart && HopOwnerBoard.IsValid() && !HopOwnerBoard->IsStartPassFlashing())
+        {
+            HopOwnerBoard->TriggerStartPassFlash();
+        }
+    }
+
+    return bPassedStartThisFrame;
 }
 
 TArray<int32> ACityPawn::StartClockwiseMoveToTile(const ABoardGenerator* Board, int32 TargetTileIndex)

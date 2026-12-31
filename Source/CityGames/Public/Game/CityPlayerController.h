@@ -243,6 +243,10 @@ private:
     void BuyFromKeyboard();
     void PassFromKeyboard();
     void ReturnToLobbyFromKeyboard();
+    void ToggleCameraModeFromKeyboard();
+    void ResetCameraFromKeyboard();
+    void ZoomCameraInFromWheel();
+    void ZoomCameraOutFromWheel();
     int32 ResolveEffectivePlayerId() const;
     void HandleAutomationTick(float DeltaTime);
     void AttachMenuOverlay();
@@ -256,6 +260,10 @@ private:
     FDelegateHandle TravelFailureHandle;
     bool bShowcasePawnsLocked = false;
     uint32 LastSyncedSummaryHash = 0;
+    int32 LastAnimDiceTurn = -1;
+    int32 LastAnimDie1 = 0;
+    int32 LastAnimDie2 = 0;
+    FString LastAnimBanner;
     int32 ActiveHostPort = 7777;
     bool bDisplayNameSyncedToServer = false;
     FString LastSyncedDisplayName;

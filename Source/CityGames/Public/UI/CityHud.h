@@ -5,6 +5,139 @@
 #include "CityGamesTypes.h"
 #include "CityHud.generated.h"
 
+UENUM(BlueprintType)
+enum class ECityCardModalKind : uint8
+{
+    None,
+    Purchase,
+    Upgrade,
+    SellMortgage,
+    ChanceCard
+};
+
+UENUM(BlueprintType)
+enum class ECityToastKind : uint8
+{
+    Info,
+    Dice,
+    Rent,
+    Tax,
+    StartBonus,
+    Jail,
+    Card
+};
+
+USTRUCT(BlueprintType)
+struct FCityToastMessage
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    FString Text;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    ECityToastKind Kind = ECityToastKind::Info;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    double RemainingSec = 3.2;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    double DurationSec = 3.2;
+};
+
+USTRUCT(BlueprintType)
+struct FCityPropertyTierRow
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    FString Label;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    int32 BuildCost = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    int32 Rent = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    int32 SellValue = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    bool bIsCurrent = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    bool bIsNext = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    bool bAchieved = false;
+};
+
+USTRUCT(BlueprintType)
+struct FCityActiveCardModel
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    ECityCardModalKind Kind = ECityCardModalKind::None;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    int32 TileIndex = -1;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    FString Title;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    FString Subtitle;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    FString CardBody;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    bool bIsCommunityChest = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    int32 PurchasePrice = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    int32 CurrentRent = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    int32 NextUpgradeCost = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    int32 NextRent = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    int32 SellValue = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    int32 MortgageValue = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    ECityBuildingTier CurrentTier = ECityBuildingTier::Land;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    bool bMortgaged = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    bool bCanBuy = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    bool bCanPass = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    bool bCanUpgrade = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    bool bCanSell = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    bool bCanMortgage = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|UI")
+    TArray<FCityPropertyTierRow> TierRows;
+};
+
 UCLASS()
 class CITYGAMES_API ACityHud : public AHUD
 {
@@ -62,8 +195,46 @@ public:
     UPROPERTY(BlueprintReadOnly, Category = "CityGames|Monopoly")
     FString LastCardDrawnBanner;
 
+    UPROPERTY(BlueprintReadOnly, Category = "CityGames|UI")
+    FCityActiveCardModel ActiveCardModel;
+
+    UPROPERTY(BlueprintReadOnly, Category = "CityGames|UI")
+    TArray<FCityToastMessage> ActiveToasts;
+
     UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
     void ApplyMonopolySnapshot(const FCityMonopolyHudSnapshot& Snapshot);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    void OpenUpgradeModal(int32 TileIndex, const FString& TileName, ECityBuildingTier CurrentTier, int32 NextCost, int32 CurrentRent, int32 NextRent, int32 SellValue, bool bCanUpgrade);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    void OpenSellMortgageModal(int32 TileIndex, const FString& TileName, ECityBuildingTier CurrentTier, int32 SellValue, int32 MortgageValue, bool bMortgaged, bool bCanSell, bool bCanMortgage);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    void OpenChanceCardModal(const FString& Title, const FString& Body, bool bIsCommunityChest = false);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    void CloseCardModal();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    void PushToastNotification(const FString& Text, ECityToastKind Kind = ECityToastKind::Info, double DurationSec = 3.2);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    void TickToasts(double DeltaTime);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|UI")
+    ECityCardModalKind GetActiveCardModalKind() const { return ActiveCardModel.Kind; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|UI")
+    int32 GetToastCount() const { return ActiveToasts.Num(); }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|UI")
+    FString GetToastText(int32 Index) const;
+
+    static TArray<FCityPropertyTierRow> BuildPropertyTierRows(int32 PurchasePrice, int32 BaseRent, ECityBuildingTier CurrentTier);
+    static void ComputeEndScreenLayout(int32 ViewportWidth, int32 ViewportHeight, int32 PlayerCount, FBox2D& OutModalRect, TArray<FBox2D>& OutRowRects, FBox2D& OutReturnBtnRect);
+    static FBox2D ComputeCameraToggleRect(int32 ViewportWidth, int32 ViewportHeight);
+    static FBox2D ComputeCameraResetRect(int32 ViewportWidth, int32 ViewportHeight);
 
     virtual void DrawHUD() override;
     virtual void NotifyHitBoxClick(FName BoxName) override;
@@ -149,5 +320,11 @@ public:
 private:
     uint32 LastSyncedStateHash = 0;
     double RentModalExpireWorldTime = 0.0;
+    double LastToastTickWorldTime = -1.0;
+    int32 LastObservedDieTurn = -1;
+    int32 LastObservedDie1 = 0;
+    int32 LastObservedDie2 = 0;
+    int64 LastObservedVisualEventSeq = 0;
+    FString LastObservedBanner;
     FName HoveredHitBoxName = NAME_None;
 };

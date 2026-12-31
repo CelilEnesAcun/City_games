@@ -544,4 +544,115 @@ bool FCityGamesIssue57ProfileAndMenuTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue70CardsToastsAndNarrowEndScreenTest,
+    "CityGames.Issue70.CardModalsToastsAndNarrowEndScreen",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue70CardsToastsAndNarrowEndScreenTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue70UiWorld"));
+    if (!TestNotNull(TEXT("Issue70 world created"), World))
+    {
+        return false;
+    }
+
+    ACityHud* Hud = World->SpawnActor<ACityHud>();
+    if (!TestNotNull(TEXT("ACityHud spawned"), Hud))
+    {
+        World->DestroyWorld(false);
+        return false;
+    }
+
+    // 1. Property tier rows: 5 tiers (Arsa, Ev, Apartman, Site, Gökdelen) with strictly increasing rent.
+    const TArray<FCityPropertyTierRow> Tiers = ACityHud::BuildPropertyTierRows(300, 26, ECityBuildingTier::House);
+    TestEqual(TEXT("Tier table has 5 rows"), Tiers.Num(), 5);
+    if (Tiers.Num() == 5)
+    {
+        TestEqual(TEXT("Tier 0 is Arsa"), Tiers[0].Label, FString(TEXT("Arsa")));
+        TestEqual(TEXT("Tier 1 is Ev"), Tiers[1].Label, FString(TEXT("Ev")));
+        TestEqual(TEXT("Tier 2 is Apartman"), Tiers[2].Label, FString(TEXT("Apartman")));
+        TestEqual(TEXT("Tier 3 is Site"), Tiers[3].Label, FString(TEXT("Site")));
+        TestEqual(TEXT("Tier 4 is Gökdelen"), Tiers[4].Label, FString(TEXT("Gökdelen")));
+        TestTrue(TEXT("Tier 0 achieved"), Tiers[0].bAchieved);
+        TestTrue(TEXT("Tier 1 achieved and current"), Tiers[1].bAchieved && Tiers[1].bIsCurrent);
+        TestTrue(TEXT("Tier 2 is next upgrade"), Tiers[2].bIsNext);
+        for (int32 i = 1; i < 5; ++i)
+        {
+            TestTrue(*FString::Printf(TEXT("Rent strictly increases at tier %d"), i), Tiers[i].Rent > Tiers[i - 1].Rent);
+        }
+    }
+
+    // 2. Mutual exclusion across Upgrade, Sell/Mortgage, Chance, and Purchase modals.
+    Hud->OpenUpgradeModal(19, TEXT("İstanbul"), ECityBuildingTier::House, 150, 50, 110, 180, true);
+    TestTrue(TEXT("Upgrade modal active"), Hud->GetActiveCardModalKind() == ECityCardModalKind::Upgrade);
+    TestFalse(TEXT("Purchase modal closed when Upgrade opens"), Hud->IsPurchaseModalOpen());
+
+    Hud->OpenSellMortgageModal(34, TEXT("Londra"), ECityBuildingTier::Apartment, 260, 160, false, true, true);
+    TestTrue(TEXT("SellMortgage modal active"), Hud->GetActiveCardModalKind() == ECityCardModalKind::SellMortgage);
+
+    Hud->OpenChanceCardModal(TEXT("Tebrikler!"), TEXT("+150 kazandınız."), false);
+    TestTrue(TEXT("ChanceCard modal active"), Hud->GetActiveCardModalKind() == ECityCardModalKind::ChanceCard);
+
+    FCityPendingOffer Offer;
+    Offer.bVisible = true;
+    Offer.TileIndex = 32;
+    Offer.TileName = TEXT("Paris");
+    Offer.PurchasePrice = 300;
+    Offer.RentAmount = 26;
+    Hud->OpenPurchaseModal(Offer);
+    TestTrue(TEXT("Purchase modal opened"), Hud->IsPurchaseModalOpen());
+    TestTrue(TEXT("Extra card modal cleared when Purchase opens"), Hud->GetActiveCardModalKind() == ECityCardModalKind::None);
+
+    // 3. Toast queue caps at 3 items and expires cleanly.
+    Hud->PushToastNotification(TEXT("T1"), ECityToastKind::Dice, 2.0);
+    Hud->PushToastNotification(TEXT("T2"), ECityToastKind::Rent, 3.0);
+    Hud->PushToastNotification(TEXT("T3"), ECityToastKind::Tax, 4.0);
+    Hud->PushToastNotification(TEXT("T4"), ECityToastKind::StartBonus, 5.0);
+    TestEqual(TEXT("Toast queue capped at 3"), Hud->GetToastCount(), 3);
+    TestEqual(TEXT("Newest toast at index 0"), Hud->GetToastText(0), FString(TEXT("T4")));
+    Hud->TickToasts(3.5);
+    TestEqual(TEXT("T2 expired, T3 & T4 remain"), Hud->GetToastCount(), 2);
+    Hud->TickToasts(2.0);
+    TestEqual(TEXT("All toasts expired"), Hud->GetToastCount(), 0);
+
+    // 4. Issue #66 regression fix: 640x420 end screen fits ALL 5 standings strictly above return button.
+    const FIntPoint EndResList[2] = { FIntPoint(640, 420), FIntPoint(1280, 720) };
+    for (const FIntPoint& Res : EndResList)
+    {
+        FBox2D ModalBox;
+        TArray<FBox2D> RowBoxes;
+        FBox2D ReturnBtnBox;
+        ACityHud::ComputeEndScreenLayout(Res.X, Res.Y, 5, ModalBox, RowBoxes, ReturnBtnBox);
+
+        TestEqual(*FString::Printf(TEXT("5 end-screen rows at %dx%d"), Res.X, Res.Y), RowBoxes.Num(), 5);
+        TestTrue(*FString::Printf(TEXT("Modal inside screen at %dx%d"), Res.X, Res.Y),
+            ModalBox.Min.X >= 0.0 && ModalBox.Min.Y >= 0.0 && ModalBox.Max.X <= Res.X && ModalBox.Max.Y <= Res.Y);
+        TestTrue(*FString::Printf(TEXT("Return button inside modal at %dx%d"), Res.X, Res.Y),
+            ReturnBtnBox.Min.X >= ModalBox.Min.X && ReturnBtnBox.Max.X <= ModalBox.Max.X &&
+            ReturnBtnBox.Min.Y >= ModalBox.Min.Y && ReturnBtnBox.Max.Y <= ModalBox.Max.Y);
+
+        for (int32 i = 0; i < RowBoxes.Num(); ++i)
+        {
+            TestTrue(*FString::Printf(TEXT("Row %d strictly above return button at %dx%d (rowMaxY=%.1f btnMinY=%.1f)"),
+                i + 1, Res.X, Res.Y, RowBoxes[i].Max.Y, ReturnBtnBox.Min.Y),
+                RowBoxes[i].Max.Y <= ReturnBtnBox.Min.Y + 0.01);
+            if (i > 0)
+            {
+                TestTrue(*FString::Printf(TEXT("Row %d does not overlap row %d at %dx%d"), i + 1, i, Res.X, Res.Y),
+                    RowBoxes[i].Min.Y >= RowBoxes[i - 1].Max.Y - 0.01);
+            }
+        }
+    }
+
+    // 5. Camera toggle and reset button rects stay inside screen and don't overlap each other.
+    const FBox2D ToggleRect = ACityHud::ComputeCameraToggleRect(1280, 720);
+    const FBox2D ResetRect = ACityHud::ComputeCameraResetRect(1280, 720);
+    TestTrue(TEXT("Camera toggle and reset do not overlap"), ToggleRect.Max.X <= ResetRect.Min.X);
+    TestTrue(TEXT("Camera reset inside 1280x720"), ResetRect.Max.X <= 1280.0 && ResetRect.Min.Y >= 0.0);
+
+    World->DestroyWorld(false);
+    return true;
+}
+
 #endif

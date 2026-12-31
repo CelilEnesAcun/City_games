@@ -488,4 +488,170 @@ bool FCityGamesEuropeLandmarksTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue68IsometricCameraAndOrbitTest,
+    "CityGames.Issue68.IsometricCameraAndOrbit",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue68IsometricCameraAndOrbitTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue68CameraWorld"));
+    if (!TestNotNull(TEXT("Issue68 world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+    Board->RebuildBoard();
+
+    // Default FixedIsometric camera at 45 deg diagonal (225 deg putting START in foreground) and 38-45 deg tilt + studio backdrop present.
+    TestTrue(TEXT("Default camera mode is FixedIsometric"), Board->GetCameraMode() == ECityCameraMode::FixedIsometric);
+    TestEqual(TEXT("Default isometric yaw is 225 deg"), Board->GetOrbitYawDeg(), 225.0, 1e-3);
+    TestTrue(TEXT("Default isometric pitch in [38, 45] deg"), Board->IsometricPitchDeg >= 38.0 && Board->IsometricPitchDeg <= 45.0);
+    TestTrue(TEXT("Studio backdrop floor and walls configured"), Board->HasStudioBackdrop());
+
+    // Orbit inputs ignored while in FixedIsometric.
+    Board->AdjustOrbitCamera(30.0, 5.0, -0.2);
+    TestEqual(TEXT("Yaw unchanged in FixedIsometric"), Board->GetOrbitYawDeg(), 225.0, 1e-3);
+    TestEqual(TEXT("Zoom unchanged in FixedIsometric"), Board->GetOrbitZoomScale(), 1.0, 1e-3);
+
+    // Toggle to FreeOrbit, verify yaw wrap, pitch clamp, zoom clamp.
+    TestTrue(TEXT("Toggle enters FreeOrbit"), Board->ToggleCameraMode() == ECityCameraMode::FreeOrbit);
+    Board->AdjustOrbitCamera(120.0, -10.0, -0.3);
+    TestEqual(TEXT("Orbit yaw advanced to 345 deg"), Board->GetOrbitYawDeg(), 345.0, 1e-3);
+    TestEqual(TEXT("Orbit pitch adjusted to 31 deg"), Board->GetOrbitPitchDeg(), 31.0, 1e-3);
+    TestEqual(TEXT("Orbit zoom adjusted to 0.70"), Board->GetOrbitZoomScale(), 0.70, 1e-3);
+
+    Board->AdjustOrbitCamera(0.0, -200.0, -5.0);
+    TestEqual(TEXT("Orbit pitch clamped at min 20 deg"), Board->GetOrbitPitchDeg(), 20.0, 1e-3);
+    TestEqual(TEXT("Orbit zoom clamped at min 0.55"), Board->GetOrbitZoomScale(), 0.55, 1e-3);
+
+    Board->AdjustOrbitCamera(0.0, 200.0, 5.0);
+    TestEqual(TEXT("Orbit pitch clamped at max 80 deg"), Board->GetOrbitPitchDeg(), 80.0, 1e-3);
+    TestEqual(TEXT("Orbit zoom clamped at max 1.85"), Board->GetOrbitZoomScale(), 1.85, 1e-3);
+
+    // Reset returns cleanly to FixedIsometric.
+    Board->ResetCameraToIsometric();
+    TestTrue(TEXT("Reset restores FixedIsometric"), Board->GetCameraMode() == ECityCameraMode::FixedIsometric);
+    TestEqual(TEXT("Reset restores yaw 225 deg"), Board->GetOrbitYawDeg(), 225.0, 1e-3);
+    TestEqual(TEXT("Reset restores zoom 1.0"), Board->GetOrbitZoomScale(), 1.0, 1e-3);
+
+    // Verify finite positive framing at wide 1280x720 and narrow 720x960.
+    Board->UpdateCameraForViewport(1280, 720);
+    const FVector WideLoc = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation() : FVector::ZeroVector;
+    Board->UpdateCameraForViewport(720, 960);
+    const FVector NarrowLoc = Board->TopDownCamera ? Board->TopDownCamera->GetRelativeLocation() : FVector::ZeroVector;
+    TestTrue(TEXT("Wide camera location finite"), FMath::IsFinite(WideLoc.X) && FMath::IsFinite(WideLoc.Y) && WideLoc.Z > 0.0);
+    TestTrue(TEXT("Narrow camera pulls back farther than wide"), NarrowLoc.Z > WideLoc.Z);
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue69DiceHopAndBuildingAnimsTest,
+    "CityGames.Issue69.DiceHopAndBuildingAnimations",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue69DiceHopAndBuildingAnimsTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue69AnimWorld"));
+    if (!TestNotNull(TEXT("Issue69 world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+    Board->RebuildBoard();
+
+    // 1. Verify all 6 die face-up rotations put the exact face normal pointing UP (+Z).
+    const FVector LocalNormals[6] = {
+        FVector(0, 0, 1),   // 1
+        FVector(1, 0, 0),   // 2
+        FVector(0, 1, 0),   // 3
+        FVector(0, -1, 0),  // 4
+        FVector(-1, 0, 0),  // 5
+        FVector(0, 0, -1)   // 6
+    };
+    for (int32 Face = 1; Face <= 6; ++Face)
+    {
+        const FRotator Rot = ABoardGenerator::GetDieFaceUpRotation(Face);
+        const FVector UpVec = Rot.RotateVector(LocalNormals[Face - 1]);
+        TestTrue(
+            *FString::Printf(TEXT("Die face %d normal rotates to +Z (got %.2f, %.2f, %.2f)"), Face, UpVec.X, UpVec.Y, UpVec.Z),
+            UpVec.Equals(FVector(0, 0, 1), 1e-3));
+    }
+
+    // 2. Dice roll animation tumbles and settles onto exact server values (3, 5).
+    Board->TriggerDiceRollAnimation(3, 5, 0.60);
+    TestTrue(TEXT("Dice animation active right after trigger"), Board->IsDiceAnimating());
+    TestEqual(TEXT("Settled die 1 matches server value 3"), Board->GetSettledDie1(), 3);
+    TestEqual(TEXT("Settled die 2 matches server value 5"), Board->GetSettledDie2(), 5);
+    Board->AdvanceVisualAnimationsForTest(0.25);
+    TestTrue(TEXT("Dice still animating at 0.25s"), Board->IsDiceAnimating());
+    Board->AdvanceVisualAnimationsForTest(0.50);
+    TestFalse(TEXT("Dice finished animating after 0.75s"), Board->IsDiceAnimating());
+    if (TestNotNull(TEXT("DiceRoot1 exists"), Board->DiceRoot1.Get()))
+    {
+        TestTrue(TEXT("Die1 settled rotation matches face 3"), Board->DiceRoot1->GetRelativeRotation().Equals(ABoardGenerator::GetDieFaceUpRotation(3), 1e-2));
+    }
+    if (TestNotNull(TEXT("DiceRoot2 exists"), Board->DiceRoot2.Get()))
+    {
+        TestTrue(TEXT("Die2 settled rotation matches face 5"), Board->DiceRoot2->GetRelativeRotation().Equals(ABoardGenerator::GetDieFaceUpRotation(5), 1e-2));
+    }
+
+    // 3. Hop-by-hop parabolic pawn movement across START (39 -> 2) triggers flash and returns cleanly to TileHeight.
+    ACityPawn* Pawn = World->SpawnActor<ACityPawn>();
+    if (!TestNotNull(TEXT("Pawn spawned"), Pawn))
+    {
+        return false;
+    }
+    Pawn->ConfigureForPlayer(0);
+    Pawn->PlaceOnBoardTile(Board, 39, 0, 1);
+    Pawn->MoveStepDurationSec = 0.20;
+    TestTrue(TEXT("Start hop 39 -> 2 succeeded"), Pawn->StartHopMoveToTile(Board, 2, 0, 1));
+    TestTrue(TEXT("Pawn reports hopping"), Pawn->IsHopping());
+    TestTrue(TEXT("Hop 39 -> 2 flags DidLastMovePassStart"), Pawn->DidLastMovePassStart());
+
+    Pawn->AdvanceHopAnimation(0.10); // mid-first hop
+    TestTrue(TEXT("Mid-hop Z offset is positive (parabolic arc)"), Pawn->GetHopCurrentZOffset() > 10.0);
+
+    Pawn->AdvanceHopAnimation(1.0); // finish all hops
+    TestFalse(TEXT("Pawn settled after hop finishes"), Pawn->IsHopping());
+    TestEqual(TEXT("Hop Z offset back to 0 at settle"), Pawn->GetHopCurrentZOffset(), 0.0, 1e-3);
+    TestTrue(TEXT("Start-pass flash triggered after crossing tile 0"), Board->IsStartPassFlashing());
+    Board->AdvanceVisualAnimationsForTest(1.0);
+    TestFalse(TEXT("Start-pass flash expires cleanly"), Board->IsStartPassFlashing());
+
+    // 4. Building pop-in and sell shrink-out animations complete cleanly without leaking.
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::House, true);
+    TestTrue(TEXT("Pop-in building animation queued"), Board->GetActiveBuildingAnimCount() >= 1);
+    Board->AdvanceVisualAnimationsForTest(0.6);
+    TestEqual(TEXT("Pop-in animation completed"), Board->GetActiveBuildingAnimCount(), 0);
+    TestEqual(TEXT("Tile 3 building tier is House"), Board->GetTileBuildingTier(3), ECityBuildingTier::House);
+
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::Land, true);
+    TestEqual(TEXT("Tile 3 tier immediately Land on sell"), Board->GetTileBuildingTier(3), ECityBuildingTier::Land);
+    TestTrue(TEXT("Shrink-out animation queued"), Board->GetActiveBuildingAnimCount() >= 1);
+    Board->AdvanceVisualAnimationsForTest(0.5);
+    TestEqual(TEXT("Shrink-out animation completed and removed"), Board->GetActiveBuildingAnimCount(), 0);
+
+    return true;
+}
+
 #endif
