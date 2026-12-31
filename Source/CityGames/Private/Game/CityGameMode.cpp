@@ -6,6 +6,7 @@
 #include "Game/CityPlayerState.h"
 #include "GameFramework/GameSession.h"
 #include "UI/CityHud.h"
+#include "UI/CityProfileSubsystem.h"
 #include "CityDiceMovement.h"
 #include "CityEconomy.h"
 #include "CityGameRules.h"
@@ -117,6 +118,18 @@ struct FCityAuthoritativeState
     FCityAuthoritativeState()
     {
         CoreState.Owners.fill(CityGames::UnownedTile);
+    }
+
+    FCityRegisteredPlayer* FindRegistered(int32 PlayerId)
+    {
+        for (FCityRegisteredPlayer& Entry : RegisteredPlayers)
+        {
+            if (Entry.PlayerId == PlayerId)
+            {
+                return &Entry;
+            }
+        }
+        return nullptr;
     }
 
     const FCityRegisteredPlayer* FindRegistered(int32 PlayerId) const
@@ -373,6 +386,50 @@ bool ACityGameMode::RegisterLanPlayer(const FString& PlayerName, bool bAsHost, i
     return true;
 }
 
+bool ACityGameMode::SetRegisteredPlayerDisplayName(int32 PlayerId, const FString& NewDisplayName)
+{
+    if (!AuthState || PlayerId < 0)
+    {
+        return false;
+    }
+
+    // Bug Hunter #2: Display names can only change before the match begins.
+    if (AuthState->MatchPhase != ECityMatchPhase::Lobby && AuthState->MatchPhase != ECityMatchPhase::MainMenu)
+    {
+        return false;
+    }
+
+    const FString CleanName = UCityProfileSubsystem::SanitizeDisplayName(NewDisplayName);
+    if (CleanName.IsEmpty())
+    {
+        return false;
+    }
+
+    FCityRegisteredPlayer* Entry = AuthState->FindRegistered(PlayerId);
+    if (!Entry)
+    {
+        return false;
+    }
+
+    Entry->DisplayName = CleanName;
+    if (UWorld* World = GetWorld())
+    {
+        for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+        {
+            if (APlayerController* PC = It->Get())
+            {
+                if (ACityPlayerState* PS = PC->GetPlayerState<ACityPlayerState>(); PS && PS->CityPlayerId == PlayerId)
+                {
+                    PS->SetPlayerName(CleanName);
+                    break;
+                }
+            }
+        }
+    }
+    SyncToGameState();
+    return true;
+}
+
 bool ACityGameMode::StartMatchWithPlayers(const TArray<FString>& PlayerNames, int32 InitialBalance, int32 MaxTurns)
 {
     // A local demo can replace its roster. A listen server must keep its registered players.
@@ -410,7 +467,7 @@ bool ACityGameMode::StartMatchWithPlayers(const TArray<FString>& PlayerNames, in
     return StartRegisteredLanMatch(InitialBalance, MaxTurns);
 }
 
-bool ACityGameMode::StartRegisteredLanMatch(int32 InitialBalance, int32 MaxTurns)
+bool ACityGameMode::StartRegisteredLanMatch(int32 InitialBalance, int32 MaxTurns, bool bShuffleTurnOrder)
 {
     if (!AuthState || AuthState->MatchPhase != ECityMatchPhase::Lobby)
     {
@@ -421,6 +478,18 @@ bool ACityGameMode::StartRegisteredLanMatch(int32 InitialBalance, int32 MaxTurns
     if (!InitialState.has_value())
     {
         return false;
+    }
+
+    if (bShuffleTurnOrder && PlayerCount >= 2)
+    {
+        for (int32 i = PlayerCount - 1; i > 0; --i)
+        {
+            const int32 SwapIdx = FMath::RandRange(0, i);
+            if (SwapIdx != i)
+            {
+                AuthState->RegisteredPlayers.Swap(i, SwapIdx);
+            }
+        }
     }
 
     AuthState->CoreState = *InitialState;

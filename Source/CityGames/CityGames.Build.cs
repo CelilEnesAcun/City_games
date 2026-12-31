@@ -18,7 +18,13 @@ public class CityGames : ModuleRules
             "UMG"
         });
 
-        PrivateDependencyModuleNames.Add("NetCore");
+        PrivateDependencyModuleNames.AddRange(new[]
+        {
+            "Json",
+            "JsonUtilities",
+            "NetCore",
+            "Sockets"
+        });
 
         if (target.bBuildEditor)
         {

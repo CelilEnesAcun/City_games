@@ -1043,6 +1043,18 @@ void ACityHud::DrawHUD()
             ActiveModalRect.Height = LineStep * 2.0 + Pad * 2.5;
         }
         DrawPanelRect(Canvas, ActiveModalRect, ModalBg, ModalBorder);
+        if (bPurchaseModalOpen && !bShowEndScreen)
+        {
+            static const FLinearColor SideBandColors[4] = {
+                FLinearColor(0.84f, 0.42f, 0.22f, 1.0f), // bottom edge warm terracotta
+                FLinearColor(0.82f, 0.24f, 0.56f, 1.0f), // right edge magenta
+                FLinearColor(0.90f, 0.26f, 0.20f, 1.0f), // top edge crimson
+                FLinearColor(0.18f, 0.52f, 0.86f, 1.0f), // left edge royal blue
+            };
+            const int32 SideIdx = (ActiveOffer.TileIndex >= 0 && ActiveOffer.TileIndex < 40) ? (ActiveOffer.TileIndex / 10) : 0;
+            const CityGames::FRect2D HeaderBand{ ActiveModalRect.X + 1.0, ActiveModalRect.Y + 1.0, ActiveModalRect.Width - 2.0, 7.0 };
+            DrawPanelRect(Canvas, HeaderBand, SideBandColors[SideIdx], SideBandColors[SideIdx]);
+        }
         const double ModalMaxW = ActiveModalRect.Width - Pad * 2.0;
         const double ModalMaxY = ActiveModalRect.Y + ActiveModalRect.Height - Pad;
         double ModalY = ActiveModalRect.Y + Pad;
@@ -1098,7 +1110,7 @@ void ACityHud::DrawHUD()
                 {
                     const double BtnH = bLargeViewport ? 42.0 : 34.0;
                     const CityGames::FRect2D RetBtn{ Zones.ModalDialogZone.X + Pad, ModalMaxY - BtnH, FMath::Min(260.0, ModalMaxW), BtnH };
-                    DrawButton(this, Canvas, Font, HitBoxReturnToLobby, RetBtn, TEXT("Lobiye Dön (Backspace)"), true, HoveredHitBoxName == HitBoxReturnToLobby, FLinearColor(0.20f, 0.45f, 0.78f, 0.95f), FLinearColor(0.45f, 0.78f, 1.0f, 1.0f));
+                    DrawButton(this, Canvas, Font, HitBoxReturnToLobby, RetBtn, TEXT("Ana Menüye Dön (Backspace)"), true, HoveredHitBoxName == HitBoxReturnToLobby, FLinearColor(0.20f, 0.45f, 0.78f, 0.95f), FLinearColor(0.45f, 0.78f, 1.0f, 1.0f));
                 }
             }
         }

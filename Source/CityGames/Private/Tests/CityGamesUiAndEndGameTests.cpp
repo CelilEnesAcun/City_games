@@ -10,7 +10,11 @@
 #include "Game/CityGameState.h"
 #include "Game/CityPlayerController.h"
 #include "Game/CityPlayerState.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "UI/CityHud.h"
+#include "UI/CityProfileSubsystem.h"
 
 #include <limits>
 
@@ -433,6 +437,110 @@ bool FCityGamesIssue56HudControlsTest::RunTest(const FString&)
 
     World->SetGameInstance(nullptr);
     World->DestroyWorld(false);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue57ProfileAndMenuTest,
+    "CityGames.Issue57.ProfileAndMenuFlow",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue57ProfileAndMenuTest::RunTest(const FString&)
+{
+    const FString TempStorePath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("CityGamesTests"), TEXT("issue57_profiles_test.json"));
+    IFileManager::Get().Delete(*TempStorePath, false, true);
+
+    UGameInstance* ProfileOuter = NewObject<UGameInstance>(GEngine ? static_cast<UObject*>(GEngine) : static_cast<UObject*>(GetTransientPackage()));
+    UCityProfileSubsystem* Profile = NewObject<UCityProfileSubsystem>(ProfileOuter);
+    Profile->SetStoreFilePathForTest(TempStorePath);
+
+    FString Err;
+    TestFalse(TEXT("Empty/control-char name rejected"), Profile->EnterWithDisplayName(TEXT("  ?&=;#\t\n  "), Err));
+    TestTrue(TEXT("EnterWithDisplayName with Turkish chars"), Profile->EnterWithDisplayName(TEXT("  Furkan Ş.?&=;#\t "), Err));
+    TestTrue(TEXT("Signed in after name entry"), Profile->IsSignedIn());
+    TestEqual(TEXT("Sanitized Turkish display name preserved"), Profile->GetSignedInDisplayName(), FString(TEXT("Furkan Ş.")));
+    TestEqual(TEXT("Menu transitions to MainMenu"), Profile->GetCurrentMenuScreen(), ECityMenuScreen::MainMenu);
+
+    // Update display name
+    TestTrue(TEXT("Update display name with Turkish chars"), Profile->UpdateDisplayName(TEXT("Furkan Şahin"), Err));
+    TestEqual(TEXT("Updated display name active"), Profile->GetSignedInDisplayName(), FString(TEXT("Furkan Şahin")));
+
+    // Sign out and enter with a second name
+    Profile->SignOut();
+    TestEqual(TEXT("Menu transitions to Auth on SignOut"), Profile->GetCurrentMenuScreen(), ECityMenuScreen::Auth);
+    TestTrue(TEXT("EnterWithDisplayName second player"), Profile->EnterWithDisplayName(TEXT("Cüneyt G."), Err));
+
+    // Verify NO password/salt/handle fields exist on disk (schema v3 name-only)
+    FString DiskJson;
+    TestTrue(TEXT("Profile JSON written"), FFileHelper::LoadFileToString(DiskJson, *TempStorePath));
+    TestFalse(TEXT("No password field stored"), DiskJson.Contains(TEXT("password"), ESearchCase::IgnoreCase));
+    TestFalse(TEXT("No salt field stored"), DiskJson.Contains(TEXT("salt"), ESearchCase::IgnoreCase));
+    TestFalse(TEXT("No profile_handle field stored"), DiskJson.Contains(TEXT("profile_handle"), ESearchCase::IgnoreCase));
+    TestTrue(TEXT("Uses local_players array"), DiskJson.Contains(TEXT("local_players")));
+
+    // Simulate restart reload with a brand new subsystem instance
+    UGameInstance* ReloadedOuter = NewObject<UGameInstance>(GEngine ? static_cast<UObject*>(GEngine) : static_cast<UObject*>(GetTransientPackage()));
+    UCityProfileSubsystem* Reloaded = NewObject<UCityProfileSubsystem>(ReloadedOuter);
+    Reloaded->SetStoreFilePathForTest(TempStorePath);
+    TestTrue(TEXT("Case-insensitive reload of Furkan Şahin"), Reloaded->EnterWithDisplayName(TEXT("furkan şahin"), Err));
+    TestEqual(TEXT("Original casing preserved across reload"), Reloaded->GetSignedInDisplayName(), FString(TEXT("Furkan Şahin")));
+    Reloaded->SignOut();
+    TestTrue(TEXT("Reload second player"), Reloaded->EnterWithDisplayName(TEXT("Cüneyt G."), Err));
+    TestEqual(TEXT("Second player display name persisted"), Reloaded->GetSignedInDisplayName(), FString(TEXT("Cüneyt G.")));
+
+    // Verify SetRegisteredPlayerDisplayName phase guard, F5 auth guard, shuffle start, and PR #50 error guards
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue57TestWorld"));
+    if (TestNotNull(TEXT("Issue57 world created"), World))
+    {
+        UGameInstance* GI = NewObject<UGameInstance>(GEngine ? static_cast<UObject*>(GEngine) : static_cast<UObject*>(GetTransientPackage()));
+        World->SetGameInstance(GI);
+        if (AWorldSettings* WS = World->GetWorldSettings())
+        {
+            WS->DefaultGameMode = ACityGameMode::StaticClass();
+        }
+        World->SetGameMode(FURL());
+        ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>();
+        ACityGameState* GS = World->SpawnActor<ACityGameState>();
+        ACityPlayerController* PC = World->SpawnActor<ACityPlayerController>();
+        if (TestNotNull(TEXT("GM valid"), GM) && TestNotNull(TEXT("GS valid"), GS) && TestNotNull(TEXT("PC valid"), PC))
+        {
+            World->SetGameState(GS);
+            GM->SetOverrideGameState(GS);
+
+            // Bug Hunter #4: F5/TriggerHostLanAction blocked while not signed in
+            GS->MatchPhase = ECityMatchPhase::MainMenu;
+            TestFalse(TEXT("Host LAN blocked before display name entry"), PC->TriggerHostLanAction());
+
+            int32 P0Id = -1;
+            int32 P1Id = -1;
+            TestTrue(TEXT("Register player 0 in lobby"), GM->RegisterLanPlayer(TEXT("Initial"), true, P0Id, Err));
+            TestTrue(TEXT("Register player 1 in lobby"), GM->RegisterLanPlayer(TEXT("Cüneyt"), false, P1Id, Err));
+            TestTrue(TEXT("Server updates display name in Lobby"), GM->SetRegisteredPlayerDisplayName(P0Id, TEXT("Furkan Ş.?&=;#")));
+            TestEqual(TEXT("Sanitized Turkish name replicated in PlayerSummaries"), GS->PlayerSummaries[0].DisplayName, FString(TEXT("Furkan Ş.")));
+
+            // PR #50 review fix: SyncLobbyRosterFromGameState clears stale connection error
+            PC->NotifyConnectionFailed(TEXT("Gecici baglanti hatasi"));
+            TestTrue(TEXT("Connection error flagged"), PC->IsInConnectionError());
+            TestTrue(TEXT("SyncLobbyRoster succeeds"), PC->SyncLobbyRosterFromGameState(GS));
+            TestFalse(TEXT("Connection error cleared on valid roster"), PC->IsInConnectionError());
+            TestTrue(TEXT("LastLanError cleared on valid roster"), PC->GetLastLanError().IsEmpty());
+
+            // PR #62: Shuffled start with 2 players preserves host authority
+            TestTrue(TEXT("Start match with shuffled turn order"), GM->StartRegisteredLanMatch(500, 40, true));
+            TestTrue(TEXT("Host authority preserved for P0 after shuffle"), GM->IsPlayerAuthorizedHost(P0Id));
+            TestFalse(TEXT("Non-host remains non-host after shuffle"), GM->IsPlayerAuthorizedHost(P1Id));
+
+            // Bug Hunter #2: Display name cannot change during InGame or Finished
+            TestFalse(TEXT("Rename rejected during InGame"), GM->SetRegisteredPlayerDisplayName(P0Id, TEXT("YeniAd")));
+            GS->MatchPhase = ECityMatchPhase::Finished;
+            PC->HandleHostNetworkFailure(TEXT("Late failure"));
+            TestFalse(TEXT("No spurious connection error after Finished"), PC->IsInConnectionError());
+        }
+        World->SetGameInstance(nullptr);
+        World->DestroyWorld(false);
+    }
+
+    IFileManager::Get().Delete(*TempStorePath, false, true);
     return true;
 }
 

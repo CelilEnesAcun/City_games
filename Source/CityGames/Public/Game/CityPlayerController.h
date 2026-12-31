@@ -7,6 +7,7 @@
 
 class ABoardGenerator;
 class ACityGameState;
+class SCityMenuOverlay;
 class UNetDriver;
 struct FCityLanClientState;
 
@@ -106,6 +107,24 @@ public:
 
     UFUNCTION(Server, Reliable)
     void ServerStartLanMatch(int32 InitialBalance, int32 MaxTurns);
+
+    UFUNCTION(Server, Reliable)
+    void ServerSetPlayerDisplayName(const FString& DisplayName);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|LAN")
+    void ClearConnectionError();
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|LAN")
+    int32 GetActiveHostPort() const { return ActiveHostPort; }
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Menu")
+    void ExitGameFromMenu();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Menu")
+    void ReturnToMainMenuFromEndScreen();
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|LAN")
+    FString GetLocalLanIpv4Address() const;
 
     UFUNCTION(Server, Reliable)
     void ServerConfigureMonopolyLobby(const FCityMonopolyLobbyConfig& Config);
@@ -222,13 +241,19 @@ private:
     void ReturnToLobbyFromKeyboard();
     int32 ResolveEffectivePlayerId() const;
     void HandleAutomationTick(float DeltaTime);
+    void AttachMenuOverlay();
+    void RemoveMenuOverlay();
 
     TUniquePtr<FCityLanClientState> LanClientState;
+    TSharedPtr<SCityMenuOverlay> MenuOverlayWidget;
     TWeakObjectPtr<ABoardGenerator> CachedBoard;
     FDelegateHandle NetworkFailureHandle;
     FDelegateHandle TravelFailureHandle;
     bool bShowcasePawnsLocked = false;
     uint32 LastSyncedSummaryHash = 0;
+    int32 ActiveHostPort = 7777;
+    bool bDisplayNameSyncedToServer = false;
+    FString LastSyncedDisplayName;
 
     bool bRollRequestInFlight = false;
     int32 RollInFlightTurnNumber = -1;
