@@ -16,6 +16,7 @@
 #define min(a, b) (((a) < (b)) ? (a) : (b))
 #define max(a, b) (((a) > (b)) ? (a) : (b))
 
+#include "../Shared/CityAnimationEffects.h"
 #include "../Shared/CityAudioModel.h"
 #include "../Shared/CityCardUiModel.h"
 #include "../Shared/CityDiceMovement.h"
@@ -135,6 +136,13 @@ int main()
         std::cerr << "CityMatchAnalytics macro compatibility check failed\n";
         return EXIT_FAILURE;
     }
-    std::cout << "PASS: all 13 shared headers compile and pass with Windows min/max macros defined.\n";
+    const auto DiceDrop = CityGames::EvaluateDiceDropBounce(0.5f, 200.0f, 0.05f);
+    const auto BuildUp = CityGames::EvaluateBuildingActionSample(CityGames::EBuildingAnimKind::Upgrade, 0.5f);
+    if (DiceDrop.BounceCount < 1 || BuildUp.RingHeightFactor <= 0.0f)
+    {
+        std::cerr << "CityAnimationEffects macro compatibility check failed\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "PASS: all 14 shared headers compile and pass with Windows min/max macros defined.\n";
     return EXIT_SUCCESS;
 }

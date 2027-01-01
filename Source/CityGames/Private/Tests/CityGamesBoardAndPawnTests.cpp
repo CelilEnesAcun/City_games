@@ -999,4 +999,107 @@ bool FCityGamesIssue97CustomPawnsAndBoardTexturesTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue106EnhancedAnimationsTest,
+    "CityGames.Issue106.EnhancedDicePawnAndBuildingAnimations",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue106EnhancedAnimationsTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue106World"));
+    if (!TestNotNull(TEXT("Issue106 world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+    Board->RebuildBoard();
+
+    // 1. Doubles dice drop shows dynamic shadows and impact rings, then settles cleanly onto server values.
+    Board->TriggerDiceRollAnimation(4, 4, 0.80);
+    TestTrue(TEXT("Dice animating after doubles trigger"), Board->IsDiceAnimating());
+    TestTrue(TEXT("Dice shadows visible during drop"), Board->HasDiceShadowsVisible());
+    Board->AdvanceVisualAnimationsForTest(0.32); // past first bounce on die 1
+    TestTrue(TEXT("Impact ring 1 visible near first bounce"), Board->DiceImpactRing1 && Board->DiceImpactRing1->IsVisible());
+    Board->AdvanceVisualAnimationsForTest(0.60);
+    TestFalse(TEXT("Dice finished after 0.92s"), Board->IsDiceAnimating());
+    if (TestNotNull(TEXT("DiceRoot1 exists"), Board->DiceRoot1.Get()))
+    {
+        TestTrue(TEXT("Die1 settled on face 4"), Board->DiceRoot1->GetRelativeRotation().Equals(ABoardGenerator::GetDieFaceUpRotation(4), 1e-2));
+    }
+    if (TestNotNull(TEXT("DiceRoot2 exists"), Board->DiceRoot2.Get()))
+    {
+        TestTrue(TEXT("Die2 settled on face 4"), Board->DiceRoot2->GetRelativeRotation().Equals(ABoardGenerator::GetDieFaceUpRotation(4), 1e-2));
+    }
+
+    // 2. Pawn turns toward travel direction, triggers per-step SFX, and supports high-arc flight for jail jumps.
+    ACityPawn* Pawn = World->SpawnActor<ACityPawn>();
+    if (!TestNotNull(TEXT("Pawn spawned"), Pawn))
+    {
+        return false;
+    }
+    Pawn->ConfigureForRosterPlayer(0, 1); // Car pawn
+    Pawn->PlaceOnBoardTile(Board, 0, 0, 1);
+    const double YawEdge0 = Pawn->GetPawnHeadingYawDeg();
+    Pawn->PlaceOnBoardTile(Board, 10, 0, 1);
+    const double YawEdge10 = Pawn->GetPawnHeadingYawDeg();
+    TestFalse(TEXT("Pawn heading yaw rotates between edge 0 and edge 10"), FMath::IsNearlyEqual(YawEdge0, YawEdge10, 1.0));
+
+    Pawn->PlaceOnBoardTile(Board, 2, 0, 1);
+    Pawn->MoveStepDurationSec = 0.20;
+    const int32 SfxBefore = Board->GetPlayedSfxCount();
+    TestTrue(TEXT("Start 3-step hop 2 -> 5"), Pawn->StartHopMoveToTile(Board, 5, 0, 1));
+    Pawn->AdvanceHopAnimation(0.25);
+    Pawn->AdvanceHopAnimation(0.25);
+    Pawn->AdvanceHopAnimation(0.25);
+    TestFalse(TEXT("3-step hop settled"), Pawn->IsHopping());
+    TestTrue(TEXT("Per-step SFX triggered during hop"), Board->GetPlayedSfxCount() > SfxBefore);
+
+    // High-arc flight for jail jump (no hop, no start-pass flash)
+    Board->AdvanceVisualAnimationsForTest(1.5);
+    TestTrue(TEXT("Start arc flight 30 -> 10"), Pawn->StartArcFlightToTile(Board, 10, 0, 1, 0.50));
+    TestTrue(TEXT("Pawn reports IsArcFlying"), Pawn->IsArcFlying());
+    TestFalse(TEXT("Arc flight is not IsHopping"), Pawn->IsHopping());
+    Pawn->AdvanceArcFlightAnimation(0.25);
+    TestTrue(TEXT("Arc flight midpoint is elevated > 100 cm"), Pawn->GetHopCurrentZOffset() > 100.0);
+    Pawn->AdvanceArcFlightAnimation(0.35);
+    TestFalse(TEXT("Arc flight finished cleanly"), Pawn->IsArcFlying());
+    TestFalse(TEXT("Arc flight does not trigger StartPassFlash"), Board->IsStartPassFlashing());
+
+    // 3. Construct -> Upgrade -> Downgrade (ghost demolish + debris) -> Full Demolish (debris) all clean up.
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::House, true);
+    TestTrue(TEXT("Construct anim active"), Board->GetActiveBuildingAnimCount() >= 1);
+    TestEqual(TEXT("Construct does not spawn debris"), Board->GetActiveDebrisCubeCount(), 0);
+    Board->AdvanceVisualAnimationsForTest(0.6);
+    TestEqual(TEXT("Construct anim finished"), Board->GetActiveBuildingAnimCount(), 0);
+
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::Apartment, true);
+    TestTrue(TEXT("Upgrade anim active"), Board->GetActiveBuildingAnimCount() >= 1);
+    Board->AdvanceVisualAnimationsForTest(0.6);
+    TestEqual(TEXT("Upgrade anim finished"), Board->GetActiveBuildingAnimCount(), 0);
+
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::House, true);
+    TestTrue(TEXT("Downgrade spawns ghost demolish + reveal anims"), Board->GetActiveBuildingAnimCount() >= 2);
+    TestTrue(TEXT("Downgrade spawns 6 debris cubes"), Board->GetActiveDebrisCubeCount() >= 6);
+    Board->AdvanceVisualAnimationsForTest(0.6);
+    TestEqual(TEXT("Downgrade anims cleaned up"), Board->GetActiveBuildingAnimCount(), 0);
+    TestEqual(TEXT("Downgrade debris cleaned up"), Board->GetActiveDebrisCubeCount(), 0);
+
+    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::Land, true);
+    TestTrue(TEXT("Full demolish spawns debris cubes"), Board->GetActiveDebrisCubeCount() >= 6);
+    Board->AdvanceVisualAnimationsForTest(0.6);
+    TestEqual(TEXT("Full demolish anim cleaned up"), Board->GetActiveBuildingAnimCount(), 0);
+    TestEqual(TEXT("Full demolish debris cleaned up"), Board->GetActiveDebrisCubeCount(), 0);
+
+    return true;
+}
+
 #endif

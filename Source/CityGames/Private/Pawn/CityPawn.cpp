@@ -10,6 +10,7 @@
 #include "Misc/PackageName.h"
 #include "UObject/ConstructorHelpers.h"
 
+#include "CityAnimationEffects.h"
 #include "CityPawnVisual.h"
 #include "CityUiLayoutAnim.h"
 
@@ -66,6 +67,13 @@ ACityPawn::ACityPawn()
     ActiveTurnHalo->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     ActiveTurnHalo->SetCastShadow(false);
     ActiveTurnHalo->SetVisibility(false);
+
+    StepRingDisc = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StepRingDisc"));
+    StepRingDisc->SetupAttachment(SceneRoot);
+    StepRingDisc->SetMobility(EComponentMobility::Movable);
+    StepRingDisc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    StepRingDisc->SetCastShadow(false);
+    StepRingDisc->SetVisibility(false);
 
     LabelComponent = CreateDefaultSubobject<UTextRenderComponent>(TEXT("LabelComponent"));
     LabelComponent->SetupAttachment(SceneRoot);
@@ -284,6 +292,9 @@ bool ACityPawn::PlaceOnBoardTile(
         Placement->WorldPosition.Y,
         Placement->WorldPosition.Z);
     bHopping = false;
+    bArcFlying = false;
+    LastHopStepSoundIndex = -1;
+    StepRingTimerSec = 0.0;
     SharedHopState.bPlaying = false;
     SharedHopState.TotalSteps = 0;
     HopTargets.Empty();
@@ -291,10 +302,12 @@ bool ACityPawn::PlaceOnBoardTile(
     HopElapsedSec = 0.0;
     CurrentHopZOffset = 0.0;
     GroundTileHeight = Board->GetTileHeight();
+    CurrentHeadingYawDeg = CityGames::ComputePawnEdgeFacingYawDeg(TileIndex, (TileIndex + 1) % CityGames::TileCount);
     if (PawnMesh)
     {
         PawnMesh->SetRelativeScale3D(BasePawnScale);
         PawnMesh->SetRelativeLocation(FVector(0.0, 0.0, BaseMeshRelZ));
+        PawnMesh->SetRelativeRotation(FRotator(0.0, CurrentHeadingYawDeg, 0.0));
     }
     if (ShadowDisc)
     {
@@ -302,6 +315,10 @@ bool ACityPawn::PlaceOnBoardTile(
         ShadowDisc->SetRelativeScale3D(FVector(RestShadowScale, RestShadowScale, 0.015));
         ShadowDisc->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 + 1.5));
         ShadowDisc->SetVisibility(false);
+    }
+    if (StepRingDisc)
+    {
+        StepRingDisc->SetVisibility(false);
     }
     SetActorLocation(Board->GetActorTransform().TransformPosition(LocalPos));
     CurrentTileIndex = TileIndex;
@@ -311,9 +328,30 @@ bool ACityPawn::PlaceOnBoardTile(
 void ACityPawn::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
+    const double ScaledDt = static_cast<double>(DeltaTime) * static_cast<double>(AnimationSpeedMultiplier);
     if (bHopping)
     {
-        AdvanceHopAnimation(static_cast<double>(DeltaTime) * static_cast<double>(AnimationSpeedMultiplier));
+        AdvanceHopAnimation(ScaledDt);
+    }
+    else if (bArcFlying)
+    {
+        AdvanceArcFlightAnimation(ScaledDt);
+    }
+    if (StepRingTimerSec > 0.0 && StepRingDisc)
+    {
+        StepRingTimerSec = FMath::Max(0.0, StepRingTimerSec - ScaledDt);
+        if (StepRingTimerSec <= 0.0)
+        {
+            StepRingDisc->SetVisibility(false);
+        }
+        else
+        {
+            const double Alpha = 1.0 - (StepRingTimerSec / FMath::Max(0.01, StepRingDurationSec));
+            const double RingScale = ((PawnRadius * 2.0) / BasicShapeSizeCm) * (0.85 + 1.25 * Alpha);
+            StepRingDisc->SetRelativeScale3D(FVector(RingScale, RingScale, 0.018));
+            StepRingDisc->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 - CurrentHopZOffset + 1.8));
+            StepRingDisc->SetVisibility(true);
+        }
     }
     if (bActiveTurnHighlighted && ActiveTurnHalo && ActiveTurnHalo->IsVisible())
     {
@@ -430,8 +468,10 @@ bool ACityPawn::StartHopMoveToTile(
     HopStartPos = GetActorLocation();
     HopStartPos.Z = Board->GetActorTransform().TransformPosition(FVector(0.0, 0.0, GroundTileHeight + PawnHeight * 0.5)).Z;
     HopStepIndex = 0;
+    LastHopStepSoundIndex = -1;
     HopElapsedSec = 0.0;
     CurrentHopZOffset = 0.0;
+    bArcFlying = false;
     HopTargetSlot = SlotInTile;
     HopTargetTotal = TotalOnTile;
     HopFinalTileIndex = TargetTileIndex;
@@ -443,12 +483,142 @@ bool ACityPawn::StartHopMoveToTile(
     HopOwnerBoard = Board;
     CurrentTileIndex = TargetTileIndex;
 
+    if (StepRingDisc)
+    {
+        if (UStaticMesh* DiscMesh = CylinderMesh.Get() ? CylinderMesh.Get() : LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+        {
+            StepRingDisc->SetStaticMesh(DiscMesh);
+        }
+        if (!StepRingMaterial)
+        {
+            UMaterialInterface* BaseMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+            if (BaseMat)
+            {
+                StepRingMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
+            }
+        }
+        if (StepRingMaterial)
+        {
+            StepRingMaterial->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.94f, 0.62f));
+            StepRingDisc->SetMaterial(0, StepRingMaterial);
+        }
+    }
+
     if (ShadowDisc)
     {
         ShadowDisc->SetVisibility(true);
     }
 
     return true;
+}
+
+bool ACityPawn::StartArcFlightToTile(
+    ABoardGenerator* Board,
+    int32 TargetTileIndex,
+    int32 SlotInTile,
+    int32 TotalOnTile,
+    double DurationSec)
+{
+    if (!Board || TargetTileIndex < 0 || TargetTileIndex >= CityGames::TileCount)
+    {
+        return false;
+    }
+
+    CityGames::FBoardLayoutConfig Config;
+    Config.TileSize = Board->GetTileSize();
+    Config.TileHeight = Board->GetTileHeight();
+    const auto Placement = CityGames::ComputePawnPlacement(
+        VisualProfileId, TargetTileIndex, SlotInTile, TotalOnTile, PawnHeight, PawnRadius, Config);
+    if (!Placement.has_value())
+    {
+        return false;
+    }
+
+    bHopping = false;
+    bLastMovePassedStart = false;
+    HopTargets.Empty();
+    ArcStartPos = GetActorLocation();
+    ArcEndPos = Board->GetActorTransform().TransformPosition(
+        FVector(Placement->WorldPosition.X, Placement->WorldPosition.Y, Placement->WorldPosition.Z));
+    ArcElapsedSec = 0.0;
+    ArcDurationSec = FMath::IsFinite(DurationSec) ? FMath::Clamp(DurationSec, 0.25, 1.5) : 0.55;
+    ArcPeakHeightCm = FMath::Clamp(Board->GetTileSize() * 2.1, 240.0, 460.0);
+    CurrentHopZOffset = 0.0;
+    bArcFlying = true;
+    ArcOwnerBoard = Board;
+    CurrentTileIndex = TargetTileIndex;
+
+    const FVector Delta = ArcEndPos - ArcStartPos;
+    if (Delta.Size2D() > 1.0)
+    {
+        CurrentHeadingYawDeg = FMath::RadiansToDegrees(FMath::Atan2(Delta.Y, Delta.X));
+        if (PawnMesh)
+        {
+            PawnMesh->SetRelativeRotation(FRotator(-12.0, CurrentHeadingYawDeg, 0.0));
+        }
+    }
+    if (ShadowDisc)
+    {
+        ShadowDisc->SetVisibility(true);
+    }
+    return true;
+}
+
+bool ACityPawn::AdvanceArcFlightAnimation(double DeltaTime)
+{
+    if (!bArcFlying || !FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
+    {
+        return false;
+    }
+
+    ArcElapsedSec += FMath::Max(0.0, DeltaTime);
+    const double T = FMath::Clamp(ArcElapsedSec / FMath::Max(0.05, ArcDurationSec), 0.0, 1.0);
+    const double SmoothT = T * T * (3.0 - 2.0 * T);
+    const double Arc = 4.0 * T * (1.0 - T);
+
+    if (T >= 1.0)
+    {
+        SetActorLocation(ArcEndPos);
+        bArcFlying = false;
+        CurrentHopZOffset = 0.0;
+        if (PawnMesh)
+        {
+            PawnMesh->SetRelativeScale3D(BasePawnScale);
+            PawnMesh->SetRelativeRotation(FRotator(0.0, CurrentHeadingYawDeg, 0.0));
+        }
+        if (ShadowDisc)
+        {
+            const double RestShadowScale = (PawnRadius * 2.15) / BasicShapeSizeCm;
+            ShadowDisc->SetRelativeScale3D(FVector(RestShadowScale, RestShadowScale, 0.015));
+            ShadowDisc->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 + 1.5));
+            ShadowDisc->SetVisibility(false);
+        }
+        if (ABoardGenerator* Board = ArcOwnerBoard.Get())
+        {
+            Board->PlayBoardSfx(static_cast<int32>(CityGames::ECitySfxKind::PawnHop));
+        }
+        StepRingTimerSec = StepRingDurationSec;
+        return true;
+    }
+
+    CurrentHopZOffset = ArcPeakHeightCm * Arc;
+    FVector NewLoc = FMath::Lerp(ArcStartPos, ArcEndPos, SmoothT);
+    NewLoc.Z += CurrentHopZOffset;
+    SetActorLocation(NewLoc);
+
+    if (PawnMesh)
+    {
+        const double Pitch = FMath::Lerp(-18.0, 14.0, T);
+        PawnMesh->SetRelativeRotation(FRotator(Pitch, CurrentHeadingYawDeg, 0.0));
+    }
+    if (ShadowDisc)
+    {
+        const double ShadowScale = (PawnRadius * 2.15 * (1.0 - 0.40 * Arc)) / BasicShapeSizeCm;
+        ShadowDisc->SetRelativeScale3D(FVector(ShadowScale, ShadowScale, 0.015));
+        ShadowDisc->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 - CurrentHopZOffset + 2.0));
+        ShadowDisc->SetVisibility(true);
+    }
+    return false;
 }
 
 bool ACityPawn::UpdateActiveHopFinalSlot(
@@ -514,6 +684,7 @@ bool ACityPawn::AdvanceHopAnimation(double DeltaTime)
         {
             PawnMesh->SetRelativeScale3D(BasePawnScale);
             PawnMesh->SetRelativeLocation(FVector(0.0, 0.0, BaseMeshRelZ));
+            PawnMesh->SetRelativeRotation(FRotator(0.0, CurrentHeadingYawDeg, 0.0));
         }
         if (ShadowDisc)
         {
@@ -522,6 +693,8 @@ bool ACityPawn::AdvanceHopAnimation(double DeltaTime)
             ShadowDisc->SetRelativeLocation(FVector(0.0, 0.0, -PawnHeight * 0.5 + 1.5));
             ShadowDisc->SetVisibility(false);
         }
+        LastHopStepSoundIndex = -1;
+        StepRingTimerSec = StepRingDurationSec;
         return bPassedStartNow;
     }
 
@@ -529,8 +702,26 @@ bool ACityPawn::AdvanceHopAnimation(double DeltaTime)
         (Sample.FromTile - SharedHopState.StartTile + SharedHopState.BoardTileCount) % SharedHopState.BoardTileCount,
         0,
         HopTargets.Num() - 1);
+    if (StepIdx > LastHopStepSoundIndex)
+    {
+        if (LastHopStepSoundIndex >= 0)
+        {
+            if (ABoardGenerator* Board = HopOwnerBoard.Get())
+            {
+                Board->PlayBoardSfx(static_cast<int32>(CityGames::ECitySfxKind::PawnHop));
+            }
+            StepRingTimerSec = StepRingDurationSec;
+        }
+        LastHopStepSoundIndex = StepIdx;
+    }
     const FVector SegStart = (StepIdx == 0) ? HopStartPos : HopTargets[StepIdx - 1];
     const FVector& SegEnd = HopTargets[StepIdx];
+    const FVector SegDelta = SegEnd - SegStart;
+    if (SegDelta.Size2D() > 1.0)
+    {
+        const double TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(SegDelta.Y, SegDelta.X));
+        CurrentHeadingYawDeg = TargetYaw;
+    }
     const double RawAlpha = FMath::Clamp(static_cast<double>(Sample.SegmentProgress), 0.0, 1.0);
     const double SmoothAlpha = RawAlpha * RawAlpha * (3.0 - 2.0 * RawAlpha);
     const double Arc = (HopHeightCm > 0.0) ? static_cast<double>(Sample.ArcHeight) / HopHeightCm : 0.0;
@@ -549,7 +740,9 @@ bool ACityPawn::AdvanceHopAnimation(double DeltaTime)
             StretchZ = 1.0 - 0.12 * FMath::Sin(LandT * PI);
         }
         const double SquashXY = 1.0 / FMath::Sqrt(FMath::Max(0.5, StretchZ));
+        const double LeanPitch = 9.0 * FMath::Sin(RawAlpha * PI);
         PawnMesh->SetRelativeScale3D(FVector(BasePawnScale.X * SquashXY, BasePawnScale.Y * SquashXY, BasePawnScale.Z * StretchZ));
+        PawnMesh->SetRelativeRotation(FRotator(LeanPitch, CurrentHeadingYawDeg, 0.0));
     }
 
     if (ShadowDisc)
