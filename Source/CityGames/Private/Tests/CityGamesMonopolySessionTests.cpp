@@ -725,4 +725,141 @@ bool FCityGamesMonopolyLanLobbyAndContractsTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesMatchEndAnalyticsAndRematchTest,
+    "CityGames.Monopoly.MatchEndAnalyticsAndRematch",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesMatchEndAnalyticsAndRematchTest::RunTest(const FString&)
+{
+    FMonopolyTestHarness H;
+    if (!TestTrue(TEXT("Analytics harness initialized"), H.Initialize(TEXT("CityGamesAnalyticsRematch"))))
+    {
+        return false;
+    }
+
+    H.GameMode->SetWriteMatchAnalyticsArchiveForTest(false);
+    FString Err;
+    TestTrue(TEXT("Enable Monopoly lobby"), H.GameMode->EnableMonopolyLobbyMode(Err));
+
+    FCityMonopolyLobbyConfig Cfg;
+    Cfg.Theme = ECityBoardTheme::WorldTour;
+    Cfg.PlayMode = ECityMatchPlayMode::FreeForAll;
+    Cfg.InitialBalance = 1500;
+    Cfg.PassStartBonus = 200;
+    Cfg.MaxRounds = 2;
+    Cfg.bEnablePropertyAuctions = false;
+    Cfg.TurnOrderSeed = 7;
+    Cfg.CardDeckSeed = 13;
+    TestTrue(TEXT("Configure lobby"), H.GameMode->ConfigureMonopolyLobby(Cfg, Err));
+
+    int32 HostId = -1;
+    int32 GuestId = -1;
+    TestTrue(TEXT("Register host"), H.GameMode->RegisterMonopolyPlayer(TEXT("Cüneyt"), true, HostId, Err));
+    TestTrue(TEXT("Register guest"), H.GameMode->RegisterMonopolyPlayer(TEXT("Celil"), false, GuestId, Err));
+    TestTrue(TEXT("Start match"), H.GameMode->StartMonopolyMatch(HostId, Err));
+
+    const int64 FirstMatchId = H.GameState->MatchEndAnalytics.MatchId;
+    TestTrue(TEXT("First MatchId > 0"), FirstMatchId > 0);
+
+    // Round 1: First rolls (1,2) -> tile 3 & buys; Second rolls (1,2) -> tile 3 & pays rent.
+    const int32 First = H.GameState->ActivePlayerId;
+    TestTrue(TEXT("First rolls (1,2)"), H.GameMode->HandleMonopolyRollDice(First, 1, 2, Err));
+    TestTrue(TEXT("First buys tile 3"), H.GameMode->HandleMonopolyPurchaseDecision(First, true, Err));
+    TestTrue(TEXT("First ends turn"), H.GameMode->HandleMonopolyEndTurn(First, Err));
+
+    const int32 Second = H.GameState->ActivePlayerId;
+    TestTrue(TEXT("Second rolls (1,2) onto tile 3"), H.GameMode->HandleMonopolyRollDice(Second, 1, 2, Err));
+    if (H.GameState->MonopolySnapshot.SubPhase == ECityMonopolySubPhase::AwaitingBuyDecision)
+    {
+        H.GameMode->HandleMonopolyPurchaseDecision(Second, false, Err);
+    }
+    TestTrue(TEXT("Second ends turn"), H.GameMode->HandleMonopolyEndTurn(Second, Err));
+
+    // Round 2: drive active turns deterministically until MaxRounds=2 finishes the match.
+    int32 ExtraRollCount = 0;
+    for (int32 Step = 0; Step < 20 && H.GameState->MatchPhase == ECityMatchPhase::InGame; ++Step)
+    {
+        const int32 CurId = H.GameState->ActivePlayerId;
+        const ECityMonopolySubPhase Sub = H.GameState->MonopolySnapshot.SubPhase;
+        if (Sub == ECityMonopolySubPhase::WaitingForRoll)
+        {
+            const bool bRollDouble = (ExtraRollCount == 0 && CurId == Second);
+            const int32 D1 = 1;
+            const int32 D2 = bRollDouble ? 1 : 2;
+            if (bRollDouble)
+            {
+                ++ExtraRollCount;
+            }
+            TestTrue(TEXT("Round 2+ deterministic roll"), H.GameMode->HandleMonopolyRollDice(CurId, D1, D2, Err));
+        }
+        else if (Sub == ECityMonopolySubPhase::AwaitingBuyDecision)
+        {
+            H.GameMode->HandleMonopolyPurchaseDecision(CurId, true, Err);
+        }
+        else if (Sub == ECityMonopolySubPhase::PostMoveManagement)
+        {
+            TestTrue(TEXT("PostMoveManagement end turn"), H.GameMode->HandleMonopolyEndTurn(CurId, Err));
+        }
+        else
+        {
+            break;
+        }
+    }
+
+    TestEqual(TEXT("Match finished at MaxRounds=2"), H.GameState->MatchPhase, ECityMatchPhase::Finished);
+    const FCityMatchEndAnalytics& A = H.GameState->MatchEndAnalytics;
+    TestTrue(TEXT("MatchEndAnalytics is valid"), A.bValid);
+    TestEqual(TEXT("MatchId matches start"), A.MatchId, FirstMatchId);
+    TestEqual(TEXT("GlobalDiceHistogram has 13 slots"), A.GlobalDiceHistogram.Num(), 13);
+    TestTrue(TEXT("GlobalDiceHistogram[3] >= 3"), A.GlobalDiceHistogram[3] >= 3);
+    TestEqual(TEXT("GlobalDiceHistogram[2] == 1"), A.GlobalDiceHistogram[2], 1);
+    TestTrue(TEXT("TotalRentTransferred > 0"), A.TotalRentTransferred > 0);
+    TestTrue(TEXT("HighestRentAmount > 0"), A.HighestRentAmount > 0);
+    TestTrue(TEXT("TotalTilesMoved >= 11"), A.TotalTilesMoved >= 11);
+    TestTrue(TEXT("PairwisePayments populated"), A.PairwisePayments.Num() >= 1);
+    TestEqual(TEXT("2 players in analytics"), A.Players.Num(), 2);
+    TestEqual(TEXT("Top player rank 1"), A.Players[0].FinalRank == 1 || A.Players[1].FinalRank == 1, true);
+    TestEqual(TEXT("Second player rank 2"), A.Players[0].FinalRank == 2 || A.Players[1].FinalRank == 2, true);
+
+    int32 DoublesSum = 0;
+    int32 OwnedSum = 0;
+    for (const FCityPlayerMatchAnalytics& P : A.Players)
+    {
+        DoublesSum += P.DoublesCount;
+        OwnedSum += P.OwnedPropertiesCount;
+    }
+    TestEqual(TEXT("Exactly 1 double rolled"), DoublesSum, 1);
+    TestTrue(TEXT("At least 1 property owned"), OwnedSum >= 1);
+
+    // Rematch authorization checks.
+    TestTrue(TEXT("Host can request rematch"), H.GameState->BuildLocalMonopolyHudSnapshot(HostId).LocalActions.bCanRequestRematch);
+    TestFalse(TEXT("Guest cannot request rematch"), H.GameState->BuildLocalMonopolyHudSnapshot(GuestId).LocalActions.bCanRequestRematch);
+    TestFalse(TEXT("Non-host HandleMonopolyRematch rejected"), H.GameMode->HandleMonopolyRematch(GuestId, false, Err));
+
+    // Host requests rematch back to Lobby.
+    TestTrue(TEXT("Host rematch to Lobby"), H.GameMode->HandleMonopolyRematch(HostId, false, Err));
+    TestEqual(TEXT("Rematch returns to Lobby"), H.GameState->MatchPhase, ECityMatchPhase::Lobby);
+    TestEqual(TEXT("2 players preserved in Lobby"), H.GameState->MonopolySnapshot.Players.Num(), 2);
+    TestFalse(TEXT("MatchEndAnalytics reset on rematch"), H.GameState->MatchEndAnalytics.bValid);
+    TestEqual(TEXT("RecentVisualEvents cleared on rematch"), H.GameState->RecentVisualEvents.Num(), 0);
+
+    // Host starts new match -> strictly higher MatchId.
+    int32 NewHostId = -1;
+    for (const FCityMonopolyPlayerState& P : H.GameState->MonopolySnapshot.Players)
+    {
+        if (P.bIsHost)
+        {
+            NewHostId = P.PlayerId;
+            break;
+        }
+    }
+    TestTrue(TEXT("NewHostId valid"), NewHostId >= 0);
+    TestTrue(TEXT("Start fresh match after rematch"), H.GameMode->StartMonopolyMatch(NewHostId, Err));
+    TestEqual(TEXT("Phase is InGame"), H.GameState->MatchPhase, ECityMatchPhase::InGame);
+    TestTrue(TEXT("Second MatchId > FirstMatchId"), H.GameState->MatchEndAnalytics.MatchId > FirstMatchId);
+
+    return true;
+}
+
 #endif

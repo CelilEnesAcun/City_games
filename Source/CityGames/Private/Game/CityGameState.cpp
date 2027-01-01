@@ -244,6 +244,13 @@ FCityMonopolyHudSnapshot ACityGameState::BuildLocalMonopolyHudSnapshot(int32 Vie
         return Snap;
     }
 
+    if (Snap.Phase == ECityMatchPhase::Finished)
+    {
+        const bool bIsHost = Viewer != nullptr && Viewer->bIsHost && !Viewer->bDisconnected;
+        Snap.LocalActions.bCanRequestRematch = bIsHost;
+        return Snap;
+    }
+
     if (Snap.Phase != ECityMatchPhase::InGame || !bViewerActive)
     {
         return Snap;
@@ -359,4 +366,5 @@ void ACityGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
     DOREPLIFETIME(ACityGameState, MonopolySnapshot);
     DOREPLIFETIME(ACityGameState, RecentVisualEvents);
     DOREPLIFETIME(ACityGameState, PendingMonopolyTrade);
+    DOREPLIFETIME(ACityGameState, MatchEndAnalytics);
 }

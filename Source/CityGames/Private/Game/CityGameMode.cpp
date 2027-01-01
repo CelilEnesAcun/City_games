@@ -1,15 +1,24 @@
 #include "Game/CityGameMode.h"
 
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Engine/World.h"
 #include "Game/CityGameState.h"
 #include "Game/CityPlayerController.h"
 #include "Game/CityPlayerState.h"
 #include "GameFramework/GameSession.h"
+#include "HAL/FileManager.h"
+#include "Misc/DateTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "UI/CityHud.h"
 #include "UI/CityProfileSubsystem.h"
 #include "CityDiceMovement.h"
 #include "CityEconomy.h"
 #include "CityGameRules.h"
+#include "CityMatchAnalytics.h"
 #include "CityMonopolySession.h"
 #include "CityPawnVisual.h"
 #include "CityTileData.h"
@@ -149,7 +158,10 @@ struct FCityAuthoritativeState
 struct FCityMonopolyRuntimeState
 {
     bool bActive = false;
+    int64 CurrentMatchId = 0;
+    bool bArchiveWrittenForMatch = false;
     CityGames::FMonopolySession Session;
+    CityGames::FMatchAnalyticsAccumulator Analytics;
     FCityMonopolyPendingTradeOffer PendingTradeOffer;
     TMap<int32, FString> DisplayNameOverrides;
 };
@@ -1684,6 +1696,11 @@ bool ACityGameMode::StartMonopolyMatch(int32 RequestingPlayerId, FString& OutErr
     }
 
     MonopolyState->PendingTradeOffer = FCityMonopolyPendingTradeOffer();
+    const int64 TimestampMs = FDateTime::UtcNow().ToUnixTimestamp() * 1000LL;
+    LastGeneratedMatchId = FMath::Max<int64>(LastGeneratedMatchId + 1, FMath::Max<int64>(1, TimestampMs));
+    MonopolyState->CurrentMatchId = LastGeneratedMatchId;
+    MonopolyState->bArchiveWrittenForMatch = false;
+    MonopolyState->Analytics.Reset(MonopolyState->CurrentMatchId);
     MonopolyState->bActive = true;
     SyncMonopolyToGameState();
     return true;
@@ -1760,6 +1777,7 @@ bool ACityGameMode::HandleMonopolyRollDice(int32 PlayerId, int32 DeterministicDi
         return false;
     }
 
+    MonopolyState->Analytics.RecordDiceRoll(PlayerId, D1, D2);
     SyncMonopolyToGameState();
     return true;
 }
@@ -2089,6 +2107,248 @@ bool ACityGameMode::HandleMonopolyEndTurn(int32 PlayerId, FString& OutError)
     return true;
 }
 
+bool ACityGameMode::HandleMonopolyRematch(int32 RequestingPlayerId, bool bAutoStartMatch, FString& OutError)
+{
+    OutError.Reset();
+    if (!MonopolyState || !MonopolyState->bActive)
+    {
+        OutError = TEXT("Monopoly modu aktif degil.");
+        return false;
+    }
+    if (MonopolyState->Session.GetPhase() != CityGames::EMonopolySessionPhase::Finished)
+    {
+        OutError = TEXT("Yeni mac yalnizca mevcut mac tamamlandiginda baslatilabilir.");
+        return false;
+    }
+    if (!IsPlayerAuthorizedHost(RequestingPlayerId))
+    {
+        OutError = TEXT("Yeni maci yalnizca kurucu (Host) baslatabilir.");
+        return false;
+    }
+
+    const CityGames::FMonopolyHudSnapshot FinishedSnap = MonopolyState->Session.BuildHudSnapshot(RequestingPlayerId);
+    struct FSavedRematchPlayer
+    {
+        int32 OldPlayerId = -1;
+        FString DisplayName;
+        bool bIsHost = false;
+        int32 TeamId = -1;
+    };
+    TArray<FSavedRematchPlayer> SavedPlayers;
+    for (const CityGames::FMonopolyPlayerHudView& P : FinishedSnap.Players)
+    {
+        if (P.bDisconnected)
+        {
+            continue;
+        }
+        FSavedRematchPlayer Entry;
+        Entry.OldPlayerId = P.PlayerId;
+        if (const FString* Override = MonopolyState->DisplayNameOverrides.Find(P.PlayerId))
+        {
+            Entry.DisplayName = *Override;
+        }
+        else
+        {
+            Entry.DisplayName = StdUtf8ToFString(P.DisplayName);
+        }
+        Entry.bIsHost = (P.PlayerId == RequestingPlayerId) || P.bIsHost;
+        Entry.TeamId = P.TeamId;
+        SavedPlayers.Add(MoveTemp(Entry));
+    }
+
+    if (SavedPlayers.Num() < 2)
+    {
+        OutError = TEXT("Yeni mac icin en az 2 bagli oyuncu gerekli.");
+        return false;
+    }
+
+    const bool bIsTeams = (FinishedSnap.PlayMode == CityGames::EMatchPlayMode::Teams2v2);
+    if (bAutoStartMatch && bIsTeams && SavedPlayers.Num() != 4)
+    {
+        OutError = TEXT("2v2 modunda otomatik yeni mac icin tam 4 oyuncu gerekli.");
+        return false;
+    }
+
+    // Preserve pre-game lobby settings, clearing seeds so ConfigureMonopolyLobby generates fresh random seeds.
+    FCityMonopolyLobbyConfig PreservedConfig;
+    const CityGames::FMonopolySessionLobbyConfig PrevNativeCfg = MonopolyState->Session.GetLobbyConfig();
+    PreservedConfig.Theme = FinishedSnap.Theme == CityGames::EBoardTheme::Europe
+        ? ECityBoardTheme::Europe
+        : (FinishedSnap.Theme == CityGames::EBoardTheme::Turkey ? ECityBoardTheme::Turkey : ECityBoardTheme::WorldTour);
+    PreservedConfig.PlayMode = bIsTeams ? ECityMatchPlayMode::Teams2v2 : ECityMatchPlayMode::FreeForAll;
+    PreservedConfig.InitialBalance = PrevNativeCfg.Setup.InitialBalance;
+    PreservedConfig.PassStartBonus = PrevNativeCfg.Setup.StartBonus;
+    PreservedConfig.MaxRounds = PrevNativeCfg.Setup.MaxRounds;
+    PreservedConfig.bEnablePropertyAuctions = PrevNativeCfg.Setup.bEnablePropertyAuctions;
+    PreservedConfig.TurnOrderSeed = 0;
+    PreservedConfig.CardDeckSeed = 0;
+    PreservedConfig.bAllowUpcomingThemes = PrevNativeCfg.bAllowUpcomingThemes;
+
+    MonopolyState->Session = CityGames::FMonopolySession();
+    MonopolyState->PendingTradeOffer = FCityMonopolyPendingTradeOffer();
+    MonopolyState->DisplayNameOverrides.Empty();
+    MonopolyState->CurrentMatchId = 0;
+    MonopolyState->bArchiveWrittenForMatch = false;
+    MonopolyState->Analytics.Reset(0);
+    MonopolyState->bActive = true;
+
+    if (ACityGameState* GS = GetCityGameState())
+    {
+        GS->RecentVisualEvents.Reset();
+        GS->MatchEndAnalytics = FCityMatchEndAnalytics();
+        GS->PendingMonopolyTrade = FCityMonopolyPendingTradeOffer();
+        GS->TurnLog.Reset();
+    }
+
+    if (!ConfigureMonopolyLobby(PreservedConfig, OutError))
+    {
+        return false;
+    }
+
+    TMap<int32, int32> RemappedIds;
+    int32 NewHostId = -1;
+    for (const FSavedRematchPlayer& Entry : SavedPlayers)
+    {
+        int32 NewId = -1;
+        if (!RegisterMonopolyPlayer(Entry.DisplayName, Entry.bIsHost, NewId, OutError))
+        {
+            return false;
+        }
+        RemappedIds.Add(Entry.OldPlayerId, NewId);
+        MonopolyState->DisplayNameOverrides.Add(NewId, Entry.DisplayName);
+        if (Entry.bIsHost && NewHostId < 0)
+        {
+            NewHostId = NewId;
+        }
+    }
+
+    if (bIsTeams)
+    {
+        for (const FSavedRematchPlayer& Entry : SavedPlayers)
+        {
+            if (Entry.TeamId == 0 || Entry.TeamId == 1)
+            {
+                if (const int32* MappedId = RemappedIds.Find(Entry.OldPlayerId))
+                {
+                    FString TeamErr;
+                    SetMonopolyLobbyPlayerTeam(*MappedId, Entry.TeamId, TeamErr);
+                }
+            }
+        }
+    }
+
+    if (UWorld* World = GetWorld())
+    {
+        for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+        {
+            ACityPlayerController* CityPC = Cast<ACityPlayerController>(It->Get());
+            ACityPlayerState* CityPS = CityPC ? CityPC->GetPlayerState<ACityPlayerState>() : nullptr;
+            if (CityPC && CityPS)
+            {
+                if (const int32* MappedId = RemappedIds.Find(CityPS->CityPlayerId))
+                {
+                    CityPS->CityPlayerId = *MappedId;
+                    CityPS->bIsHost = (*MappedId == NewHostId);
+                    CityPC->LocalCityPlayerId = *MappedId;
+                }
+            }
+        }
+    }
+
+    if (bAutoStartMatch && NewHostId >= 0)
+    {
+        return StartMonopolyMatch(NewHostId, OutError);
+    }
+
+    SyncMonopolyToGameState();
+    return true;
+}
+
+void ACityGameMode::WriteMatchAnalyticsArchive(const FCityMatchEndAnalytics& Analytics) const
+{
+    if (!Analytics.bValid || Analytics.MatchId <= 0)
+    {
+        return;
+    }
+
+    TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+    Root->SetNumberField(TEXT("match_id"), static_cast<double>(Analytics.MatchId));
+    Root->SetNumberField(TEXT("total_tax_paid"), static_cast<double>(Analytics.TotalTaxPaid));
+    Root->SetNumberField(TEXT("total_rent_transferred"), static_cast<double>(Analytics.TotalRentTransferred));
+    Root->SetNumberField(TEXT("total_buildings_built"), Analytics.TotalBuildingsBuilt);
+    Root->SetNumberField(TEXT("total_tiles_moved"), static_cast<double>(Analytics.TotalTilesMoved));
+    Root->SetNumberField(TEXT("global_most_rolled_sum"), Analytics.GlobalMostRolledSum);
+    Root->SetNumberField(TEXT("global_most_rolled_count"), Analytics.GlobalMostRolledCount);
+    Root->SetNumberField(TEXT("global_least_rolled_sum"), Analytics.GlobalLeastRolledSum);
+    Root->SetNumberField(TEXT("global_least_rolled_count"), Analytics.GlobalLeastRolledCount);
+    Root->SetNumberField(TEXT("highest_rent_amount"), static_cast<double>(Analytics.HighestRentAmount));
+    Root->SetNumberField(TEXT("highest_rent_from_player_id"), Analytics.HighestRentFromPlayerId);
+    Root->SetNumberField(TEXT("highest_rent_to_player_id"), Analytics.HighestRentToPlayerId);
+    Root->SetNumberField(TEXT("highest_rent_tile_index"), Analytics.HighestRentTileIndex);
+
+    TArray<TSharedPtr<FJsonValue>> HistArr;
+    for (int32 Count : Analytics.GlobalDiceHistogram)
+    {
+        HistArr.Add(MakeShared<FJsonValueNumber>(Count));
+    }
+    Root->SetArrayField(TEXT("global_dice_histogram"), HistArr);
+
+    TArray<TSharedPtr<FJsonValue>> PlayersArr;
+    for (const FCityPlayerMatchAnalytics& P : Analytics.Players)
+    {
+        TSharedRef<FJsonObject> PObj = MakeShared<FJsonObject>();
+        PObj->SetNumberField(TEXT("player_id"), P.PlayerId);
+        PObj->SetNumberField(TEXT("player_number"), P.PlayerNumber);
+        PObj->SetStringField(TEXT("display_name"), P.DisplayName);
+        PObj->SetNumberField(TEXT("final_rank"), P.FinalRank);
+        PObj->SetNumberField(TEXT("final_balance"), P.FinalBalance);
+        PObj->SetNumberField(TEXT("final_net_worth"), static_cast<double>(P.FinalNetWorth));
+        PObj->SetNumberField(TEXT("owned_properties"), P.OwnedPropertiesCount);
+        PObj->SetNumberField(TEXT("houses"), P.HousesCount);
+        PObj->SetNumberField(TEXT("apartments"), P.ApartmentsCount);
+        PObj->SetNumberField(TEXT("complexes"), P.ComplexesCount);
+        PObj->SetNumberField(TEXT("skyscrapers"), P.SkyscrapersCount);
+        PObj->SetNumberField(TEXT("total_spent"), static_cast<double>(P.TotalSpent));
+        PObj->SetNumberField(TEXT("total_earned"), static_cast<double>(P.TotalEarned));
+        PObj->SetNumberField(TEXT("total_tax_paid"), static_cast<double>(P.TotalTaxPaid));
+        PObj->SetNumberField(TEXT("total_rent_paid"), static_cast<double>(P.TotalRentPaid));
+        PObj->SetNumberField(TEXT("total_rent_received"), static_cast<double>(P.TotalRentReceived));
+        PObj->SetNumberField(TEXT("total_tiles_moved"), static_cast<double>(P.TotalTilesMoved));
+        PObj->SetNumberField(TEXT("dice_roll_count"), P.DiceRollCount);
+        PObj->SetNumberField(TEXT("doubles_count"), P.DoublesCount);
+        PObj->SetNumberField(TEXT("most_rolled_sum"), P.MostRolledSum);
+        PObj->SetNumberField(TEXT("least_rolled_sum"), P.LeastRolledSum);
+        PlayersArr.Add(MakeShared<FJsonValueObject>(PObj));
+    }
+    Root->SetArrayField(TEXT("players"), PlayersArr);
+
+    TArray<TSharedPtr<FJsonValue>> PairArr;
+    for (const FCityPlayerPairPayment& Pair : Analytics.PairwisePayments)
+    {
+        TSharedRef<FJsonObject> PairObj = MakeShared<FJsonObject>();
+        PairObj->SetNumberField(TEXT("from_player_id"), Pair.FromPlayerId);
+        PairObj->SetNumberField(TEXT("to_player_id"), Pair.ToPlayerId);
+        PairObj->SetStringField(TEXT("from_display_name"), Pair.FromDisplayName);
+        PairObj->SetStringField(TEXT("to_display_name"), Pair.ToDisplayName);
+        PairObj->SetNumberField(TEXT("total_amount"), static_cast<double>(Pair.TotalAmount));
+        PairObj->SetNumberField(TEXT("payment_count"), Pair.PaymentCount);
+        PairArr.Add(MakeShared<FJsonValueObject>(PairObj));
+    }
+    Root->SetArrayField(TEXT("pairwise_payments"), PairArr);
+
+    FString OutJson;
+    const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutJson);
+    if (!FJsonSerializer::Serialize(Root, Writer))
+    {
+        return;
+    }
+
+    const FString Dir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("CityGamesMatches"));
+    IFileManager::Get().MakeDirectory(*Dir, true);
+    const FString FilePath = FPaths::Combine(Dir, FString::Printf(TEXT("match_%lld.json"), static_cast<long long>(Analytics.MatchId)));
+    FFileHelper::SaveStringToFile(OutJson, *FilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+
 void ACityGameMode::HandleMonopolyDisconnect(int32 PlayerId, bool bWasHost)
 {
     if (!MonopolyState || !MonopolyState->bActive)
@@ -2273,6 +2533,7 @@ void ACityGameMode::SyncMonopolyToGameState()
         UeEvents.Reserve(static_cast<int32>(NativeEvents.size()));
         for (const CityGames::FMonopolyVisualEvent& Ev : NativeEvents)
         {
+            MonopolyState->Analytics.ConsumeVisualEvent(Ev);
             FCityMonopolyVisualEvent Converted = ConvertVisualEvent(Ev);
             GS->RecentVisualEvents.Add(Converted);
             UeEvents.Add(MoveTemp(Converted));
@@ -2285,5 +2546,93 @@ void ACityGameMode::SyncMonopolyToGameState()
         }
 
         GS->MulticastMonopolyVisualEvents(Snap.Theme, UeEvents);
+    }
+
+    if (MonopolyState->CurrentMatchId > 0 && (Snap.Phase == ECityMatchPhase::InGame || Snap.Phase == ECityMatchPhase::Finished))
+    {
+        CityGames::FMonopolyHudSnapshot NativeSnapForAnalytics = MonopolyState->Session.BuildHudSnapshot(ActiveId);
+        for (CityGames::FMonopolyPlayerHudView& P : NativeSnapForAnalytics.Players)
+        {
+            if (const FString* Override = MonopolyState->DisplayNameOverrides.Find(P.PlayerId))
+            {
+                P.DisplayName = FStringToStdUtf8(*Override);
+            }
+        }
+        const CityGames::FMatchAnalyticsReport NativeReport = MonopolyState->Analytics.BuildReport(NativeSnapForAnalytics);
+        FCityMatchEndAnalytics UeAnalytics;
+        UeAnalytics.bValid = NativeReport.bValid;
+        UeAnalytics.MatchId = static_cast<int64>(NativeReport.MatchId);
+        UeAnalytics.TotalTaxPaid = static_cast<int64>(NativeReport.TotalTaxPaid);
+        UeAnalytics.TotalRentTransferred = static_cast<int64>(NativeReport.TotalRentTransferred);
+        UeAnalytics.TotalBuildingsBuilt = NativeReport.TotalBuildingsBuilt;
+        UeAnalytics.TotalTilesMoved = static_cast<int64>(NativeReport.TotalTilesMoved);
+        UeAnalytics.GlobalMostRolledSum = NativeReport.GlobalMostRolledSum;
+        UeAnalytics.GlobalMostRolledCount = NativeReport.GlobalMostRolledCount;
+        UeAnalytics.GlobalLeastRolledSum = NativeReport.GlobalLeastRolledSum;
+        UeAnalytics.GlobalLeastRolledCount = NativeReport.GlobalLeastRolledCount;
+        UeAnalytics.GlobalDiceHistogram.Init(0, 13);
+        for (int32 SumIdx = 0; SumIdx < 13; ++SumIdx)
+        {
+            UeAnalytics.GlobalDiceHistogram[SumIdx] = NativeReport.GlobalDiceSumHistogram[static_cast<std::size_t>(SumIdx)];
+        }
+        UeAnalytics.HighestRentFromPlayerId = NativeReport.HighestRentFromPlayerId;
+        UeAnalytics.HighestRentToPlayerId = NativeReport.HighestRentToPlayerId;
+        UeAnalytics.HighestRentAmount = static_cast<int64>(NativeReport.HighestRentAmount);
+        UeAnalytics.HighestRentTileIndex = NativeReport.HighestRentTileIndex;
+
+        UeAnalytics.Players.Reserve(static_cast<int32>(NativeReport.Players.size()));
+        for (const CityGames::FAnalyticsPlayerRecord& P : NativeReport.Players)
+        {
+            FCityPlayerMatchAnalytics UeP;
+            UeP.PlayerId = P.PlayerId;
+            UeP.PlayerNumber = P.PlayerNumber;
+            UeP.DisplayName = StdUtf8ToFString(P.DisplayName);
+            UeP.FinalBalance = P.FinalBalance;
+            UeP.FinalNetWorth = static_cast<int64>(P.FinalNetWorth);
+            UeP.FinalRank = P.FinalRank;
+            UeP.OwnedPropertiesCount = P.OwnedPropertiesCount;
+            UeP.HousesCount = P.HousesCount;
+            UeP.ApartmentsCount = P.ApartmentsCount;
+            UeP.ComplexesCount = P.ComplexesCount;
+            UeP.SkyscrapersCount = P.SkyscrapersCount;
+            UeP.TotalSpent = static_cast<int64>(P.TotalSpent);
+            UeP.TotalEarned = static_cast<int64>(P.TotalEarned);
+            UeP.TotalTaxPaid = static_cast<int64>(P.TotalTaxPaid);
+            UeP.TotalRentPaid = static_cast<int64>(P.TotalRentPaid);
+            UeP.TotalRentReceived = static_cast<int64>(P.TotalRentReceived);
+            UeP.TotalTilesMoved = static_cast<int64>(P.TotalTilesMoved);
+            UeP.DiceRollCount = P.DiceRollCount;
+            UeP.DoublesCount = P.DoublesCount;
+            UeP.MostRolledSum = P.MostRolledSum;
+            UeP.MostRolledCount = P.MostRolledCount;
+            UeP.LeastRolledSum = P.LeastRolledSum;
+            UeP.LeastRolledCount = P.LeastRolledCount;
+            UeP.DiceSumHistogram.Init(0, 13);
+            for (int32 SumIdx = 0; SumIdx < 13; ++SumIdx)
+            {
+                UeP.DiceSumHistogram[SumIdx] = P.DiceSumHistogram[static_cast<std::size_t>(SumIdx)];
+            }
+            UeAnalytics.Players.Add(MoveTemp(UeP));
+        }
+
+        UeAnalytics.PairwisePayments.Reserve(static_cast<int32>(NativeReport.PairwisePayments.size()));
+        for (const CityGames::FAnalyticsPairPayment& Pair : NativeReport.PairwisePayments)
+        {
+            FCityPlayerPairPayment UePair;
+            UePair.FromPlayerId = Pair.FromPlayerId;
+            UePair.ToPlayerId = Pair.ToPlayerId;
+            UePair.FromDisplayName = StdUtf8ToFString(Pair.FromDisplayName);
+            UePair.ToDisplayName = StdUtf8ToFString(Pair.ToDisplayName);
+            UePair.TotalAmount = static_cast<int64>(Pair.TotalAmount);
+            UePair.PaymentCount = Pair.PaymentCount;
+            UeAnalytics.PairwisePayments.Add(MoveTemp(UePair));
+        }
+
+        GS->MatchEndAnalytics = MoveTemp(UeAnalytics);
+        if (Snap.Phase == ECityMatchPhase::Finished && !MonopolyState->bArchiveWrittenForMatch && bWriteMatchAnalyticsArchive)
+        {
+            WriteMatchAnalyticsArchive(GS->MatchEndAnalytics);
+            MonopolyState->bArchiveWrittenForMatch = true;
+        }
     }
 }
