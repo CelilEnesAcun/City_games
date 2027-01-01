@@ -11,6 +11,7 @@ enum class ECityMenuScreen : uint8
     MainMenu UMETA(DisplayName = "MainMenu"),
     JoinLan  UMETA(DisplayName = "JoinLan"),
     Lobby    UMETA(DisplayName = "Lobby"),
+    Settings UMETA(DisplayName = "Settings"),
     Hidden   UMETA(DisplayName = "Hidden")
 };
 
@@ -56,6 +57,33 @@ public:
     UFUNCTION(BlueprintCallable, Category = "CityGames|Menu")
     void SetCurrentMenuScreen(ECityMenuScreen NewScreen) { CurrentScreen = NewScreen; }
 
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Settings")
+    void OpenSettingsFromCurrentScreen();
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Settings")
+    void CloseSettingsScreen();
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Settings")
+    ECityMenuScreen GetReturnFromSettingsScreen() const { return ReturnFromSettingsScreen; }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Settings")
+    float GetMasterVolume() const { return MasterVolume; }
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Settings")
+    void SetMasterVolume(float NewVolume);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Settings")
+    float GetSfxVolume() const { return SfxVolume; }
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Settings")
+    void SetSfxVolume(float NewVolume);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Settings")
+    bool IsAudioMuted() const { return bAudioMuted; }
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Settings")
+    void SetAudioMuted(bool bMuted);
+
     UFUNCTION(BlueprintPure, Category = "CityGames|Profile")
     FString GetStoreFilePath() const;
 
@@ -83,4 +111,8 @@ private:
     FString LastJoinIp = TEXT("127.0.0.1");
     int32 LastJoinPort = 7777;
     ECityMenuScreen CurrentScreen = ECityMenuScreen::Auth;
+    ECityMenuScreen ReturnFromSettingsScreen = ECityMenuScreen::MainMenu;
+    float MasterVolume = 1.0f;
+    float SfxVolume = 0.85f;
+    bool bAudioMuted = false;
 };

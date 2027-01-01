@@ -130,6 +130,27 @@ int main()
         Expect(!LobbyPrompt.bVisible && !LobbyPrompt.bCanRoll, "Lobby hides roll prompt");
     }
 
+    // 7. Issue #112: toast anti-spam deduplication for identical & camera status messages
+    {
+        FToastQueue Q;
+        Q.Push(ENotificationIcon::DiceRoll, "Kamera: Serbest Döndürme", 0, 2.0f);
+        Q.Push(ENotificationIcon::DiceRoll, "Kamera: Sabit İzometrik", 0, 2.0f);
+        Q.Push(ENotificationIcon::DiceRoll, "Kamera sıfırlandı: Sabit İzometrik", 0, 1.6f);
+        Expect(Q.GetActive().size() == 1, "Camera toasts replace in-place");
+        Expect(Q.GetActive()[0].Text == "Kamera sıfırlandı: Sabit İzometrik", "Latest camera toast kept");
+
+        Q.Push(ENotificationIcon::DiceRoll, "Aynı mesaj", 1, 2.0f);
+        Q.Push(ENotificationIcon::DiceRoll, "Aynı mesaj", 1, 3.0f);
+        Expect(Q.GetActive().size() == 2, "Duplicate identical toast replaces in-place");
+
+        Q.Push(ENotificationIcon::DiceRoll, "T1", 1, 2.0f);
+        Q.Push(ENotificationIcon::DiceRoll, "T2", 1, 2.0f);
+        Q.Push(ENotificationIcon::DiceRoll, "T3", 1, 2.0f);
+        Q.Push(ENotificationIcon::DiceRoll, "T4", 1, 2.0f);
+        Q.Push(ENotificationIcon::DiceRoll, "T5", 1, 2.0f);
+        Expect(Q.GetActive().size() == static_cast<std::size_t>(MaxToastNotifications), "Distinct toasts still cap at 4");
+    }
+
     std::cout << "PASS: Issue #67 + #83 CityCardUiModel, turn prompt, toast queue, camera, dice and hop animations verified.\n";
     return 0;
 }

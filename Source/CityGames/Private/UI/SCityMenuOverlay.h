@@ -44,6 +44,7 @@ private:
     TSharedRef<SWidget> BuildMainMenuScreen();
     TSharedRef<SWidget> BuildJoinLanScreen();
     TSharedRef<SWidget> BuildLobbyScreen();
+    TSharedRef<SWidget> BuildSettingsScreen();
 
     UCityProfileSubsystem* GetProfile() const;
     int32 GetActiveWidgetIndex() const;
@@ -76,7 +77,13 @@ private:
     FReply ConnectToLanRoom(FString Address, int32 Port);
     FText GetLanSearchStatusText() const;
     FReply OnBackToMainMenuClicked();
+    FReply OnOpenSettingsClicked();
+    FReply OnCloseSettingsClicked();
+    FReply OnSelectDisplayModeClicked(int32 ModeIndex);
+    FReply OnToggleMuteClicked();
     FReply OnToggleThemeClicked();
+    FReply OnToggleThemeDropdownClicked();
+    FReply OnSelectThemeClicked(ECityBoardTheme Theme);
     FReply OnTogglePlayModeClicked();
     FReply OnCycleInitialBalanceClicked();
     FReply OnCyclePassStartBonusClicked();
@@ -84,12 +91,17 @@ private:
     FReply OnSwitchTeamClicked(int32 TargetTeamId);
     FReply OnStartMatchClicked();
     FReply OnLeaveLobbyToMenuClicked();
+    void OnInitialBalanceSliderChanged(float NewValue);
+    void OnPassStartBonusSliderChanged(float NewValue);
+    void OnMasterVolumeSliderChanged(float NewValue);
+    void OnSfxVolumeSliderChanged(float NewValue);
 
     void RefreshLanRoomSearch();
     void RebuildLobbyRosterBox();
 
     TWeakObjectPtr<ACityPlayerController> OwningPC;
     bool bAwaitingLanRooms = false;
+    bool bThemeDropdownOpen = false;
     FText LanSearchStatus;
     FString InlineError;
     uint32 LastRosterHash = 0;

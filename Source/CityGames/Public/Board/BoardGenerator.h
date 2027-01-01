@@ -244,6 +244,18 @@ public:
     UFUNCTION(BlueprintPure, Category = "CityGames|Audio")
     bool IsAudioMuted() const;
 
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Audio")
+    void SetMasterVolume(float NewVolume);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Audio")
+    float GetMasterVolume() const;
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Audio")
+    void SetSfxVolume(float NewVolume);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Audio")
+    float GetSfxVolume() const;
+
     UFUNCTION(BlueprintPure, Category = "CityGames|Audio")
     int32 GetPlayedSfxCount() const { return PlayedSfxCount; }
 

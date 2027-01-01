@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/DirectionalLight.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/SkyLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -618,17 +619,17 @@ void ABoardGenerator::RebuildBoard()
         this,
         NormalTileMaterial,
         ResolveOptionalBoardMaterial(MatBoardTileNormalPath),
-        CityGames::FColorRgb{ 0.76f, 0.73f, 0.66f });
+        CityGames::FColorRgb{ 0.56f, 0.53f, 0.47f });
     UMaterialInstanceDynamic* CornerDynMat = EnsureDynamicMaterial(
         this,
         CornerTileMaterial,
         ResolveOptionalBoardMaterial(MatBoardTileCornerPath),
-        CityGames::GetMaterialColor(CityGames::EBoardSurfaceMaterial::CornerTile));
+        CityGames::FColorRgb{ 0.50f, 0.47f, 0.41f });
     UMaterialInstanceDynamic* StartDynMat = EnsureDynamicMaterial(
         this,
         StartCornerMaterial,
         ResolveOptionalBoardMaterial(MatBoardTileStartPath),
-        CityGames::GetMaterialColor(CityGames::EBoardSurfaceMaterial::StartCorner));
+        CityGames::FColorRgb{ 0.24f, 0.54f, 0.34f });
 
     if (BaseMeshComponent)
     {
@@ -2072,8 +2073,8 @@ void ABoardGenerator::RebuildCityLandmarks()
             const FString FormattedLabel = (Price > 0)
                 ? FString::Printf(TEXT("%s\n$%d"), Spec.LabelText, Price)
                 : FString(Spec.LabelText);
-            LabelComp->SetTextRenderColor(FColor(8, 12, 20));
-            LabelComp->SetWorldSize(static_cast<float>(23.0 * (TileSize / 200.0)));
+            LabelComp->SetTextRenderColor(FColor(4, 6, 12));
+            LabelComp->SetWorldSize(static_cast<float>(26.0 * (TileSize / 200.0)));
             LabelComp->SetText(FText::FromString(FormattedLabel));
             // Keep label strictly ON its own tile surface (inside [-0.5*TileSize, +0.5*TileSize]).
             const double OnTileOffset = 0.10 * TileSize;
@@ -2925,6 +2926,37 @@ void ABoardGenerator::ApplyExternalLightingPolicy()
 
     if (bHasExternalLighting)
     {
+        if (UWorld* World = GetWorld())
+        {
+            // Issue #112: Runtime anti-glare clamp without modifying CityBoardMap.umap.
+            for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+            {
+                if (APostProcessVolume* PPV = *It; PPV && IsValid(PPV))
+                {
+                    if (PPV->Settings.bOverride_AutoExposureBias && PPV->Settings.AutoExposureBias > 0.22f)
+                    {
+                        PPV->Settings.AutoExposureBias = 0.22f;
+                    }
+                    if (PPV->Settings.bOverride_BloomIntensity && PPV->Settings.BloomIntensity > 0.12f)
+                    {
+                        PPV->Settings.BloomIntensity = 0.12f;
+                    }
+                }
+            }
+            for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+            {
+                if (ADirectionalLight* Dir = *It; Dir && IsValid(Dir))
+                {
+                    if (UDirectionalLightComponent* DLComp = Cast<UDirectionalLightComponent>(Dir->GetLightComponent()))
+                    {
+                        if (DLComp->Intensity > 3.3f)
+                        {
+                            DLComp->SetIntensity(3.3f);
+                        }
+                    }
+                }
+            }
+        }
         if (KeyLight)        { KeyLight->SetVisibility(false); }
         if (FillLight)       { FillLight->SetVisibility(false); }
         if (BounceFillLight) { BounceFillLight->SetVisibility(false); }
@@ -3255,8 +3287,8 @@ void ABoardGenerator::RebuildBoardSurfaceDetails()
                 }
                 if (SLabel)
                 {
-                    SLabel->SetTextRenderColor(FColor(8, 12, 20));
-                    SLabel->SetWorldSize(static_cast<float>(13.5 * (TileSize / 200.0)));
+                    SLabel->SetTextRenderColor(FColor(4, 6, 12));
+                    SLabel->SetWorldSize(static_cast<float>(15.5 * (TileSize / 200.0)));
                     SLabel->SetText(FText::FromString(FormatSpecialTileLabel(Spec)));
                     const double LabelOff = 0.36 * TileSize;
                     SLabel->SetRelativeLocation(FVector(
@@ -3642,6 +3674,26 @@ bool ABoardGenerator::ToggleAudioMute()
 bool ABoardGenerator::IsAudioMuted() const
 {
     return AudioMixConfig.bMuted;
+}
+
+void ABoardGenerator::SetMasterVolume(float NewVolume)
+{
+    AudioMixConfig.MasterVolume = CityGames::ClampAudioUnit(NewVolume);
+}
+
+float ABoardGenerator::GetMasterVolume() const
+{
+    return AudioMixConfig.MasterVolume;
+}
+
+void ABoardGenerator::SetSfxVolume(float NewVolume)
+{
+    AudioMixConfig.SfxVolume = CityGames::ClampAudioUnit(NewVolume);
+}
+
+float ABoardGenerator::GetSfxVolume() const
+{
+    return AudioMixConfig.SfxVolume;
 }
 
 int32 ABoardGenerator::WorldPointToTileIndex(const FVector& WorldPoint) const

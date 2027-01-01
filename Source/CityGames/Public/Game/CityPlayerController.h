@@ -268,6 +268,27 @@ public:
     UFUNCTION(BlueprintPure, Category = "CityGames|Audio")
     bool IsAudioMuted() const;
 
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Audio")
+    void SetAudioMasterVolume(float NewVolume);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Audio")
+    float GetAudioMasterVolume() const;
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Audio")
+    void SetAudioSfxVolume(float NewVolume);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Audio")
+    float GetAudioSfxVolume() const;
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Settings")
+    void ApplyWindowDisplayMode(int32 ModeIndex);
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Settings")
+    int32 GetCurrentWindowDisplayMode() const;
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Settings")
+    void ToggleSettingsMenu();
+
     UFUNCTION(BlueprintPure, Category = "CityGames|Board")
     int32 GetHoveredTileIndex() const;
 
@@ -303,6 +324,7 @@ private:
     void ZoomCameraInFromWheel();
     void ZoomCameraOutFromWheel();
     void ToggleAudioMuteFromKeyboard();
+    void ToggleSettingsMenuFromKeyboard();
     void SelectHoveredTileFromMouse();
     void ToggleAnimationSpeedFromKeyboard();
     int32 ResolveEffectivePlayerId() const;
