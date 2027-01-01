@@ -226,6 +226,12 @@ namespace CityGames
         void Push(ENotificationIcon Icon, const std::string& Text, int ActorPlayerNumber = 0, float Duration = 2.8f)
         {
             const float SafeDur = (Duration > 0.1f) ? Duration : 0.1f;
+            const bool bIsCameraToast = (Text.rfind("Kamera", 0) == 0);
+            Items.erase(
+                std::remove_if(Items.begin(), Items.end(), [&](const FToastNotification& T) {
+                    return T.Text == Text || (bIsCameraToast && T.Text.rfind("Kamera", 0) == 0);
+                }),
+                Items.end());
             if (Items.size() >= static_cast<std::size_t>(MaxToastNotifications))
             {
                 Items.erase(Items.begin());

@@ -107,6 +107,21 @@ bool UCityProfileSubsystem::ReloadAccountsFromDisk()
     }
 
     const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+    double LoadedMaster = 1.0;
+    if (Root->TryGetNumberField(TEXT("audio_master_volume"), LoadedMaster) && FMath::IsFinite(LoadedMaster))
+    {
+        MasterVolume = FMath::Clamp(static_cast<float>(LoadedMaster), 0.0f, 1.0f);
+    }
+    double LoadedSfx = 0.85;
+    if (Root->TryGetNumberField(TEXT("audio_sfx_volume"), LoadedSfx) && FMath::IsFinite(LoadedSfx))
+    {
+        SfxVolume = FMath::Clamp(static_cast<float>(LoadedSfx), 0.0f, 1.0f);
+    }
+    bool LoadedMuted = false;
+    if (Root->TryGetBoolField(TEXT("audio_muted"), LoadedMuted))
+    {
+        bAudioMuted = LoadedMuted;
+    }
     if (!Root->TryGetArrayField(TEXT("local_players"), Arr) || !Arr)
     {
         // Graceful fallback for legacy v1/v2 entries.
@@ -156,6 +171,9 @@ bool UCityProfileSubsystem::SaveAccountsToDisk() const
 
     TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
     Root->SetNumberField(TEXT("schema_version"), 3);
+    Root->SetNumberField(TEXT("audio_master_volume"), static_cast<double>(FMath::Clamp(MasterVolume, 0.0f, 1.0f)));
+    Root->SetNumberField(TEXT("audio_sfx_volume"), static_cast<double>(FMath::Clamp(SfxVolume, 0.0f, 1.0f)));
+    Root->SetBoolField(TEXT("audio_muted"), bAudioMuted);
 
     TArray<TSharedPtr<FJsonValue>> Arr;
     Arr.Reserve(Players.Num());
@@ -288,4 +306,41 @@ void UCityProfileSubsystem::SetLastJoinTarget(const FString& Ip, int32 Port)
     {
         LastJoinPort = Port;
     }
+}
+
+void UCityProfileSubsystem::OpenSettingsFromCurrentScreen()
+{
+    if (CurrentScreen != ECityMenuScreen::Settings)
+    {
+        ReturnFromSettingsScreen = CurrentScreen;
+        CurrentScreen = ECityMenuScreen::Settings;
+    }
+}
+
+void UCityProfileSubsystem::CloseSettingsScreen()
+{
+    if (CurrentScreen == ECityMenuScreen::Settings)
+    {
+        CurrentScreen = (ReturnFromSettingsScreen == ECityMenuScreen::Settings)
+            ? ECityMenuScreen::MainMenu
+            : ReturnFromSettingsScreen;
+    }
+}
+
+void UCityProfileSubsystem::SetMasterVolume(float NewVolume)
+{
+    MasterVolume = FMath::IsFinite(NewVolume) ? FMath::Clamp(NewVolume, 0.0f, 1.0f) : 1.0f;
+    SaveAccountsToDisk();
+}
+
+void UCityProfileSubsystem::SetSfxVolume(float NewVolume)
+{
+    SfxVolume = FMath::IsFinite(NewVolume) ? FMath::Clamp(NewVolume, 0.0f, 1.0f) : 0.85f;
+    SaveAccountsToDisk();
+}
+
+void UCityProfileSubsystem::SetAudioMuted(bool bMuted)
+{
+    bAudioMuted = bMuted;
+    SaveAccountsToDisk();
 }

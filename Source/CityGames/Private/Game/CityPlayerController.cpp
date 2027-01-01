@@ -23,6 +23,7 @@
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "GameFramework/GameSession.h"
+#include "GameFramework/GameUserSettings.h"
 #include "HAL/PlatformMisc.h"
 #include "IPAddress.h"
 #include "InputCoreTypes.h"
@@ -166,6 +167,13 @@ void ACityPlayerController::BeginPlay()
                 {
                     Profile->SetCurrentMenuScreen(ECityMenuScreen::Lobby);
                 }
+                bLocalAudioMuted = Profile->IsAudioMuted();
+                if (CachedBoard.IsValid())
+                {
+                    CachedBoard->SetMasterVolume(Profile->GetMasterVolume());
+                    CachedBoard->SetSfxVolume(Profile->GetSfxVolume());
+                    CachedBoard->SetAudioMuted(bLocalAudioMuted);
+                }
             }
         }
         bDisplayNameSyncedToServer = false;
@@ -202,6 +210,7 @@ void ACityPlayerController::SetupInputComponent()
     InputComponent->BindKey(EKeys::M, IE_Pressed, this, &ACityPlayerController::ToggleAudioMuteFromKeyboard);
     InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ACityPlayerController::SelectHoveredTileFromMouse).bConsumeInput = false;
     InputComponent->BindKey(EKeys::T, IE_Pressed, this, &ACityPlayerController::ToggleAnimationSpeedFromKeyboard);
+    InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ACityPlayerController::ToggleSettingsMenuFromKeyboard);
 }
 
 const ACityGameState* ACityPlayerController::GetClassicGameState() const
@@ -454,6 +463,14 @@ bool ACityPlayerController::CanUseBoardCameraInput() const
     {
         return false;
     }
+    if (const UGameInstance* GI = GetGameInstance())
+    {
+        if (const UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>();
+            Profile && Profile->GetCurrentMenuScreen() == ECityMenuScreen::Settings)
+        {
+            return false;
+        }
+    }
     if (FSlateApplication::IsInitialized())
     {
         if (const TSharedPtr<SWidget> Focused = FSlateApplication::Get().GetKeyboardFocusedWidget(); Focused.IsValid())
@@ -489,7 +506,7 @@ void ACityPlayerController::ToggleCameraModeFromKeyboard()
             Hud->PushToastNotification(
                 Mode == ECityCameraMode::FreeOrbit ? TEXT("Kamera: Serbest Döndürme (Sağ tık sürükle / Tekerlek)") : TEXT("Kamera: Sabit İzometrik"),
                 ECityToastKind::Info,
-                2.8);
+                1.6);
         }
     }
 }
@@ -505,7 +522,7 @@ void ACityPlayerController::ResetCameraFromKeyboard()
         Board->ResetCameraToIsometric();
         if (ACityHud* Hud = Cast<ACityHud>(GetHUD()))
         {
-            Hud->PushToastNotification(TEXT("Kamera sıfırlandı: Sabit İzometrik"), ECityToastKind::Info, 2.2);
+            Hud->PushToastNotification(TEXT("Kamera sıfırlandı: Sabit İzometrik"), ECityToastKind::Info, 1.6);
         }
     }
 }
@@ -544,6 +561,13 @@ bool ACityPlayerController::ToggleAudioMute()
     {
         bLocalAudioMuted = !bLocalAudioMuted;
     }
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+        {
+            Profile->SetAudioMuted(bLocalAudioMuted);
+        }
+    }
     return bLocalAudioMuted;
 }
 
@@ -554,6 +578,13 @@ void ACityPlayerController::SetAudioMuted(bool bMute)
     {
         CachedBoard->SetAudioMuted(bMute);
     }
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+        {
+            Profile->SetAudioMuted(bMute);
+        }
+    }
 }
 
 bool ACityPlayerController::IsAudioMuted() const
@@ -561,9 +592,130 @@ bool ACityPlayerController::IsAudioMuted() const
     return CachedBoard.IsValid() ? CachedBoard->IsAudioMuted() : bLocalAudioMuted;
 }
 
+void ACityPlayerController::SetAudioMasterVolume(float NewVolume)
+{
+    const float Clamped = FMath::IsFinite(NewVolume) ? FMath::Clamp(NewVolume, 0.0f, 1.0f) : 1.0f;
+    if (CachedBoard.IsValid())
+    {
+        CachedBoard->SetMasterVolume(Clamped);
+    }
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+        {
+            Profile->SetMasterVolume(Clamped);
+        }
+    }
+}
+
+float ACityPlayerController::GetAudioMasterVolume() const
+{
+    if (CachedBoard.IsValid())
+    {
+        return CachedBoard->GetMasterVolume();
+    }
+    if (const UGameInstance* GI = GetGameInstance())
+    {
+        if (const UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+        {
+            return Profile->GetMasterVolume();
+        }
+    }
+    return 1.0f;
+}
+
+void ACityPlayerController::SetAudioSfxVolume(float NewVolume)
+{
+    const float Clamped = FMath::IsFinite(NewVolume) ? FMath::Clamp(NewVolume, 0.0f, 1.0f) : 0.85f;
+    if (CachedBoard.IsValid())
+    {
+        CachedBoard->SetSfxVolume(Clamped);
+    }
+    if (UGameInstance* GI = GetGameInstance())
+    {
+        if (UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+        {
+            Profile->SetSfxVolume(Clamped);
+        }
+    }
+}
+
+float ACityPlayerController::GetAudioSfxVolume() const
+{
+    if (CachedBoard.IsValid())
+    {
+        return CachedBoard->GetSfxVolume();
+    }
+    if (const UGameInstance* GI = GetGameInstance())
+    {
+        if (const UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>())
+        {
+            return Profile->GetSfxVolume();
+        }
+    }
+    return 0.85f;
+}
+
+void ACityPlayerController::ApplyWindowDisplayMode(int32 ModeIndex)
+{
+    if (!GEngine)
+    {
+        return;
+    }
+    UGameUserSettings* Settings = GEngine->GetGameUserSettings();
+    if (!Settings)
+    {
+        return;
+    }
+    const EWindowMode::Type TargetMode = (ModeIndex == 0)
+        ? EWindowMode::Fullscreen
+        : ((ModeIndex == 1) ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed);
+    Settings->SetFullscreenMode(TargetMode);
+    Settings->ApplySettings(false);
+    Settings->SaveSettings();
+}
+
+int32 ACityPlayerController::GetCurrentWindowDisplayMode() const
+{
+    if (GEngine)
+    {
+        if (const UGameUserSettings* Settings = GEngine->GetGameUserSettings())
+        {
+            const EWindowMode::Type Mode = Settings->GetFullscreenMode();
+            if (Mode == EWindowMode::Fullscreen) return 0;
+            if (Mode == EWindowMode::WindowedFullscreen) return 1;
+            return 2;
+        }
+    }
+    return 2;
+}
+
+void ACityPlayerController::ToggleSettingsMenu()
+{
+    UGameInstance* GI = GetGameInstance();
+    UCityProfileSubsystem* Profile = GI ? GI->GetSubsystem<UCityProfileSubsystem>() : nullptr;
+    if (!Profile)
+    {
+        return;
+    }
+    if (Profile->GetCurrentMenuScreen() == ECityMenuScreen::Settings)
+    {
+        Profile->CloseSettingsScreen();
+    }
+    else if (Profile->GetCurrentMenuScreen() != ECityMenuScreen::Auth)
+    {
+        Profile->OpenSettingsFromCurrentScreen();
+    }
+}
+
 void ACityPlayerController::ToggleAudioMuteFromKeyboard()
 {
     (void)ToggleAudioMute();
+}
+
+void ACityPlayerController::ToggleSettingsMenuFromKeyboard()
+{
+    ToggleSettingsMenu();
 }
 
 int32 ACityPlayerController::GetHoveredTileIndex() const

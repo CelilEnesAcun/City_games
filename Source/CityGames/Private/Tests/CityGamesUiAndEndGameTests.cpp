@@ -2,7 +2,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Board/BoardGenerator.h"
+#include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
@@ -747,6 +750,82 @@ bool FCityGamesIssue70CardsToastsAndNarrowEndScreenTest::RunTest(const FString&)
         GS->MatchPhase = ECityMatchPhase::Finished;
         GS->MonopolySnapshot.Phase = ECityMatchPhase::Finished;
         TestTrue(TEXT("Return to menu allowed in Monopoly Finished phase"), PC->TriggerReturnToLobbyAction());
+    }
+
+    World->DestroyWorld(false);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue112SettingsToastAntiGlareTest,
+    "CityGames.Issue112.SettingsSlidersToastAndAntiGlare",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue112SettingsToastAntiGlareTest::RunTest(const FString&)
+{
+    // 1. Persistent audio settings and Settings open/close round-trip.
+    UGameInstance* GI = NewObject<UGameInstance>(GEngine ? static_cast<UObject*>(GEngine) : static_cast<UObject*>(GetTransientPackage()));
+    GI->Init();
+    UCityProfileSubsystem* Profile = GI->GetSubsystem<UCityProfileSubsystem>();
+    if (!TestNotNull(TEXT("ProfileSubsystem initialized"), Profile))
+    {
+        return false;
+    }
+    const FString TmpPath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("TempTests"), TEXT("issue112_settings_profiles.json"));
+    IFileManager::Get().Delete(*TmpPath, false, true, true);
+    Profile->SetStoreFilePathForTest(TmpPath);
+    FString Err;
+    TestTrue(TEXT("Sign in test user"), Profile->EnterWithDisplayName(TEXT("Cüneyt"), Err));
+    TestEqual(TEXT("In MainMenu"), Profile->GetCurrentMenuScreen(), ECityMenuScreen::MainMenu);
+    Profile->OpenSettingsFromCurrentScreen();
+    TestEqual(TEXT("Opened Settings"), Profile->GetCurrentMenuScreen(), ECityMenuScreen::Settings);
+    Profile->SetMasterVolume(0.42f);
+    Profile->SetSfxVolume(0.65f);
+    Profile->SetAudioMuted(true);
+    Profile->CloseSettingsScreen();
+    TestEqual(TEXT("Returned to MainMenu"), Profile->GetCurrentMenuScreen(), ECityMenuScreen::MainMenu);
+
+    Profile->SetCurrentMenuScreen(ECityMenuScreen::Hidden);
+    Profile->OpenSettingsFromCurrentScreen();
+    TestEqual(TEXT("Opened Settings from InGame"), Profile->GetCurrentMenuScreen(), ECityMenuScreen::Settings);
+    Profile->CloseSettingsScreen();
+    TestEqual(TEXT("Returned to Hidden InGame"), Profile->GetCurrentMenuScreen(), ECityMenuScreen::Hidden);
+
+    TestTrue(TEXT("Reload persisted audio settings"), Profile->ReloadAccountsFromDisk());
+    TestTrue(TEXT("MasterVolume persisted"), FMath::IsNearlyEqual(Profile->GetMasterVolume(), 0.42f, 0.01f));
+    TestTrue(TEXT("SfxVolume persisted"), FMath::IsNearlyEqual(Profile->GetSfxVolume(), 0.65f, 0.01f));
+    TestTrue(TEXT("Muted persisted"), Profile->IsAudioMuted());
+    IFileManager::Get().Delete(*TmpPath, false, true, true);
+
+    // 2. Toast anti-spam deduplication + runtime anti-glare clamp + audio volume clamp.
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue112World"));
+    if (!TestNotNull(TEXT("Issue112 world created"), World))
+    {
+        return false;
+    }
+    ACityHud* Hud = World->SpawnActor<ACityHud>();
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    APostProcessVolume* PPV = World->SpawnActor<APostProcessVolume>();
+    if (Hud && Board && PPV)
+    {
+        Hud->PushToastNotification(TEXT("Kamera: Serbest Döndürme"), ECityToastKind::Info, 1.6);
+        Hud->PushToastNotification(TEXT("Kamera: Sabit İzometrik"), ECityToastKind::Info, 1.6);
+        Hud->PushToastNotification(TEXT("Kamera sıfırlandı: Sabit İzometrik"), ECityToastKind::Info, 1.6);
+        TestEqual(TEXT("Camera toasts deduplicated to 1"), Hud->GetToastCount(), 1);
+
+        PPV->Settings.bOverride_AutoExposureBias = true;
+        PPV->Settings.AutoExposureBias = 1.5f;
+        PPV->Settings.bOverride_BloomIntensity = true;
+        PPV->Settings.BloomIntensity = 0.6f;
+        World->SpawnActor<ADirectionalLight>();
+        Board->RebuildBoard();
+        TestTrue(TEXT("AutoExposureBias clamped <= 0.22"), PPV->Settings.AutoExposureBias <= 0.221f);
+        TestTrue(TEXT("BloomIntensity clamped <= 0.12"), PPV->Settings.BloomIntensity <= 0.121f);
+
+        Board->SetMasterVolume(1.7f);
+        Board->SetSfxVolume(-0.3f);
+        TestTrue(TEXT("MasterVolume clamped to 1.0"), FMath::IsNearlyEqual(Board->GetMasterVolume(), 1.0f, 0.001f));
+        TestTrue(TEXT("SfxVolume clamped to 0.0"), FMath::IsNearlyEqual(Board->GetSfxVolume(), 0.0f, 0.001f));
     }
 
     World->DestroyWorld(false);
