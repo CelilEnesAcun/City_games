@@ -438,6 +438,81 @@ ABoardGenerator::ABoardGenerator()
     RegisterTileIconMat(CityGames::EBoardTileIconKind::IncomeTax,   TEXT("/Game/Art/BoardProps/M_TileIcon_TaxIncome.M_TileIcon_TaxIncome"));
     RegisterTileIconMat(CityGames::EBoardTileIconKind::LuxuryTax,   TEXT("/Game/Art/BoardProps/M_TileIcon_TaxLuxury.M_TileIcon_TaxLuxury"));
 
+    // Issue #114: Cooking-safe preload of 62 crisp Turkish tile label materials (22 WT + 22 EU + 14 SP + 4 CR).
+    auto RegisterMatInto = [](TMap<int32, TObjectPtr<UMaterialInterface>>& Map, int32 TileIdx, const TCHAR* Path)
+    {
+        ConstructorHelpers::FObjectFinder<UMaterialInterface> Finder(Path);
+        if (Finder.Succeeded())
+        {
+            Map.Add(TileIdx, Finder.Object);
+        }
+    };
+    RegisterMatInto(CachedWorldTourLabelMats,  1, TEXT("/Game/UI/TileLabels/M_Label_WT_1.M_Label_WT_1"));
+    RegisterMatInto(CachedWorldTourLabelMats,  3, TEXT("/Game/UI/TileLabels/M_Label_WT_3.M_Label_WT_3"));
+    RegisterMatInto(CachedWorldTourLabelMats,  6, TEXT("/Game/UI/TileLabels/M_Label_WT_6.M_Label_WT_6"));
+    RegisterMatInto(CachedWorldTourLabelMats,  8, TEXT("/Game/UI/TileLabels/M_Label_WT_8.M_Label_WT_8"));
+    RegisterMatInto(CachedWorldTourLabelMats,  9, TEXT("/Game/UI/TileLabels/M_Label_WT_9.M_Label_WT_9"));
+    RegisterMatInto(CachedWorldTourLabelMats, 11, TEXT("/Game/UI/TileLabels/M_Label_WT_11.M_Label_WT_11"));
+    RegisterMatInto(CachedWorldTourLabelMats, 13, TEXT("/Game/UI/TileLabels/M_Label_WT_13.M_Label_WT_13"));
+    RegisterMatInto(CachedWorldTourLabelMats, 14, TEXT("/Game/UI/TileLabels/M_Label_WT_14.M_Label_WT_14"));
+    RegisterMatInto(CachedWorldTourLabelMats, 16, TEXT("/Game/UI/TileLabels/M_Label_WT_16.M_Label_WT_16"));
+    RegisterMatInto(CachedWorldTourLabelMats, 18, TEXT("/Game/UI/TileLabels/M_Label_WT_18.M_Label_WT_18"));
+    RegisterMatInto(CachedWorldTourLabelMats, 19, TEXT("/Game/UI/TileLabels/M_Label_WT_19.M_Label_WT_19"));
+    RegisterMatInto(CachedWorldTourLabelMats, 21, TEXT("/Game/UI/TileLabels/M_Label_WT_21.M_Label_WT_21"));
+    RegisterMatInto(CachedWorldTourLabelMats, 23, TEXT("/Game/UI/TileLabels/M_Label_WT_23.M_Label_WT_23"));
+    RegisterMatInto(CachedWorldTourLabelMats, 24, TEXT("/Game/UI/TileLabels/M_Label_WT_24.M_Label_WT_24"));
+    RegisterMatInto(CachedWorldTourLabelMats, 26, TEXT("/Game/UI/TileLabels/M_Label_WT_26.M_Label_WT_26"));
+    RegisterMatInto(CachedWorldTourLabelMats, 27, TEXT("/Game/UI/TileLabels/M_Label_WT_27.M_Label_WT_27"));
+    RegisterMatInto(CachedWorldTourLabelMats, 29, TEXT("/Game/UI/TileLabels/M_Label_WT_29.M_Label_WT_29"));
+    RegisterMatInto(CachedWorldTourLabelMats, 31, TEXT("/Game/UI/TileLabels/M_Label_WT_31.M_Label_WT_31"));
+    RegisterMatInto(CachedWorldTourLabelMats, 32, TEXT("/Game/UI/TileLabels/M_Label_WT_32.M_Label_WT_32"));
+    RegisterMatInto(CachedWorldTourLabelMats, 34, TEXT("/Game/UI/TileLabels/M_Label_WT_34.M_Label_WT_34"));
+    RegisterMatInto(CachedWorldTourLabelMats, 37, TEXT("/Game/UI/TileLabels/M_Label_WT_37.M_Label_WT_37"));
+    RegisterMatInto(CachedWorldTourLabelMats, 39, TEXT("/Game/UI/TileLabels/M_Label_WT_39.M_Label_WT_39"));
+
+    RegisterMatInto(CachedEuropeLabelMats,  1, TEXT("/Game/UI/TileLabels/M_Label_EU_1.M_Label_EU_1"));
+    RegisterMatInto(CachedEuropeLabelMats,  3, TEXT("/Game/UI/TileLabels/M_Label_EU_3.M_Label_EU_3"));
+    RegisterMatInto(CachedEuropeLabelMats,  6, TEXT("/Game/UI/TileLabels/M_Label_EU_6.M_Label_EU_6"));
+    RegisterMatInto(CachedEuropeLabelMats,  8, TEXT("/Game/UI/TileLabels/M_Label_EU_8.M_Label_EU_8"));
+    RegisterMatInto(CachedEuropeLabelMats,  9, TEXT("/Game/UI/TileLabels/M_Label_EU_9.M_Label_EU_9"));
+    RegisterMatInto(CachedEuropeLabelMats, 11, TEXT("/Game/UI/TileLabels/M_Label_EU_11.M_Label_EU_11"));
+    RegisterMatInto(CachedEuropeLabelMats, 13, TEXT("/Game/UI/TileLabels/M_Label_EU_13.M_Label_EU_13"));
+    RegisterMatInto(CachedEuropeLabelMats, 14, TEXT("/Game/UI/TileLabels/M_Label_EU_14.M_Label_EU_14"));
+    RegisterMatInto(CachedEuropeLabelMats, 16, TEXT("/Game/UI/TileLabels/M_Label_EU_16.M_Label_EU_16"));
+    RegisterMatInto(CachedEuropeLabelMats, 18, TEXT("/Game/UI/TileLabels/M_Label_EU_18.M_Label_EU_18"));
+    RegisterMatInto(CachedEuropeLabelMats, 19, TEXT("/Game/UI/TileLabels/M_Label_EU_19.M_Label_EU_19"));
+    RegisterMatInto(CachedEuropeLabelMats, 21, TEXT("/Game/UI/TileLabels/M_Label_EU_21.M_Label_EU_21"));
+    RegisterMatInto(CachedEuropeLabelMats, 23, TEXT("/Game/UI/TileLabels/M_Label_EU_23.M_Label_EU_23"));
+    RegisterMatInto(CachedEuropeLabelMats, 24, TEXT("/Game/UI/TileLabels/M_Label_EU_24.M_Label_EU_24"));
+    RegisterMatInto(CachedEuropeLabelMats, 26, TEXT("/Game/UI/TileLabels/M_Label_EU_26.M_Label_EU_26"));
+    RegisterMatInto(CachedEuropeLabelMats, 27, TEXT("/Game/UI/TileLabels/M_Label_EU_27.M_Label_EU_27"));
+    RegisterMatInto(CachedEuropeLabelMats, 29, TEXT("/Game/UI/TileLabels/M_Label_EU_29.M_Label_EU_29"));
+    RegisterMatInto(CachedEuropeLabelMats, 31, TEXT("/Game/UI/TileLabels/M_Label_EU_31.M_Label_EU_31"));
+    RegisterMatInto(CachedEuropeLabelMats, 32, TEXT("/Game/UI/TileLabels/M_Label_EU_32.M_Label_EU_32"));
+    RegisterMatInto(CachedEuropeLabelMats, 34, TEXT("/Game/UI/TileLabels/M_Label_EU_34.M_Label_EU_34"));
+    RegisterMatInto(CachedEuropeLabelMats, 37, TEXT("/Game/UI/TileLabels/M_Label_EU_37.M_Label_EU_37"));
+    RegisterMatInto(CachedEuropeLabelMats, 39, TEXT("/Game/UI/TileLabels/M_Label_EU_39.M_Label_EU_39"));
+
+    RegisterMatInto(CachedSpecialLabelMats,  2, TEXT("/Game/UI/TileLabels/M_Label_SP_2.M_Label_SP_2"));
+    RegisterMatInto(CachedSpecialLabelMats,  4, TEXT("/Game/UI/TileLabels/M_Label_SP_4.M_Label_SP_4"));
+    RegisterMatInto(CachedSpecialLabelMats,  5, TEXT("/Game/UI/TileLabels/M_Label_SP_5.M_Label_SP_5"));
+    RegisterMatInto(CachedSpecialLabelMats,  7, TEXT("/Game/UI/TileLabels/M_Label_SP_7.M_Label_SP_7"));
+    RegisterMatInto(CachedSpecialLabelMats, 12, TEXT("/Game/UI/TileLabels/M_Label_SP_12.M_Label_SP_12"));
+    RegisterMatInto(CachedSpecialLabelMats, 15, TEXT("/Game/UI/TileLabels/M_Label_SP_15.M_Label_SP_15"));
+    RegisterMatInto(CachedSpecialLabelMats, 17, TEXT("/Game/UI/TileLabels/M_Label_SP_17.M_Label_SP_17"));
+    RegisterMatInto(CachedSpecialLabelMats, 22, TEXT("/Game/UI/TileLabels/M_Label_SP_22.M_Label_SP_22"));
+    RegisterMatInto(CachedSpecialLabelMats, 25, TEXT("/Game/UI/TileLabels/M_Label_SP_25.M_Label_SP_25"));
+    RegisterMatInto(CachedSpecialLabelMats, 28, TEXT("/Game/UI/TileLabels/M_Label_SP_28.M_Label_SP_28"));
+    RegisterMatInto(CachedSpecialLabelMats, 33, TEXT("/Game/UI/TileLabels/M_Label_SP_33.M_Label_SP_33"));
+    RegisterMatInto(CachedSpecialLabelMats, 35, TEXT("/Game/UI/TileLabels/M_Label_SP_35.M_Label_SP_35"));
+    RegisterMatInto(CachedSpecialLabelMats, 36, TEXT("/Game/UI/TileLabels/M_Label_SP_36.M_Label_SP_36"));
+    RegisterMatInto(CachedSpecialLabelMats, 38, TEXT("/Game/UI/TileLabels/M_Label_SP_38.M_Label_SP_38"));
+
+    RegisterMatInto(CachedCornerLabelMats,  0, TEXT("/Game/UI/TileLabels/M_Label_CR_0.M_Label_CR_0"));
+    RegisterMatInto(CachedCornerLabelMats, 10, TEXT("/Game/UI/TileLabels/M_Label_CR_10.M_Label_CR_10"));
+    RegisterMatInto(CachedCornerLabelMats, 20, TEXT("/Game/UI/TileLabels/M_Label_CR_20.M_Label_CR_20"));
+    RegisterMatInto(CachedCornerLabelMats, 30, TEXT("/Game/UI/TileLabels/M_Label_CR_30.M_Label_CR_30"));
+
     static ConstructorHelpers::FObjectFinder<UStaticMesh> RoundedDieFinder(TEXT("/Game/Art/BoardProps/SM_Board_Die_Rounded.SM_Board_Die_Rounded"));
     if (RoundedDieFinder.Succeeded())
     {
@@ -1867,6 +1942,15 @@ void ABoardGenerator::ClearCityLandmarks()
         }
     }
     CityLabelComponents.Empty();
+
+    for (auto& Pair : CityLabelQuads)
+    {
+        if (Pair.Value && IsValid(Pair.Value))
+        {
+            Pair.Value->DestroyComponent();
+        }
+    }
+    CityLabelQuads.Empty();
 }
 
 void ABoardGenerator::SetUseEuropeThemeLandmarks(bool bInUseEuropeTheme)
@@ -2084,6 +2168,57 @@ void ABoardGenerator::RebuildCityLandmarks()
                 TileHeight + 2.5));
             LabelComp->SetRelativeRotation(FRotator(90.0f, 90.0f, 0.0f));
         }
+
+        // Issue #114: Crisp high-contrast masked PNG label plate (bold segoeuib.ttf + full Turkish UTF-8).
+        const TMap<int32, TObjectPtr<UMaterialInterface>>& LabelMatMap = IsUsingEuropeThemeLandmarks()
+            ? CachedEuropeLabelMats
+            : CachedWorldTourLabelMats;
+        UMaterialInterface* LabelMat = LabelMatMap.FindRef(Spec.TileIndex).Get();
+        UStaticMesh* PlaneMesh = CachedPlaneMesh ? CachedPlaneMesh.Get() : LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+        if (LabelMat && PlaneMesh)
+        {
+            UStaticMeshComponent* LabelQuad = CityLabelQuads.FindRef(Spec.TileIndex).Get();
+            if (!LabelQuad || !IsValid(LabelQuad))
+            {
+                const FName BaseName(*FString::Printf(TEXT("CityLabelQuad_%d"), Spec.TileIndex));
+                LabelQuad = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), BaseName));
+                if (LabelQuad)
+                {
+                    LabelQuad->SetupAttachment(SceneRoot);
+                    LabelQuad->SetMobility(EComponentMobility::Movable);
+                    LabelQuad->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                    LabelQuad->SetCastShadow(false);
+                    LabelQuad->RegisterComponent();
+                    CityLabelQuads.Add(Spec.TileIndex, LabelQuad);
+                }
+            }
+            if (LabelQuad)
+            {
+                LabelQuad->SetStaticMesh(PlaneMesh);
+                LabelQuad->SetMaterial(0, LabelMat);
+                const bool bHorizEdge = (GridOpt->Y == 0 || GridOpt->Y == 10);
+                // Keep text strictly upright from FixedIsometric (camera yaw 45 deg, CenterEmblemQuad yaw = 135 deg).
+                const float LabelYawDeg = bHorizEdge ? 180.0f : 90.0f;
+                const double PlateW = 0.90 * TileSize;
+                const double PlateH = 0.45 * TileSize;
+                LabelQuad->SetRelativeLocation(FVector(
+                    CenterOpt->X - OutDirX * (0.03 * TileSize),
+                    CenterOpt->Y - OutDirY * (0.03 * TileSize),
+                    TileHeight + 2.45));
+                LabelQuad->SetRelativeRotation(FRotator(0.0f, LabelYawDeg, 0.0f));
+                // Plane UV runs +U along Y when Yaw=90 and +U along X when Yaw=0/180; keep exact 2:1 aspect ratio.
+                LabelQuad->SetRelativeScale3D(FVector(PlateW / BasicCubeSizeCm, PlateH / BasicCubeSizeCm, 1.0));
+                LabelQuad->SetVisibility(true);
+            }
+            if (LabelComp)
+            {
+                LabelComp->SetVisibility(false);
+            }
+        }
+        else if (LabelComp)
+        {
+            LabelComp->SetVisibility(true);
+        }
     }
 
     TArray<int32> StaleMeshes;
@@ -2118,6 +2253,23 @@ void ABoardGenerator::RebuildCityLandmarks()
     for (const int32 Key : StaleLabels)
     {
         CityLabelComponents.Remove(Key);
+    }
+
+    TArray<int32> StaleLabelQuads;
+    for (const auto& Pair : CityLabelQuads)
+    {
+        if (!ActiveTiles.Contains(Pair.Key) || !Pair.Value || !IsValid(Pair.Value))
+        {
+            if (Pair.Value && IsValid(Pair.Value))
+            {
+                Pair.Value->DestroyComponent();
+            }
+            StaleLabelQuads.Add(Pair.Key);
+        }
+    }
+    for (const int32 Key : StaleLabelQuads)
+    {
+        CityLabelQuads.Remove(Key);
     }
 }
 
@@ -3043,6 +3195,18 @@ void ABoardGenerator::ClearSpecialTilePropsAndStrips()
         if (Pair.Value && IsValid(Pair.Value)) { Pair.Value->DestroyComponent(); }
     }
     SpecialTileLabelComponents.Empty();
+
+    for (auto& Pair : SpecialLabelQuads)
+    {
+        if (Pair.Value && IsValid(Pair.Value)) { Pair.Value->DestroyComponent(); }
+    }
+    SpecialLabelQuads.Empty();
+
+    for (auto& Pair : CornerLabelQuads)
+    {
+        if (Pair.Value && IsValid(Pair.Value)) { Pair.Value->DestroyComponent(); }
+    }
+    CornerLabelQuads.Empty();
 }
 
 void ABoardGenerator::RebuildBoardSurfaceDetails()
@@ -3297,6 +3461,93 @@ void ABoardGenerator::RebuildBoardSurfaceDetails()
                         TileHeight + 2.6));
                     SLabel->SetRelativeRotation(FRotator(90.0f, 90.0f, 0.0f));
                 }
+
+                // Issue #114: Crisp masked PNG label plate for non-corner special tile
+                UMaterialInterface* SpLabelMat = CachedSpecialLabelMats.FindRef(TileIdx).Get();
+                UStaticMesh* PlaneMesh = CachedPlaneMesh ? CachedPlaneMesh.Get() : LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+                if (SpLabelMat && PlaneMesh)
+                {
+                    UStaticMeshComponent* SpQuad = SpecialLabelQuads.FindRef(TileIdx).Get();
+                    if (!SpQuad || !IsValid(SpQuad))
+                    {
+                        const FName BaseName(*FString::Printf(TEXT("SpecialLabelQuad_%d"), TileIdx));
+                        SpQuad = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), BaseName));
+                        if (SpQuad)
+                        {
+                            SpQuad->SetupAttachment(SceneRoot);
+                            SpQuad->SetMobility(EComponentMobility::Movable);
+                            SpQuad->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                            SpQuad->SetCastShadow(false);
+                            SpQuad->RegisterComponent();
+                            SpecialLabelQuads.Add(TileIdx, SpQuad);
+                        }
+                    }
+                    if (SpQuad)
+                    {
+                        SpQuad->SetStaticMesh(PlaneMesh);
+                        SpQuad->SetMaterial(0, SpLabelMat);
+                        const float SpYawDeg = bHorizontalEdge ? 180.0f : 90.0f;
+                        const double PlateW = 0.88 * TileSize;
+                        const double PlateH = 0.31 * TileSize;
+                        SpQuad->SetRelativeLocation(FVector(
+                            CenterOpt->X - OutDirX * (0.34 * TileSize),
+                            CenterOpt->Y - OutDirY * (0.34 * TileSize),
+                            TileHeight + 2.55));
+                        SpQuad->SetRelativeRotation(FRotator(0.0f, SpYawDeg, 0.0f));
+                        SpQuad->SetRelativeScale3D(FVector(PlateW / BasicCubeSizeCm, PlateH / BasicCubeSizeCm, 1.0));
+                        SpQuad->SetVisibility(true);
+                    }
+                    if (SLabel)
+                    {
+                        SLabel->SetVisibility(false);
+                    }
+                }
+            }
+            else
+            {
+                // Issue #114: Crisp masked PNG label plate for corner tiles (0, 10, 20, 30)
+                UMaterialInterface* CrLabelMat = CachedCornerLabelMats.FindRef(TileIdx).Get();
+                UStaticMesh* PlaneMesh = CachedPlaneMesh ? CachedPlaneMesh.Get() : LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+                if (CrLabelMat && PlaneMesh)
+                {
+                    UStaticMeshComponent* CrQuad = CornerLabelQuads.FindRef(TileIdx).Get();
+                    if (!CrQuad || !IsValid(CrQuad))
+                    {
+                        const FName BaseName(*FString::Printf(TEXT("CornerLabelQuad_%d"), TileIdx));
+                        CrQuad = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), BaseName));
+                        if (CrQuad)
+                        {
+                            CrQuad->SetupAttachment(SceneRoot);
+                            CrQuad->SetMobility(EComponentMobility::Movable);
+                            CrQuad->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                            CrQuad->SetCastShadow(false);
+                            CrQuad->RegisterComponent();
+                            CornerLabelQuads.Add(TileIdx, CrQuad);
+                        }
+                    }
+                    if (CrQuad)
+                    {
+                        CrQuad->SetStaticMesh(PlaneMesh);
+                        CrQuad->SetMaterial(0, CrLabelMat);
+                        const double PlateW = 0.86 * TileSize;
+                        const double PlateH = 0.30 * TileSize;
+                        CrQuad->SetRelativeLocation(FVector(
+                            CenterOpt->X - OutDirX * (0.28 * TileSize),
+                            CenterOpt->Y - OutDirY * (0.28 * TileSize),
+                            TileHeight + 2.65));
+                        CrQuad->SetRelativeRotation(FRotator(0.0f, 135.0f, 0.0f));
+                        CrQuad->SetRelativeScale3D(FVector(PlateW / BasicCubeSizeCm, PlateH / BasicCubeSizeCm, 1.0));
+                        CrQuad->SetVisibility(true);
+                    }
+                    UTextRenderComponent* LegacyCorner = (TileIdx == 0) ? CornerLabel0.Get()
+                        : ((TileIdx == 10) ? CornerLabel10.Get()
+                        : ((TileIdx == 20) ? CornerLabel20.Get()
+                        : ((TileIdx == 30) ? CornerLabel30.Get() : nullptr)));
+                    if (LegacyCorner)
+                    {
+                        LegacyCorner->SetVisibility(false);
+                    }
+                }
             }
         }
     }
@@ -3319,6 +3570,9 @@ void ABoardGenerator::RebuildBoardSurfaceDetails()
     PruneMap(SpecialTileIconQuads, ActiveSpecials);
     PruneMap(SpecialTileAccentComponents, ActiveSpecials);
     PruneMap(SpecialTileLabelComponents, ActiveSpecialLabels);
+    PruneMap(SpecialLabelQuads, ActiveSpecialLabels);
+    TSet<int32> ActiveCorners = { 0, 10, 20, 30 };
+    PruneMap(CornerLabelQuads, ActiveCorners);
 }
 
 void ABoardGenerator::SetupCenterAreaDecor()
@@ -3408,7 +3662,8 @@ void ABoardGenerator::SetupCenterAreaDecor()
     }
     if (CenterSubtitleLabel)
     {
-        CenterSubtitleLabel->SetWorldSize(static_cast<float>(44.0 * (TileSize / 200.0)));
+        CenterSubtitleLabel->SetWorldSize(static_cast<float>(52.0 * (TileSize / 200.0)));
+        CenterSubtitleLabel->SetTextRenderColor(FColor(246, 240, 218));
         CenterSubtitleLabel->SetText(FText::FromString(IsUsingEuropeThemeLandmarks() ? TEXT("AVRUPA TURU") : TEXT("DUNYA TURU")));
         CenterSubtitleLabel->SetRelativeLocation(CachedCenterEmblemMat
             ? FVector(-1.15 * TileSize, -1.15 * TileSize, TileHeight + 4.0)

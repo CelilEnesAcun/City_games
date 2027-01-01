@@ -226,6 +226,9 @@ public:
     UFUNCTION(BlueprintPure, Category = "Board|Monopoly")
     int32 GetSpecialTileIconQuadCount() const { return SpecialTileIconQuads.Num(); }
 
+    UFUNCTION(BlueprintPure, Category = "Board|Monopoly")
+    int32 GetCrispTileLabelQuadCount() const { return CityLabelQuads.Num() + SpecialLabelQuads.Num() + CornerLabelQuads.Num(); }
+
     UFUNCTION(BlueprintPure, Category = "Board|Dice")
     bool IsUsingRoundedDieMesh() const;
 
@@ -427,6 +430,15 @@ public:
 
     UPROPERTY(Transient)
     TMap<int32, TObjectPtr<UTextRenderComponent>> CityLabelComponents;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UStaticMeshComponent>> CityLabelQuads;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UStaticMeshComponent>> SpecialLabelQuads;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UStaticMeshComponent>> CornerLabelQuads;
 
     UPROPERTY(Transient)
     TMap<int32, TObjectPtr<UStaticMeshComponent>> TileBuildingComponents;
@@ -658,6 +670,18 @@ private:
 
     UPROPERTY()
     TMap<int32, TObjectPtr<UMaterialInterface>> CachedTileIconMaterials;
+
+    UPROPERTY()
+    TMap<int32, TObjectPtr<UMaterialInterface>> CachedWorldTourLabelMats;
+
+    UPROPERTY()
+    TMap<int32, TObjectPtr<UMaterialInterface>> CachedEuropeLabelMats;
+
+    UPROPERTY()
+    TMap<int32, TObjectPtr<UMaterialInterface>> CachedSpecialLabelMats;
+
+    UPROPERTY()
+    TMap<int32, TObjectPtr<UMaterialInterface>> CachedCornerLabelMats;
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> CachedRoundedDieMesh;

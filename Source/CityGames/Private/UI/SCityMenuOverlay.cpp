@@ -13,6 +13,7 @@
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -29,35 +30,111 @@ namespace
     {
         return FLinearColor::FromSRGBColor(FColor(R, G, B, A));
     }
+}
 
-    TSharedRef<SWidget> MakeFlatButton(
-        const FText& Label,
-        const FLinearColor& BgColor,
-        const FLinearColor& TextColor,
-        int32 FontSize,
-        const FMargin& Padding,
-        FOnClicked OnClicked,
-        bool bBold = true)
-    {
-        return SNew(SButton)
-            .ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
-            .ContentPadding(0.0f)
-            .OnClicked(OnClicked)
+TSharedRef<SWidget> SCityMenuOverlay::MakeRoundedButton(
+    const FText& Label,
+    const FLinearColor& BgColor,
+    const FLinearColor& TextColor,
+    int32 FontSize,
+    const FMargin& Padding,
+    FOnClicked OnClicked,
+    bool bBold) const
+{
+    return SNew(SButton)
+        .ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
+        .ContentPadding(0.0f)
+        .OnClicked(OnClicked)
+        [
+            SNew(SBorder)
+            .BorderImage(&ButtonBrush)
+            .BorderBackgroundColor(BgColor)
+            .Padding(Padding)
+            .HAlign(HAlign_Center)
+            .VAlign(VAlign_Center)
+            [
+                SNew(STextBlock)
+                .Text(Label)
+                .Font(FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", FontSize))
+                .ColorAndOpacity(TextColor)
+            ]
+        ];
+}
+
+TSharedRef<SWidget> SCityMenuOverlay::MakeToggleButton(
+    TAttribute<FText> LabelAttr,
+    TAttribute<FSlateColor> BgColorAttr,
+    int32 FontSize,
+    const FMargin& Padding,
+    FOnClicked OnClicked) const
+{
+    return SNew(SButton)
+        .ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
+        .ContentPadding(0.0f)
+        .OnClicked(OnClicked)
+        [
+            SNew(SBorder)
+            .BorderImage(&ButtonBrush)
+            .BorderBackgroundColor(BgColorAttr)
+            .Padding(Padding)
+            .HAlign(HAlign_Center)
+            .VAlign(VAlign_Center)
+            [
+                SNew(STextBlock)
+                .Text(LabelAttr)
+                .Font(FCoreStyle::GetDefaultFontStyle("Bold", FontSize))
+                .ColorAndOpacity(FLinearColor::White)
+            ]
+        ];
+}
+
+TSharedRef<SWidget> SCityMenuOverlay::BuildThemeDropdownMenu()
+{
+    return SNew(SBox)
+        .MinDesiredWidth(240.0f)
+        [
+            SNew(SBorder)
+            .BorderImage(&PopupBrush)
+            .BorderBackgroundColor(Srgb(212, 172, 68, 220))
+            .Padding(FMargin(1.5f))
             [
                 SNew(SBorder)
-                .BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
-                .BorderBackgroundColor(BgColor)
-                .Padding(Padding)
-                .HAlign(HAlign_Center)
-                .VAlign(VAlign_Center)
+                .BorderImage(&PopupBrush)
+                .BorderBackgroundColor(Srgb(14, 24, 42, 248))
+                .Padding(FMargin(8.0f, 8.0f))
                 [
-                    SNew(STextBlock)
-                    .Text(Label)
-                    .Font(FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", FontSize))
-                    .ColorAndOpacity(TextColor)
+                    SNew(SVerticalBox)
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
+                    [
+                        MakeRoundedButton(
+                            FText::FromString(TEXT("Dünya Turu")),
+                            Srgb(32, 108, 138), FLinearColor::White, 10, FMargin(12.0f, 8.0f),
+                            FOnClicked::CreateSP(this, &SCityMenuOverlay::OnSelectThemeClicked, ECityBoardTheme::WorldTour), true)
+                    ]
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
+                    [
+                        MakeRoundedButton(
+                            FText::FromString(TEXT("Avrupa")),
+                            Srgb(42, 84, 146), FLinearColor::White, 10, FMargin(12.0f, 8.0f),
+                            FOnClicked::CreateSP(this, &SCityMenuOverlay::OnSelectThemeClicked, ECityBoardTheme::Europe), true)
+                    ]
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
+                    [
+                        SNew(SBorder)
+                        .BorderImage(&ButtonBrush)
+                        .BorderBackgroundColor(Srgb(36, 42, 56))
+                        .Padding(FMargin(12.0f, 8.0f))
+                        .HAlign(HAlign_Center)
+                        [
+                            SNew(STextBlock)
+                            .Text(FText::FromString(TEXT("Türkiye Turu (Yakında)")))
+                            .Font(FCoreStyle::GetDefaultFontStyle("Italic", 10))
+                            .ColorAndOpacity(Srgb(146, 156, 174))
+                        ]
+                    ]
                 ]
-            ];
-    }
+            ]
+        ];
 }
 
 void SCityMenuOverlay::Construct(const FArguments& InArgs)
@@ -75,17 +152,17 @@ void SCityMenuOverlay::Construct(const FArguments& InArgs)
             .VAlign(VAlign_Center)
             [
                 SNew(SBox)
-                .WidthOverride(480.0f)
+                .WidthOverride(560.0f)
                 [
                     SNew(SBorder)
-                    .BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
-                    .BorderBackgroundColor(Srgb(212, 172, 68, 200))
-                    .Padding(FMargin(2.0f))
+                    .BorderImage(&CardOuterBrush)
+                    .BorderBackgroundColor(Srgb(212, 172, 68, 210))
+                    .Padding(FMargin(2.5f))
                     [
                         SNew(SBorder)
-                        .BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
-                        .BorderBackgroundColor(Srgb(12, 20, 36, 236))
-                        .Padding(FMargin(28.0f, 24.0f))
+                        .BorderImage(&CardInnerBrush)
+                        .BorderBackgroundColor(Srgb(12, 20, 36, 240))
+                        .Padding(FMargin(32.0f, 26.0f))
                         [
                             SNew(SVerticalBox)
                             + SVerticalBox::Slot()
@@ -95,18 +172,18 @@ void SCityMenuOverlay::Construct(const FArguments& InArgs)
                             [
                                 SNew(STextBlock)
                                 .Text(FText::FromString(TEXT("CITY GAMES")))
-                                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 28))
+                                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 30))
                                 .ColorAndOpacity(Srgb(248, 206, 86))
                             ]
                             + SVerticalBox::Slot()
                             .AutoHeight()
                             .HAlign(HAlign_Center)
-                            .Padding(0.0f, 0.0f, 0.0f, 18.0f)
+                            .Padding(0.0f, 0.0f, 0.0f, 20.0f)
                             [
                                 SNew(STextBlock)
                                 .Text(FText::FromString(TEXT("Dünya Turu & Avrupa · LAN Çok Oyunculu")))
-                                .Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
-                                .ColorAndOpacity(Srgb(184, 206, 234))
+                                .Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+                                .ColorAndOpacity(Srgb(188, 210, 238))
                             ]
                             + SVerticalBox::Slot()
                             .AutoHeight()
@@ -125,15 +202,15 @@ void SCityMenuOverlay::Construct(const FArguments& InArgs)
                             [
                                 SNew(SBorder)
                                 .Visibility(this, &SCityMenuOverlay::GetErrorVisibility)
-                                .BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
-                                .BorderBackgroundColor(Srgb(138, 34, 34, 240))
-                                .Padding(FMargin(10.0f, 7.0f))
+                                .BorderImage(&ErrorBrush)
+                                .BorderBackgroundColor(Srgb(142, 36, 40, 240))
+                                .Padding(FMargin(12.0f, 8.0f))
                                 [
                                     SNew(STextBlock)
                                     .Text(this, &SCityMenuOverlay::GetErrorText)
                                     .AutoWrapText(true)
                                     .Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
-                                    .ColorAndOpacity(Srgb(255, 234, 228))
+                                    .ColorAndOpacity(Srgb(255, 236, 230))
                                 ]
                             ]
                         ]
@@ -169,37 +246,40 @@ void SCityMenuOverlay::SyncJoinInputsFromProfile()
 TSharedRef<SWidget> SCityMenuOverlay::BuildAuthScreen()
 {
     return SNew(SVerticalBox)
-        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 10.0f)
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 12.0f)
         [
             SNew(STextBlock)
             .Text(FText::FromString(TEXT("Oyuncu Adını Gir")))
-            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 16))
             .ColorAndOpacity(Srgb(248, 206, 86))
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
         [
-            SNew(STextBlock).Text(FText::FromString(TEXT("Oyuncu Adı"))).ColorAndOpacity(Srgb(218, 228, 242))
+            SNew(STextBlock)
+            .Text(FText::FromString(TEXT("Oyuncu Adı")))
+            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
+            .ColorAndOpacity(Srgb(220, 232, 246))
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 8.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 10.0f)
         [
             SAssignNew(DisplayNameInput, SEditableTextBox)
             .HintText(FText::FromString(TEXT("ör. Furkan Ş.")))
         ]
-        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 2.0f, 0.0f, 16.0f)
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 2.0f, 0.0f, 18.0f)
         [
             SNew(STextBlock)
             .Text(FText::FromString(TEXT("Yalnızca görünen ad · Parola ve hesap oluşturma yok")))
-            .Font(FCoreStyle::GetDefaultFontStyle("Italic", 9))
-            .ColorAndOpacity(Srgb(164, 186, 214))
+            .Font(FCoreStyle::GetDefaultFontStyle("Italic", 10))
+            .ColorAndOpacity(Srgb(168, 190, 218))
         ]
         + SVerticalBox::Slot().AutoHeight()
         [
-            MakeFlatButton(
+            MakeRoundedButton(
                 FText::FromString(TEXT("Devam Et")),
                 Srgb(235, 184, 52),
                 Srgb(16, 22, 34),
-                12,
-                FMargin(16.0f, 11.0f),
+                13,
+                FMargin(18.0f, 12.0f),
                 FOnClicked::CreateSP(this, &SCityMenuOverlay::OnAuthSubmit))
         ];
 }
@@ -207,65 +287,65 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildAuthScreen()
 TSharedRef<SWidget> SCityMenuOverlay::BuildMainMenuScreen()
 {
     return SNew(SVerticalBox)
-        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 14.0f)
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 16.0f)
         [
             SNew(STextBlock)
             .Text(this, &SCityMenuOverlay::GetSignedInBadgeText)
-            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 12))
+            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 13))
             .ColorAndOpacity(Srgb(92, 224, 144))
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 5.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 6.0f)
         [
-            MakeFlatButton(
+            MakeRoundedButton(
                 FText::FromString(TEXT("Oda Kur")),
-                Srgb(34, 142, 82),
+                Srgb(32, 152, 86),
                 FLinearColor::White,
-                13,
-                FMargin(16.0f, 12.0f),
+                14,
+                FMargin(18.0f, 13.0f),
                 FOnClicked::CreateSP(this, &SCityMenuOverlay::OnHostRoomClicked))
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 5.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 6.0f)
         [
-            MakeFlatButton(
+            MakeRoundedButton(
                 FText::FromString(TEXT("Odaya Katıl")),
                 Srgb(40, 114, 198),
                 FLinearColor::White,
-                13,
-                FMargin(16.0f, 12.0f),
+                14,
+                FMargin(18.0f, 13.0f),
                 FOnClicked::CreateSP(this, &SCityMenuOverlay::OnOpenJoinScreenClicked))
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 5.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 6.0f)
         [
-            MakeFlatButton(
+            MakeRoundedButton(
                 FText::FromString(TEXT("Ayarlar")),
-                Srgb(206, 158, 38),
+                Srgb(212, 162, 42),
                 Srgb(16, 22, 34),
-                12,
-                FMargin(16.0f, 10.0f),
+                13,
+                FMargin(18.0f, 11.0f),
                 FOnClicked::CreateSP(this, &SCityMenuOverlay::OnOpenSettingsClicked))
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 14.0f, 0.0f, 4.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 16.0f, 0.0f, 4.0f)
         [
             SNew(SHorizontalBox)
-            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 4.0f, 0.0f)
+            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 5.0f, 0.0f)
             [
-                MakeFlatButton(
+                MakeRoundedButton(
                     FText::FromString(TEXT("Ad Değiştir")),
-                    Srgb(52, 64, 84),
+                    Srgb(54, 68, 90),
                     FLinearColor::White,
-                    11,
-                    FMargin(12.0f, 9.0f),
+                    12,
+                    FMargin(14.0f, 10.0f),
                     FOnClicked::CreateSP(this, &SCityMenuOverlay::OnSignOutClicked),
                     false)
             ]
-            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(4.0f, 0.0f, 0.0f, 0.0f)
+            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(5.0f, 0.0f, 0.0f, 0.0f)
             [
-                MakeFlatButton(
+                MakeRoundedButton(
                     FText::FromString(TEXT("Çıkış")),
-                    Srgb(154, 46, 46),
+                    Srgb(168, 46, 54),
                     FLinearColor::White,
-                    11,
-                    FMargin(12.0f, 9.0f),
+                    12,
+                    FMargin(14.0f, 10.0f),
                     FOnClicked::CreateSP(this, &SCityMenuOverlay::OnExitGameClicked),
                     true)
             ]
@@ -275,11 +355,11 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildMainMenuScreen()
 TSharedRef<SWidget> SCityMenuOverlay::BuildJoinLanScreen()
 {
     return SNew(SVerticalBox)
-        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 12.0f)
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 14.0f)
         [
             SNew(STextBlock)
             .Text(FText::FromString(TEXT("LAN Odasına Katıl")))
-            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 16))
             .ColorAndOpacity(Srgb(248, 206, 86))
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
@@ -287,11 +367,12 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildJoinLanScreen()
             SNew(STextBlock)
             .Text(this, &SCityMenuOverlay::GetLanSearchStatusText)
             .AutoWrapText(true)
+            .Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
             .ColorAndOpacity(Srgb(218, 228, 242))
         ]
         + SVerticalBox::Slot().AutoHeight()
         [
-            SNew(SBox).MaxDesiredHeight(120.0f)
+            SNew(SBox).MaxDesiredHeight(130.0f)
             [
                 SNew(SScrollBox)
                 + SScrollBox::Slot()
@@ -300,16 +381,19 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildJoinLanScreen()
                 ]
             ]
         ]
-        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0.0f, 4.0f, 0.0f, 8.0f)
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0.0f, 6.0f, 0.0f, 10.0f)
         [
-            MakeFlatButton(FText::FromString(TEXT("Yeniden Tara")), Srgb(52, 64, 84), FLinearColor::White,
-                10, FMargin(9.0f, 6.0f), FOnClicked::CreateSP(this, &SCityMenuOverlay::OnSearchLanRoomsClicked), false)
+            MakeRoundedButton(FText::FromString(TEXT("Yeniden Tara")), Srgb(54, 68, 90), FLinearColor::White,
+                10, FMargin(12.0f, 7.0f), FOnClicked::CreateSP(this, &SCityMenuOverlay::OnSearchLanRoomsClicked), false)
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
         [
-            SNew(STextBlock).Text(FText::FromString(TEXT("Kurucu IP Adresi"))).ColorAndOpacity(Srgb(218, 228, 242))
+            SNew(STextBlock)
+            .Text(FText::FromString(TEXT("Kurucu IP Adresi")))
+            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
+            .ColorAndOpacity(Srgb(218, 228, 242))
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 8.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 10.0f)
         [
             SAssignNew(JoinIpInput, SEditableTextBox)
             .HintText(FText::FromString(TEXT("ör. 192.168.1.101")))
@@ -317,9 +401,12 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildJoinLanScreen()
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
         [
-            SNew(STextBlock).Text(FText::FromString(TEXT("Port"))).ColorAndOpacity(Srgb(218, 228, 242))
+            SNew(STextBlock)
+            .Text(FText::FromString(TEXT("Port")))
+            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
+            .ColorAndOpacity(Srgb(218, 228, 242))
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 16.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 18.0f)
         [
             SAssignNew(JoinPortInput, SEditableTextBox)
             .Text(FText::FromString(TEXT("7777")))
@@ -328,25 +415,25 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildJoinLanScreen()
         + SVerticalBox::Slot().AutoHeight()
         [
             SNew(SHorizontalBox)
-            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 4.0f, 0.0f)
+            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 5.0f, 0.0f)
             [
-                MakeFlatButton(
+                MakeRoundedButton(
                     FText::FromString(TEXT("Geri")),
-                    Srgb(52, 64, 84),
+                    Srgb(54, 68, 90),
                     FLinearColor::White,
-                    11,
-                    FMargin(12.0f, 11.0f),
+                    12,
+                    FMargin(14.0f, 12.0f),
                     FOnClicked::CreateSP(this, &SCityMenuOverlay::OnBackToMainMenuClicked),
                     false)
             ]
-            + SHorizontalBox::Slot().FillWidth(2.0f).Padding(4.0f, 0.0f, 0.0f, 0.0f)
+            + SHorizontalBox::Slot().FillWidth(2.0f).Padding(5.0f, 0.0f, 0.0f, 0.0f)
             [
-                MakeFlatButton(
+                MakeRoundedButton(
                     FText::FromString(TEXT("Bağlan")),
-                    Srgb(34, 142, 82),
+                    Srgb(32, 152, 86),
                     FLinearColor::White,
-                    12,
-                    FMargin(12.0f, 11.0f),
+                    13,
+                    FMargin(14.0f, 12.0f),
                     FOnClicked::CreateSP(this, &SCityMenuOverlay::OnConnectLanClicked))
             ]
         ];
@@ -359,48 +446,49 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildLobbyScreen()
         [
             SNew(STextBlock)
             .Text(FText::FromString(TEXT("LAN LOBİSİ")))
-            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 17))
             .ColorAndOpacity(Srgb(248, 206, 86))
         ]
-        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 10.0f)
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 12.0f)
         [
             SNew(STextBlock)
             .Text(this, &SCityMenuOverlay::GetLobbyHostInfoText)
-            .Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
+            .Font(FCoreStyle::GetDefaultFontStyle("Regular", 11))
             .ColorAndOpacity(Srgb(184, 214, 242))
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 8.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 10.0f)
         [
             SNew(SBorder)
             .Visibility(this, &SCityMenuOverlay::GetMonopolyLobbySettingsVisibility)
-            .BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
-            .BorderBackgroundColor(Srgb(18, 28, 46, 232))
-            .Padding(FMargin(10.0f, 8.0f))
+            .BorderImage(&PanelBrush)
+            .BorderBackgroundColor(Srgb(18, 28, 46, 236))
+            .Padding(FMargin(16.0f, 14.0f))
             [
                 SNew(SVerticalBox)
-                + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
+                + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 5.0f)
                 [
                     SNew(STextBlock)
                     .Text(FText::FromString(TEXT("MAÇ AYARLARI")))
-                    .Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
+                    .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
                     .ColorAndOpacity(Srgb(248, 206, 86))
                 ]
-                + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 6.0f)
+                + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 10.0f)
                 [
                     SNew(STextBlock)
                     .Text(this, &SCityMenuOverlay::GetLobbySettingsSummaryText)
                     .AutoWrapText(true)
-                    .Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-                    .ColorAndOpacity(Srgb(200, 218, 240))
+                    .Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
+                    .ColorAndOpacity(Srgb(206, 222, 244))
                 ]
                 + SVerticalBox::Slot().AutoHeight()
                 [
                     SNew(SVerticalBox)
                     .Visibility_Lambda([this]() { return CanHostEditLobbySettings() ? EVisibility::Visible : EVisibility::Collapsed; })
-                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 3.0f, 0.0f, 6.0f)
                     [
-                        SNew(SHorizontalBox)
-                        + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 3.0f, 0.0f)
+                        SAssignNew(ThemeMenuAnchor, SMenuAnchor)
+                        .Placement(MenuPlacement_BelowAnchor)
+                        .OnGetMenuContent(this, &SCityMenuOverlay::BuildThemeDropdownMenu)
                         [
                             SNew(SButton)
                             .ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
@@ -408,88 +496,89 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildLobbyScreen()
                             .OnClicked(this, &SCityMenuOverlay::OnToggleThemeDropdownClicked)
                             [
                                 SNew(SBorder)
-                                .BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
-                                .BorderBackgroundColor(Srgb(44, 72, 112))
-                                .Padding(FMargin(6.0f, 6.0f))
+                                .BorderImage(&ButtonBrush)
+                                .BorderBackgroundColor(Srgb(44, 76, 122))
+                                .Padding(FMargin(12.0f, 9.0f))
                                 .HAlign(HAlign_Center)
                                 [
                                     SNew(STextBlock)
                                     .Text_Lambda([this]() {
+                                        const bool bOpen = ThemeMenuAnchor.IsValid() && ThemeMenuAnchor->IsOpen();
                                         return FText::FromString(FString::Printf(TEXT("Tema: %s %s"),
                                             *GetThemeToggleLabel().ToString(),
-                                            bThemeDropdownOpen ? TEXT("▲") : TEXT("▼")));
+                                            bOpen ? TEXT("▲") : TEXT("▼")));
                                     })
-                                    .Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
+                                    .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
                                     .ColorAndOpacity(FLinearColor::White)
                                 ]
                             ]
                         ]
-                        + SHorizontalBox::Slot().FillWidth(1.0f).Padding(3.0f, 0.0f, 0.0f, 0.0f)
-                        [
-                            MakeFlatButton(
-                                FText::FromString(TEXT("Mod: Bireysel / 2v2")),
-                                Srgb(44, 72, 112), FLinearColor::White, 9, FMargin(6.0f, 6.0f),
-                                FOnClicked::CreateSP(this, &SCityMenuOverlay::OnTogglePlayModeClicked), false)
-                        ]
                     ]
-                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 6.0f)
                     [
-                        SNew(SBorder)
-                        .Visibility_Lambda([this]() { return bThemeDropdownOpen ? EVisibility::Visible : EVisibility::Collapsed; })
-                        .BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
-                        .BorderBackgroundColor(Srgb(12, 22, 38, 245))
-                        .Padding(FMargin(6.0f, 5.0f))
+                        SNew(SHorizontalBox)
+                        + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 4.0f, 0.0f)
                         [
-                            SNew(SVerticalBox)
-                            + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
-                            [
-                                MakeFlatButton(
-                                    FText::FromString(TEXT("Dünya Turu")),
-                                    Srgb(34, 98, 128), FLinearColor::White, 9, FMargin(8.0f, 5.0f),
-                                    FOnClicked::CreateSP(this, &SCityMenuOverlay::OnSelectThemeClicked, ECityBoardTheme::WorldTour), true)
-                            ]
-                            + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
-                            [
-                                MakeFlatButton(
-                                    FText::FromString(TEXT("Avrupa")),
-                                    Srgb(42, 84, 138), FLinearColor::White, 9, FMargin(8.0f, 5.0f),
-                                    FOnClicked::CreateSP(this, &SCityMenuOverlay::OnSelectThemeClicked, ECityBoardTheme::Europe), true)
-                            ]
-                            + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
-                            [
-                                SNew(SBorder)
-                                .BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
-                                .BorderBackgroundColor(Srgb(34, 40, 52))
-                                .Padding(FMargin(8.0f, 5.0f))
-                                .HAlign(HAlign_Center)
-                                [
-                                    SNew(STextBlock)
-                                    .Text(FText::FromString(TEXT("Türkiye Turu (Yakında)")))
-                                    .Font(FCoreStyle::GetDefaultFontStyle("Italic", 9))
-                                    .ColorAndOpacity(Srgb(138, 148, 166))
-                                ]
-                            ]
+                            MakeToggleButton(
+                                TAttribute<FText>::Create([this]() {
+                                    const ACityPlayerController* PC = OwningPC.Get();
+                                    const UWorld* World = PC ? PC->GetWorld() : nullptr;
+                                    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+                                    const bool bTeams = GS && GS->MonopolyLobbyConfig.PlayMode == ECityMatchPlayMode::Teams2v2;
+                                    return FText::FromString(bTeams ? TEXT("2v2 Modu: AÇIK  ●") : TEXT("2v2 Modu: KAPALI  ○"));
+                                }),
+                                TAttribute<FSlateColor>::Create([this]() {
+                                    const ACityPlayerController* PC = OwningPC.Get();
+                                    const UWorld* World = PC ? PC->GetWorld() : nullptr;
+                                    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+                                    const bool bTeams = GS && GS->MonopolyLobbyConfig.PlayMode == ECityMatchPlayMode::Teams2v2;
+                                    return FSlateColor(bTeams ? Srgb(32, 152, 86) : Srgb(168, 46, 54));
+                                }),
+                                10,
+                                FMargin(8.0f, 9.0f),
+                                FOnClicked::CreateSP(this, &SCityMenuOverlay::OnTogglePlayModeClicked))
+                        ]
+                        + SHorizontalBox::Slot().FillWidth(1.0f).Padding(4.0f, 0.0f, 0.0f, 0.0f)
+                        [
+                            MakeToggleButton(
+                                TAttribute<FText>::Create([this]() {
+                                    const ACityPlayerController* PC = OwningPC.Get();
+                                    const UWorld* World = PC ? PC->GetWorld() : nullptr;
+                                    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+                                    const bool bAuction = !GS || GS->MonopolyLobbyConfig.bEnablePropertyAuctions;
+                                    return FText::FromString(bAuction ? TEXT("Açık Artırma: AÇIK  ●") : TEXT("Açık Artırma: KAPALI  ○"));
+                                }),
+                                TAttribute<FSlateColor>::Create([this]() {
+                                    const ACityPlayerController* PC = OwningPC.Get();
+                                    const UWorld* World = PC ? PC->GetWorld() : nullptr;
+                                    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+                                    const bool bAuction = !GS || GS->MonopolyLobbyConfig.bEnablePropertyAuctions;
+                                    return FSlateColor(bAuction ? Srgb(32, 152, 86) : Srgb(168, 46, 54));
+                                }),
+                                10,
+                                FMargin(8.0f, 9.0f),
+                                FOnClicked::CreateSP(this, &SCityMenuOverlay::OnToggleAuctionsClicked))
                         ]
                     ]
-                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 5.0f, 0.0f, 2.0f)
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 6.0f, 0.0f, 3.0f)
                     [
                         SNew(SHorizontalBox)
                         + SHorizontalBox::Slot().FillWidth(1.0f)
                         [
                             SNew(STextBlock)
                             .Text(FText::FromString(TEXT("Başlangıç Parası")))
-                            .Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-                            .ColorAndOpacity(Srgb(214, 226, 242))
+                            .Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
+                            .ColorAndOpacity(Srgb(218, 230, 246))
                         ]
                         + SHorizontalBox::Slot().AutoWidth()
                         [
                             SNew(STextBlock)
                             .Text(this, &SCityMenuOverlay::GetInitialBalanceLabel)
-                            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
+                            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
                             .ColorAndOpacity(Srgb(248, 206, 86))
                         ]
                     ]
-                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 1.0f, 0.0f, 4.0f)
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 6.0f)
                     [
                         SNew(SSlider)
                         .MinValue(500.0f)
@@ -503,25 +592,25 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildLobbyScreen()
                         })
                         .OnValueChanged(this, &SCityMenuOverlay::OnInitialBalanceSliderChanged)
                     ]
-                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 3.0f, 0.0f, 2.0f)
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 3.0f)
                     [
                         SNew(SHorizontalBox)
                         + SHorizontalBox::Slot().FillWidth(1.0f)
                         [
                             SNew(STextBlock)
                             .Text(FText::FromString(TEXT("Start Ödülü")))
-                            .Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-                            .ColorAndOpacity(Srgb(214, 226, 242))
+                            .Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
+                            .ColorAndOpacity(Srgb(218, 230, 246))
                         ]
                         + SHorizontalBox::Slot().AutoWidth()
                         [
                             SNew(STextBlock)
                             .Text(this, &SCityMenuOverlay::GetPassStartBonusLabel)
-                            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
+                            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
                             .ColorAndOpacity(Srgb(92, 224, 144))
                         ]
                     ]
-                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 1.0f, 0.0f, 4.0f)
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 2.0f)
                     [
                         SNew(SSlider)
                         .MinValue(0.0f)
@@ -535,22 +624,15 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildLobbyScreen()
                         })
                         .OnValueChanged(this, &SCityMenuOverlay::OnPassStartBonusSliderChanged)
                     ]
-                    + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
-                    [
-                        MakeFlatButton(
-                            FText::FromString(TEXT("Açık Artırma Aç / Kapat")),
-                            Srgb(42, 62, 92), FLinearColor::White, 9, FMargin(6.0f, 5.0f),
-                            FOnClicked::CreateSP(this, &SCityMenuOverlay::OnToggleAuctionsClicked), false)
-                    ]
                 ]
             ]
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 10.0f)
         [
             SNew(SBorder)
-            .BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
-            .BorderBackgroundColor(Srgb(20, 31, 52, 232))
-            .Padding(FMargin(14.0f, 12.0f))
+            .BorderImage(&PanelBrush)
+            .BorderBackgroundColor(Srgb(20, 31, 52, 236))
+            .Padding(FMargin(16.0f, 12.0f))
             [
                 SAssignNew(LobbyRosterBox, SVerticalBox)
             ]
@@ -559,14 +641,15 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildLobbyScreen()
         [
             SNew(STextBlock)
             .Text(FText::FromString(TEXT("En az 2 oyuncuyla başlar · Sıra maç başında rastgele dağıtılır")))
-            .Font(FCoreStyle::GetDefaultFontStyle("Italic", 9))
-            .ColorAndOpacity(Srgb(164, 186, 214))
+            .Font(FCoreStyle::GetDefaultFontStyle("Italic", 10))
+            .ColorAndOpacity(Srgb(168, 190, 218))
         ]
         + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 12.0f)
         [
             SNew(STextBlock)
             .Text(this, &SCityMenuOverlay::GetLobbyStatusText)
-            .ColorAndOpacity(Srgb(218, 228, 242))
+            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
+            .ColorAndOpacity(Srgb(222, 232, 246))
         ]
         + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
         [
@@ -574,36 +657,36 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildLobbyScreen()
             .Visibility(this, &SCityMenuOverlay::GetStartButtonVisibility)
             .IsEnabled(this, &SCityMenuOverlay::IsHostStartEnabled)
             [
-                MakeFlatButton(
+                MakeRoundedButton(
                     FText::FromString(TEXT("Maçı Başlat (Enter)")),
-                    Srgb(34, 142, 82),
+                    Srgb(32, 152, 86),
                     FLinearColor::White,
-                    12,
-                    FMargin(16.0f, 11.0f),
+                    13,
+                    FMargin(18.0f, 12.0f),
                     FOnClicked::CreateSP(this, &SCityMenuOverlay::OnStartMatchClicked))
             ]
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 6.0f, 0.0f, 0.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 8.0f, 0.0f, 0.0f)
         [
             SNew(SHorizontalBox)
-            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 3.0f, 0.0f)
+            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 4.0f, 0.0f)
             [
-                MakeFlatButton(
+                MakeRoundedButton(
                     FText::FromString(TEXT("Ayarlar")),
-                    Srgb(206, 158, 38),
+                    Srgb(212, 162, 42),
                     Srgb(16, 22, 34),
-                    11,
-                    FMargin(10.0f, 10.0f),
+                    12,
+                    FMargin(12.0f, 11.0f),
                     FOnClicked::CreateSP(this, &SCityMenuOverlay::OnOpenSettingsClicked))
             ]
-            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(3.0f, 0.0f, 0.0f, 0.0f)
+            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(4.0f, 0.0f, 0.0f, 0.0f)
             [
-                MakeFlatButton(
+                MakeRoundedButton(
                     FText::FromString(TEXT("Ana Menüye Dön")),
-                    Srgb(52, 64, 84),
+                    Srgb(54, 68, 90),
                     FLinearColor::White,
-                    11,
-                    FMargin(10.0f, 10.0f),
+                    12,
+                    FMargin(12.0f, 11.0f),
                     FOnClicked::CreateSP(this, &SCityMenuOverlay::OnLeaveLobbyToMenuClicked),
                     false)
             ]
@@ -620,83 +703,83 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildSettingsScreen()
             .OnClicked_Lambda([this, ModeIdx]() { return OnSelectDisplayModeClicked(ModeIdx); })
             [
                 SNew(SBorder)
-                .BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
+                .BorderImage(&ButtonBrush)
                 .BorderBackgroundColor_Lambda([this, ModeIdx]() {
                     const ACityPlayerController* PC = OwningPC.Get();
                     const bool bActive = PC && PC->GetCurrentWindowDisplayMode() == ModeIdx;
-                    return bActive ? Srgb(40, 114, 198) : Srgb(44, 54, 72);
+                    return bActive ? Srgb(40, 118, 206) : Srgb(44, 56, 76);
                 })
-                .Padding(FMargin(6.0f, 8.0f))
+                .Padding(FMargin(8.0f, 10.0f))
                 .HAlign(HAlign_Center)
                 [
                     SNew(STextBlock)
                     .Text(FText::FromString(Text))
-                    .Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
+                    .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
                     .ColorAndOpacity(FLinearColor::White)
                 ]
             ];
     };
 
     return SNew(SVerticalBox)
-        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 12.0f)
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.0f, 0.0f, 0.0f, 14.0f)
         [
             SNew(STextBlock)
             .Text(FText::FromString(TEXT("AYARLAR")))
-            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 17))
             .ColorAndOpacity(Srgb(248, 206, 86))
         ]
         // Ekran Modu
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 4.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 6.0f)
         [
             SNew(STextBlock)
             .Text(FText::FromString(TEXT("Ekran Modu")))
-            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
-            .ColorAndOpacity(Srgb(218, 228, 242))
+            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
+            .ColorAndOpacity(Srgb(220, 232, 246))
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 14.0f)
         [
             SNew(SHorizontalBox)
-            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 3.0f, 0.0f) [ MakeDisplayBtn(TEXT("Tam Ekran"), 0) ]
-            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(3.0f, 0.0f) [ MakeDisplayBtn(TEXT("Çerçevesiz"), 1) ]
-            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(3.0f, 0.0f, 0.0f, 0.0f) [ MakeDisplayBtn(TEXT("Pencereli"), 2) ]
+            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 4.0f, 0.0f) [ MakeDisplayBtn(TEXT("Tam Ekran"), 0) ]
+            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(4.0f, 0.0f) [ MakeDisplayBtn(TEXT("Çerçevesiz"), 1) ]
+            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(4.0f, 0.0f, 0.0f, 0.0f) [ MakeDisplayBtn(TEXT("Pencereli"), 2) ]
         ]
         // Oyuncu Adı
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 4.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 6.0f)
         [
             SNew(STextBlock)
             .Text(FText::FromString(TEXT("Oyuncu Adını Değiştir")))
-            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
-            .ColorAndOpacity(Srgb(218, 228, 242))
+            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
+            .ColorAndOpacity(Srgb(220, 232, 246))
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 14.0f)
         [
             SNew(SHorizontalBox)
-            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 6.0f, 0.0f)
+            + SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 8.0f, 0.0f)
             [
                 SAssignNew(EditDisplayNameInput, SEditableTextBox)
                 .HintText(FText::FromString(TEXT("Yeni oyuncu adı")))
             ]
             + SHorizontalBox::Slot().AutoWidth()
             [
-                MakeFlatButton(
+                MakeRoundedButton(
                     FText::FromString(TEXT("Kaydet")),
                     Srgb(235, 184, 52),
                     Srgb(16, 22, 34),
-                    10,
-                    FMargin(14.0f, 6.0f),
+                    11,
+                    FMargin(16.0f, 8.0f),
                     FOnClicked::CreateSP(this, &SCityMenuOverlay::OnSaveDisplayNameClicked))
             ]
         ]
         // Ses Ayarları
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 2.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 3.0f)
         [
             SNew(SHorizontalBox)
             + SHorizontalBox::Slot().FillWidth(1.0f)
             [
                 SNew(STextBlock)
                 .Text(FText::FromString(TEXT("Ana Ses")))
-                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
-                .ColorAndOpacity(Srgb(218, 228, 242))
+                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
+                .ColorAndOpacity(Srgb(220, 232, 246))
             ]
             + SHorizontalBox::Slot().AutoWidth()
             [
@@ -706,11 +789,11 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildSettingsScreen()
                     const int32 Pct = FMath::RoundToInt((PC ? PC->GetAudioMasterVolume() : 1.0f) * 100.0f);
                     return FText::FromString(FString::Printf(TEXT("%d%%"), Pct));
                 })
-                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
+                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
                 .ColorAndOpacity(Srgb(248, 206, 86))
             ]
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 8.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 10.0f)
         [
             SNew(SSlider)
             .MinValue(0.0f)
@@ -721,15 +804,15 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildSettingsScreen()
             })
             .OnValueChanged(this, &SCityMenuOverlay::OnMasterVolumeSliderChanged)
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 2.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 3.0f)
         [
             SNew(SHorizontalBox)
             + SHorizontalBox::Slot().FillWidth(1.0f)
             [
                 SNew(STextBlock)
                 .Text(FText::FromString(TEXT("Efekt Sesi (SFX)")))
-                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
-                .ColorAndOpacity(Srgb(218, 228, 242))
+                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
+                .ColorAndOpacity(Srgb(220, 232, 246))
             ]
             + SHorizontalBox::Slot().AutoWidth()
             [
@@ -739,11 +822,11 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildSettingsScreen()
                     const int32 Pct = FMath::RoundToInt((PC ? PC->GetAudioSfxVolume() : 0.85f) * 100.0f);
                     return FText::FromString(FString::Printf(TEXT("%d%%"), Pct));
                 })
-                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
+                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
                 .ColorAndOpacity(Srgb(92, 224, 144))
             ]
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 10.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 12.0f)
         [
             SNew(SSlider)
             .MinValue(0.0f)
@@ -754,40 +837,29 @@ TSharedRef<SWidget> SCityMenuOverlay::BuildSettingsScreen()
             })
             .OnValueChanged(this, &SCityMenuOverlay::OnSfxVolumeSliderChanged)
         ]
-        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 12.0f)
+        + SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 14.0f)
         [
-            SNew(SButton)
-            .ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
-            .ContentPadding(0.0f)
-            .OnClicked(this, &SCityMenuOverlay::OnToggleMuteClicked)
-            [
-                SNew(SBorder)
-                .BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
-                .BorderBackgroundColor_Lambda([this]() {
+            MakeToggleButton(
+                TAttribute<FText>::Create([this]() {
                     const ACityPlayerController* PC = OwningPC.Get();
-                    return (PC && PC->IsAudioMuted()) ? Srgb(154, 46, 46) : Srgb(34, 142, 82);
-                })
-                .Padding(FMargin(12.0f, 9.0f))
-                .HAlign(HAlign_Center)
-                [
-                    SNew(STextBlock)
-                    .Text_Lambda([this]() {
-                        const ACityPlayerController* PC = OwningPC.Get();
-                        return FText::FromString((PC && PC->IsAudioMuted()) ? TEXT("Ses: Kapalı (Aç)") : TEXT("Ses: Açık (Kapat)"));
-                    })
-                    .Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
-                    .ColorAndOpacity(FLinearColor::White)
-                ]
-            ]
+                    return FText::FromString((PC && PC->IsAudioMuted()) ? TEXT("Ses: KAPALI  ○") : TEXT("Ses: AÇIK  ●"));
+                }),
+                TAttribute<FSlateColor>::Create([this]() {
+                    const ACityPlayerController* PC = OwningPC.Get();
+                    return FSlateColor((PC && PC->IsAudioMuted()) ? Srgb(168, 46, 54) : Srgb(32, 152, 86));
+                }),
+                12,
+                FMargin(14.0f, 10.0f),
+                FOnClicked::CreateSP(this, &SCityMenuOverlay::OnToggleMuteClicked))
         ]
         + SVerticalBox::Slot().AutoHeight()
         [
-            MakeFlatButton(
+            MakeRoundedButton(
                 FText::FromString(TEXT("Kapat / Geri [Esc]")),
-                Srgb(52, 64, 84),
+                Srgb(54, 68, 90),
                 FLinearColor::White,
-                11,
-                FMargin(12.0f, 10.0f),
+                12,
+                FMargin(14.0f, 11.0f),
                 FOnClicked::CreateSP(this, &SCityMenuOverlay::OnCloseSettingsClicked))
         ];
 }
@@ -1126,12 +1198,20 @@ FReply SCityMenuOverlay::OnToggleThemeClicked()
 FReply SCityMenuOverlay::OnToggleThemeDropdownClicked()
 {
     bThemeDropdownOpen = !bThemeDropdownOpen;
+    if (ThemeMenuAnchor.IsValid())
+    {
+        ThemeMenuAnchor->SetIsOpen(!ThemeMenuAnchor->IsOpen());
+    }
     return FReply::Handled();
 }
 
 FReply SCityMenuOverlay::OnSelectThemeClicked(ECityBoardTheme Theme)
 {
     bThemeDropdownOpen = false;
+    if (ThemeMenuAnchor.IsValid())
+    {
+        ThemeMenuAnchor->SetIsOpen(false);
+    }
     ApplyHostLobbyConfigChange([Theme](FCityMonopolyLobbyConfig& Cfg) {
         Cfg.Theme = Theme;
     });
@@ -1172,6 +1252,10 @@ FReply SCityMenuOverlay::OnOpenSettingsClicked()
 {
     InlineError.Reset();
     bThemeDropdownOpen = false;
+    if (ThemeMenuAnchor.IsValid())
+    {
+        ThemeMenuAnchor->SetIsOpen(false);
+    }
     if (UCityProfileSubsystem* Profile = GetProfile())
     {
         if (EditDisplayNameInput.IsValid() && Profile->IsSignedIn())
@@ -1452,8 +1536,8 @@ void SCityMenuOverlay::RefreshLanRoomSearch()
         {
             DiscoveredRoomsBox->AddSlot().AutoHeight().Padding(0.0f, 2.0f)
             [
-                MakeFlatButton(FText::FromString(FString::Printf(TEXT("Katıl: %s:%d"), *Room.Address, Room.Port)),
-                    Srgb(34, 142, 82), FLinearColor::White, 11, FMargin(9.0f, 6.0f),
+                MakeRoundedButton(FText::FromString(FString::Printf(TEXT("Katıl: %s:%d"), *Room.Address, Room.Port)),
+                    Srgb(32, 152, 86), FLinearColor::White, 11, FMargin(12.0f, 8.0f),
                     FOnClicked::CreateSP(this, &SCityMenuOverlay::ConnectToLanRoom, Room.Address, Room.Port))
             ];
         }
@@ -1564,7 +1648,7 @@ void SCityMenuOverlay::RebuildLobbyRosterBox()
                 SNew(SBox).WidthOverride(14.0f).HeightOverride(14.0f)
                 [
                     SNew(SBorder)
-                    .BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
+                    .BorderImage(&DotBrush)
                     .BorderBackgroundColor(DotCol)
                 ]
             ]
@@ -1581,9 +1665,9 @@ void SCityMenuOverlay::RebuildLobbyRosterBox()
             const int32 NextTeam = (TeamId == 0) ? 1 : 0;
             Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(6.0f, 0.0f, 0.0f, 0.0f)
             [
-                MakeFlatButton(
+                MakeRoundedButton(
                     FText::FromString(FString::Printf(TEXT("Takım %d'e Geç"), NextTeam + 1)),
-                    Srgb(48, 88, 138), FLinearColor::White, 8, FMargin(6.0f, 3.0f),
+                    Srgb(48, 88, 138), FLinearColor::White, 9, FMargin(9.0f, 4.0f),
                     FOnClicked::CreateSP(this, &SCityMenuOverlay::OnSwitchTeamClicked, NextTeam), false)
             ];
         }
