@@ -20,6 +20,7 @@
 #include "Sound/SoundWave.h"
 #include "UObject/ConstructorHelpers.h"
 
+#include "CityAnimationEffects.h"
 #include "CityBoardView.h"
 #include "CityPawnVisual.h"
 #include "CityTileData.h"
@@ -181,6 +182,21 @@ ABoardGenerator::ABoardGenerator()
     DieMesh2->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     DiceRoot2->SetVisibility(false, true);
 
+    auto MakeDiceVfxDisc = [this](const TCHAR* Name) -> TObjectPtr<UStaticMeshComponent>
+    {
+        UStaticMeshComponent* Disc = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+        Disc->SetupAttachment(SceneRoot);
+        Disc->SetMobility(EComponentMobility::Movable);
+        Disc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Disc->SetCastShadow(false);
+        Disc->SetVisibility(false);
+        return Disc;
+    };
+    DieShadow1 = MakeDiceVfxDisc(TEXT("DieShadow1"));
+    DieShadow2 = MakeDiceVfxDisc(TEXT("DieShadow2"));
+    DiceImpactRing1 = MakeDiceVfxDisc(TEXT("DiceImpactRing1"));
+    DiceImpactRing2 = MakeDiceVfxDisc(TEXT("DiceImpactRing2"));
+
     NormalTilesISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("NormalTilesISM"));
     NormalTilesISM->SetupAttachment(SceneRoot);
     NormalTilesISM->SetMobility(EComponentMobility::Movable);
@@ -211,10 +227,10 @@ ABoardGenerator::ABoardGenerator()
     BounceFillLight->SetCastShadows(false);
     BounceFillLight->SetForwardShadingPriority(0);
     BounceFillLight->SetLightColor(FLinearColor(0.82f, 0.90f, 1.0f));
-    BounceFillLight->SetIntensity(1.85f);
+    BounceFillLight->SetIntensity(0.75f);
 
-    KeyLight->SetLightColor(FLinearColor(1.0f, 0.96f, 0.89f));
-    FillLight->SetLightColor(FLinearColor(0.76f, 0.88f, 1.0f));
+    KeyLight->SetLightColor(FLinearColor(1.0f, 0.95f, 0.86f));
+    FillLight->SetLightColor(FLinearColor(0.72f, 0.84f, 1.0f));
 
     auto InitCornerLabel = [this](const TCHAR* Name, const FColor& TextColor) -> TObjectPtr<UTextRenderComponent>
     {
@@ -494,9 +510,16 @@ void ABoardGenerator::AdvanceVisualAnimationsForTest(double DeltaTime)
     TickStartPassFlash(DeltaTime);
     for (auto& Pair : VisualPawns)
     {
-        if (Pair.Value && IsValid(Pair.Value) && Pair.Value->IsHopping())
+        if (Pair.Value && IsValid(Pair.Value))
         {
-            Pair.Value->AdvanceHopAnimation(DeltaTime);
+            if (Pair.Value->IsHopping())
+            {
+                Pair.Value->AdvanceHopAnimation(DeltaTime);
+            }
+            else if (Pair.Value->IsArcFlying())
+            {
+                Pair.Value->AdvanceArcFlightAnimation(DeltaTime);
+            }
         }
     }
 }
@@ -669,23 +692,23 @@ void ABoardGenerator::RebuildBoard()
     const CityGames::FLightingPreset Lighting = CityGames::GetDefaultBoardLighting();
     if (KeyLight)
     {
-        KeyLight->SetRelativeRotation(FRotator(-48.0, -35.0, 0.0));
-        KeyLight->SetLightColor(FLinearColor(1.0f, 0.96f, 0.89f));
-        KeyLight->SetIntensity(3.2f);
+        KeyLight->SetRelativeRotation(FRotator(-50.0, -35.0, 0.0));
+        KeyLight->SetLightColor(FLinearColor(1.0f, 0.95f, 0.86f));
+        KeyLight->SetIntensity(2.6f);
         KeyLight->SetCastShadows(Lighting.bSoftShadows);
     }
 
     if (FillLight)
     {
-        FillLight->SetLightColor(FLinearColor(0.76f, 0.88f, 1.0f));
-        FillLight->SetIntensity(1.15f);
+        FillLight->SetLightColor(FLinearColor(0.72f, 0.84f, 1.0f));
+        FillLight->SetIntensity(0.65f);
     }
 
     if (BounceFillLight)
     {
         BounceFillLight->SetRelativeRotation(FRotator(-30.0, 145.0, 0.0));
         BounceFillLight->SetLightColor(FLinearColor(0.82f, 0.90f, 1.0f));
-        BounceFillLight->SetIntensity(1.85f);
+        BounceFillLight->SetIntensity(0.75f);
         BounceFillLight->SetCastShadows(false);
     }
 
@@ -1023,7 +1046,7 @@ void ABoardGenerator::SetupStudioEnvironment()
     {
         BoardRimTrim->SetStaticMesh(CubeMesh);
         UMaterialInstanceDynamic* RimMat = EnsureDynamicMaterial(
-            this, RimTrimMaterial, ResolveOptionalBoardMaterial(MatBoardRimPath), CityGames::FColorRgb{ 0.14f, 0.21f, 0.28f });
+            this, RimTrimMaterial, ResolveOptionalBoardMaterial(MatBoardRimPath), CityGames::FColorRgb{ 0.08f, 0.045f, 0.025f });
         if (RimMat)
         {
             BoardRimTrim->SetMaterial(0, RimMat);
@@ -1039,7 +1062,7 @@ void ABoardGenerator::SetupStudioEnvironment()
     {
         StudioFloorMesh->SetStaticMesh(CubeMesh);
         UMaterialInstanceDynamic* FloorMat = EnsureDynamicMaterial(
-            this, StudioFloorMaterial, ResolveOptionalBoardMaterial(MatBoardStudioFloorPath), CityGames::FColorRgb{ 0.42f, 0.56f, 0.67f });
+            this, StudioFloorMaterial, ResolveOptionalBoardMaterial(MatBoardStudioFloorPath), CityGames::FColorRgb{ 0.045f, 0.075f, 0.115f });
         if (FloorMat)
         {
             StudioFloorMesh->SetMaterial(0, FloorMat);
@@ -1050,7 +1073,7 @@ void ABoardGenerator::SetupStudioEnvironment()
     }
 
     UMaterialInstanceDynamic* WallMat = EnsureDynamicMaterial(
-        this, StudioWallMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.52f, 0.66f, 0.78f });
+        this, StudioWallMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.055f, 0.085f, 0.130f });
     const double WallDist = FloorExtent * 0.46;
     const double WallH = FMath::Max(16000.0, BoardSpan * 7.5);
     const double WallZ = WallH * 0.42;
@@ -1264,7 +1287,7 @@ void ABoardGenerator::TriggerDiceRollAnimation(int32 FinalDie1, int32 FinalDie2,
         return;
     }
 
-    const float SafeDur = FMath::IsFinite(DurationSec) ? static_cast<float>(FMath::Clamp(DurationSec, 0.25, 2.0)) : 0.65f;
+    const float SafeDur = FMath::IsFinite(DurationSec) ? static_cast<float>(FMath::Clamp(DurationSec, 0.25, 2.0)) : 0.75f;
     SharedDiceState.Start(FinalDie1, FinalDie2, SafeDur);
     TargetDie1 = SharedDiceState.FinalDie1;
     TargetDie2 = SharedDiceState.FinalDie2;
@@ -1272,15 +1295,72 @@ void ABoardGenerator::TriggerDiceRollAnimation(int32 FinalDie1, int32 FinalDie2,
     DiceAnimElapsedSec = 0.0;
     bDiceAnimating = SharedDiceState.bPlaying;
     bDiceVisible = true;
+    LastDie1BounceCount = 0;
+    LastDie2BounceCount = 0;
+    bDiceDoublesGlow = (TargetDie1 == TargetDie2);
+    DiceImpactRingTimer1 = 0.0;
+    DiceImpactRingTimer2 = 0.0;
 
     DiceTargetRot1 = GetDieFaceUpRotation(TargetDie1);
     DiceTargetRot2 = GetDieFaceUpRotation(TargetDie2);
-    DiceStartRot1 = DiceTargetRot1 + FRotator(540.0, 360.0, 720.0);
-    DiceStartRot2 = DiceTargetRot2 + FRotator(-720.0, 540.0, 360.0);
+    DiceStartRot1 = DiceTargetRot1 + FRotator(720.0, 480.0, 900.0);
+    DiceStartRot2 = DiceTargetRot2 + FRotator(-900.0, 620.0, 540.0);
+
+    // Ensure shadow and impact ring discs use Cylinder mesh + dynamic materials.
+    UStaticMesh* CylMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    UMaterialInterface* BaseShapeMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+    if (CylMesh)
+    {
+        UMaterialInstanceDynamic* ShadowMat = EnsureDynamicMaterial(
+            this, DieShadowMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.02f, 0.03f, 0.05f });
+        const FLinearColor RingCol = bDiceDoublesGlow ? FLinearColor(1.0f, 0.84f, 0.22f) : FLinearColor(0.95f, 0.96f, 0.98f);
+        UMaterialInstanceDynamic* RingMat1 = EnsureDynamicMaterial(this, DiceRingMaterial1, BaseShapeMat, CityGames::FColorRgb{ RingCol.R, RingCol.G, RingCol.B });
+        UMaterialInstanceDynamic* RingMat2 = EnsureDynamicMaterial(this, DiceRingMaterial2, BaseShapeMat, CityGames::FColorRgb{ RingCol.R, RingCol.G, RingCol.B });
+        for (UStaticMeshComponent* Shadow : { DieShadow1.Get(), DieShadow2.Get() })
+        {
+            if (Shadow)
+            {
+                Shadow->SetStaticMesh(CylMesh);
+                if (ShadowMat) { Shadow->SetMaterial(0, ShadowMat); }
+                Shadow->SetVisibility(true);
+            }
+        }
+        if (DiceImpactRing1)
+        {
+            DiceImpactRing1->SetStaticMesh(CylMesh);
+            if (RingMat1) { RingMat1->SetVectorParameterValue(TEXT("Color"), RingCol); DiceImpactRing1->SetMaterial(0, RingMat1); }
+            DiceImpactRing1->SetVisibility(false);
+        }
+        if (DiceImpactRing2)
+        {
+            DiceImpactRing2->SetStaticMesh(CylMesh);
+            if (RingMat2) { RingMat2->SetVectorParameterValue(TEXT("Color"), RingCol); DiceImpactRing2->SetMaterial(0, RingMat2); }
+            DiceImpactRing2->SetVisibility(false);
+        }
+    }
 
     UpdateDiceRestingTransform();
     TickDiceAnimation(0.0);
     PlayBoardSfx(static_cast<int32>(CityGames::ECitySfxKind::DiceRoll));
+}
+
+bool ABoardGenerator::HasDiceShadowsVisible() const
+{
+    return (DieShadow1 && DieShadow1->IsVisible()) || (DieShadow2 && DieShadow2->IsVisible());
+}
+
+int32 ABoardGenerator::GetActiveDebrisCubeCount() const
+{
+    int32 Count = 0;
+    for (const auto& Pair : BuildingAnims)
+    {
+        Count += Pair.Value.DebrisCubes.Num();
+    }
+    for (const FCityBuildingAnimState& Aux : AuxiliaryDemolishAnims)
+    {
+        Count += Aux.DebrisCubes.Num();
+    }
+    return Count;
 }
 
 double ABoardGenerator::GetDiceAnimProgress() const
@@ -1294,51 +1374,137 @@ double ABoardGenerator::GetDiceAnimProgress() const
 
 void ABoardGenerator::TickDiceAnimation(double DeltaTime)
 {
-    if ((!bDiceAnimating && !SharedDiceState.bPlaying) || !FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
+    if (!FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
     {
+        return;
+    }
+
+    const double DieScale = FMath::Max(0.55, 0.96 * (TileSize / 200.0));
+    const double DieHalfH = 50.0 * DieScale;
+    const double Offset = TileSize * 0.72;
+    const double BaseZ = TileHeight + DieHalfH + 6.0;
+    const double DropHeight = TileSize * 1.85;
+    const FVector Rest1(-Offset * 0.78, Offset * 0.48, BaseZ);
+    const FVector Rest2(Offset * 0.78, Offset * 0.14, BaseZ);
+
+    auto UpdateImpactRing = [this, DieScale](UStaticMeshComponent* Ring, double& Timer, double Dt, const FVector& RestPos)
+    {
+        if (!Ring) { return; }
+        if (Timer > 0.0)
+        {
+            Timer = FMath::Max(0.0, Timer - Dt);
+            if (Timer <= 0.0)
+            {
+                Ring->SetVisibility(false);
+            }
+            else
+            {
+                const double Alpha = 1.0 - (Timer / 0.28);
+                const double RingScale = DieScale * (1.05 + 1.15 * Alpha);
+                Ring->SetRelativeLocation(FVector(RestPos.X, RestPos.Y, TileHeight + 1.8));
+                Ring->SetRelativeScale3D(FVector(RingScale, RingScale, 0.016));
+                Ring->SetVisibility(true);
+            }
+        }
+    };
+
+    if (!bDiceAnimating && !SharedDiceState.bPlaying)
+    {
+        UpdateImpactRing(DiceImpactRing1, DiceImpactRingTimer1, DeltaTime, Rest1);
+        UpdateImpactRing(DiceImpactRing2, DiceImpactRingTimer2, DeltaTime, Rest2);
         return;
     }
 
     SharedDiceState.Tick(static_cast<float>(FMath::Max(0.0, DeltaTime)));
     DiceAnimElapsedSec = static_cast<double>(SharedDiceState.Elapsed);
     bDiceAnimating = SharedDiceState.bPlaying;
-    const double RawT = static_cast<double>(SharedDiceState.GetNormalizedProgress());
-    // Ease-out cubic so tumbling slows naturally into final server value
-    const double EaseT = 1.0 - FMath::Pow(1.0 - RawT, 3.0);
-    const double BounceZ = FMath::Abs(FMath::Sin(RawT * PI * 2.0)) * (1.0 - RawT) * (TileSize * 1.15);
+    const float RawT = SharedDiceState.GetNormalizedProgress();
 
-    const double DieScale = FMath::Max(0.55, 0.96 * (TileSize / 200.0));
-    const double DieHalfH = 50.0 * DieScale;
-    const double Offset = TileSize * 0.72;
-    const double BaseZ = TileHeight + DieHalfH + 6.0;
+    const CityGames::FDiceDropSample S1 = CityGames::EvaluateDiceDropBounce(RawT, static_cast<float>(DropHeight), 0.0f);
+    const CityGames::FDiceDropSample S2 = CityGames::EvaluateDiceDropBounce(RawT, static_cast<float>(DropHeight), 0.06f);
+
+    const FVector Pos1(
+        Rest1.X + (1.0 - S1.LateralProgress) * (-TileSize * 1.15),
+        Rest1.Y + (1.0 - S1.LateralProgress) * (TileSize * 0.90),
+        BaseZ + S1.HeightZ);
+    const FVector Pos2(
+        Rest2.X + (1.0 - S2.LateralProgress) * (TileSize * 1.05),
+        Rest2.Y + (1.0 - S2.LateralProgress) * (TileSize * 1.10),
+        BaseZ + S2.HeightZ);
 
     if (DiceRoot1)
     {
-        const FVector Pos1(-Offset * 0.75 + (1.0 - EaseT) * (-TileSize * 0.8), Offset * 0.45 + (1.0 - EaseT) * (TileSize * 0.6), BaseZ + BounceZ);
         DiceRoot1->SetRelativeLocation(Pos1);
-        DiceRoot1->SetRelativeRotation(FMath::Lerp(DiceStartRot1, DiceTargetRot1, EaseT));
+        DiceRoot1->SetRelativeRotation(FMath::Lerp(DiceStartRot1, DiceTargetRot1, static_cast<double>(S1.SpinProgress)));
         DiceRoot1->SetVisibility(true, true);
     }
     if (DiceRoot2)
     {
-        const FVector Pos2(Offset * 0.75 + (1.0 - EaseT) * (TileSize * 0.7), Offset * 0.15 + (1.0 - EaseT) * (TileSize * 0.8), BaseZ + BounceZ * 0.85);
         DiceRoot2->SetRelativeLocation(Pos2);
-        DiceRoot2->SetRelativeRotation(FMath::Lerp(DiceStartRot2, DiceTargetRot2, EaseT));
+        DiceRoot2->SetRelativeRotation(FMath::Lerp(DiceStartRot2, DiceTargetRot2, static_cast<double>(S2.SpinProgress)));
         DiceRoot2->SetVisibility(true, true);
     }
+
+    if (DieShadow1)
+    {
+        const double ShScale = DieScale * 1.15 * static_cast<double>(S1.ShadowScale);
+        DieShadow1->SetRelativeLocation(FVector(Pos1.X, Pos1.Y, TileHeight + 1.4));
+        DieShadow1->SetRelativeScale3D(FVector(ShScale, ShScale, 0.015));
+        DieShadow1->SetVisibility(true);
+    }
+    if (DieShadow2)
+    {
+        const double ShScale = DieScale * 1.15 * static_cast<double>(S2.ShadowScale);
+        DieShadow2->SetRelativeLocation(FVector(Pos2.X, Pos2.Y, TileHeight + 1.4));
+        DieShadow2->SetRelativeScale3D(FVector(ShScale, ShScale, 0.015));
+        DieShadow2->SetVisibility(true);
+    }
+
+    const bool bJustTriggered1 = (S1.BounceCount == 1 && LastDie1BounceCount == 0);
+    const bool bJustTriggered2 = (S2.BounceCount == 1 && LastDie2BounceCount == 0);
+    if (bJustTriggered1)
+    {
+        DiceImpactRingTimer1 = 0.28;
+    }
+    if (bJustTriggered2)
+    {
+        DiceImpactRingTimer2 = 0.28;
+    }
+    LastDie1BounceCount = S1.BounceCount;
+    LastDie2BounceCount = S2.BounceCount;
+
+    UpdateImpactRing(DiceImpactRing1, DiceImpactRingTimer1, bJustTriggered1 ? 0.01 : DeltaTime, Pos1);
+    UpdateImpactRing(DiceImpactRing2, DiceImpactRingTimer2, bJustTriggered2 ? 0.01 : DeltaTime, Pos2);
 
     if (!SharedDiceState.bPlaying)
     {
         bDiceAnimating = false;
         if (DiceRoot1)
         {
-            DiceRoot1->SetRelativeLocation(FVector(-Offset * 0.75, Offset * 0.45, BaseZ));
+            DiceRoot1->SetRelativeLocation(Rest1);
             DiceRoot1->SetRelativeRotation(DiceTargetRot1);
         }
         if (DiceRoot2)
         {
-            DiceRoot2->SetRelativeLocation(FVector(Offset * 0.75, Offset * 0.15, BaseZ));
+            DiceRoot2->SetRelativeLocation(Rest2);
             DiceRoot2->SetRelativeRotation(DiceTargetRot2);
+        }
+        if (DieShadow1)
+        {
+            DieShadow1->SetRelativeLocation(FVector(Rest1.X, Rest1.Y, TileHeight + 1.4));
+            DieShadow1->SetRelativeScale3D(FVector(DieScale * 1.15, DieScale * 1.15, 0.015));
+        }
+        if (DieShadow2)
+        {
+            DieShadow2->SetRelativeLocation(FVector(Rest2.X, Rest2.Y, TileHeight + 1.4));
+            DieShadow2->SetRelativeScale3D(FVector(DieScale * 1.15, DieScale * 1.15, 0.015));
+        }
+        if (bDiceDoublesGlow)
+        {
+            DiceImpactRingTimer1 = 0.28;
+            DiceImpactRingTimer2 = 0.28;
+            UpdateImpactRing(DiceImpactRing1, DiceImpactRingTimer1, 0.01, Rest1);
+            UpdateImpactRing(DiceImpactRing2, DiceImpactRingTimer2, 0.01, Rest2);
         }
     }
 }
@@ -1371,6 +1537,188 @@ void ABoardGenerator::TickStartPassFlash(double DeltaTime)
     }
 }
 
+void ABoardGenerator::CleanupBuildingAnimVfx(FCityBuildingAnimState& Anim)
+{
+    if (Anim.EffectRingComponent && IsValid(Anim.EffectRingComponent))
+    {
+        Anim.EffectRingComponent->DestroyComponent();
+    }
+    Anim.EffectRingComponent = nullptr;
+    Anim.EffectRingMaterial = nullptr;
+
+    for (TObjectPtr<UStaticMeshComponent>& Cube : Anim.DebrisCubes)
+    {
+        if (Cube && IsValid(Cube))
+        {
+            Cube->DestroyComponent();
+        }
+    }
+    Anim.DebrisCubes.Empty();
+    Anim.DebrisVelocities.Empty();
+
+    if ((Anim.bDestroyComponentOnFinish || Anim.bShrinkingToDestroy) && Anim.Component && IsValid(Anim.Component))
+    {
+        Anim.Component->DestroyComponent();
+        Anim.Component = nullptr;
+    }
+}
+
+void ABoardGenerator::AttachEffectRingToAnim(FCityBuildingAnimState& Anim, const FLinearColor& RingColor)
+{
+    UStaticMesh* CylMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    UMaterialInterface* BaseShapeMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+    if (!CylMesh)
+    {
+        return;
+    }
+    UStaticMeshComponent* Ring = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), TEXT("BuildingEffectRing")));
+    if (!Ring)
+    {
+        return;
+    }
+    Ring->SetupAttachment(SceneRoot);
+    Ring->SetMobility(EComponentMobility::Movable);
+    Ring->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Ring->SetCastShadow(false);
+    Ring->SetStaticMesh(CylMesh);
+    UMaterialInstanceDynamic* RingMat = BaseShapeMat ? UMaterialInstanceDynamic::Create(BaseShapeMat, this) : nullptr;
+    if (RingMat)
+    {
+        RingMat->SetVectorParameterValue(TEXT("Color"), RingColor);
+        Ring->SetMaterial(0, RingMat);
+    }
+    Ring->SetRelativeLocation(FVector(Anim.BaseLocation.X, Anim.BaseLocation.Y, TileHeight + 2.0));
+    Ring->SetRelativeScale3D(FVector(0.25, 0.25, 0.02));
+    Ring->RegisterComponent();
+    Anim.EffectRingComponent = Ring;
+    Anim.EffectRingMaterial = RingMat;
+}
+
+void ABoardGenerator::AttachDebrisToAnim(FCityBuildingAnimState& Anim, const FLinearColor& DebrisColor)
+{
+    UStaticMesh* CubeMesh = CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
+    UMaterialInterface* BaseShapeMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
+    if (!CubeMesh)
+    {
+        return;
+    }
+    UMaterialInstanceDynamic* DebrisMat = BaseShapeMat ? UMaterialInstanceDynamic::Create(BaseShapeMat, this) : nullptr;
+    if (DebrisMat)
+    {
+        DebrisMat->SetVectorParameterValue(TEXT("Color"), DebrisColor);
+    }
+    constexpr int32 DebrisCount = 6;
+    Anim.DebrisCubes.Reserve(DebrisCount);
+    Anim.DebrisVelocities.Reserve(DebrisCount);
+    for (int32 Idx = 0; Idx < DebrisCount; ++Idx)
+    {
+        UStaticMeshComponent* Debris = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), TEXT("DemolishDebris")));
+        if (!Debris)
+        {
+            continue;
+        }
+        Debris->SetupAttachment(SceneRoot);
+        Debris->SetMobility(EComponentMobility::Movable);
+        Debris->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Debris->SetCastShadow(false);
+        Debris->SetStaticMesh(CubeMesh);
+        if (DebrisMat)
+        {
+            Debris->SetMaterial(0, DebrisMat);
+        }
+        const double Angle = (2.0 * PI * static_cast<double>(Idx)) / static_cast<double>(DebrisCount) + 0.3;
+        const double SpeedXY = 140.0 + 35.0 * static_cast<double>(Idx % 3);
+        const double SpeedZ = 210.0 + 45.0 * static_cast<double>(Idx % 2);
+        Debris->SetRelativeLocation(FVector(Anim.BaseLocation.X, Anim.BaseLocation.Y, TileHeight + 18.0));
+        Debris->SetRelativeScale3D(FVector(0.11 * (TileSize / 200.0)));
+        Debris->RegisterComponent();
+        Anim.DebrisCubes.Add(Debris);
+        Anim.DebrisVelocities.Add(FVector(FMath::Cos(Angle) * SpeedXY, FMath::Sin(Angle) * SpeedXY, SpeedZ));
+    }
+}
+
+void ABoardGenerator::TickSingleBuildingAnim(FCityBuildingAnimState& Anim, double DeltaTime, bool& bOutFinished)
+{
+    bOutFinished = false;
+    if (!Anim.Component || !IsValid(Anim.Component))
+    {
+        bOutFinished = true;
+        return;
+    }
+
+    Anim.ElapsedSec += FMath::Max(0.0, DeltaTime);
+    const double T = FMath::Clamp(Anim.ElapsedSec / FMath::Max(0.01, Anim.DurationSec), 0.0, 1.0);
+    const CityGames::EBuildingAnimKind CoreKind = static_cast<CityGames::EBuildingAnimKind>(static_cast<uint8>(Anim.AnimKind));
+    const CityGames::FBuildingAnimSample S = CityGames::EvaluateBuildingActionSample(
+        CoreKind,
+        static_cast<float>(T),
+        static_cast<float>(TileSize * 0.55),
+        static_cast<float>(TileSize * 0.06));
+
+    Anim.Component->SetRelativeLocation(FVector(
+        Anim.BaseLocation.X + S.ShakeX,
+        Anim.BaseLocation.Y + S.ShakeY,
+        Anim.BaseLocation.Z + S.OffsetZ));
+    Anim.Component->SetRelativeScale3D(FVector(
+        Anim.TargetScale.X * S.ScaleX,
+        Anim.TargetScale.Y * S.ScaleY,
+        Anim.TargetScale.Z * S.ScaleZ));
+
+    if (Anim.Material && Anim.bHasBaseColor)
+    {
+        const FLinearColor FlashCol = (Anim.AnimKind == ECityBuildingAnimKind::Demolish)
+            ? FLinearColor(0.95f, 0.28f, 0.16f)
+            : ((Anim.AnimKind == ECityBuildingAnimKind::Upgrade)
+                ? FLinearColor(1.0f, 0.88f, 0.28f)
+                : FLinearColor(1.0f, 0.96f, 0.65f));
+        Anim.Material->SetVectorParameterValue(TEXT("Color"), FMath::Lerp(Anim.BaseColor, FlashCol, S.FlashAlpha * 0.65f));
+    }
+
+    if (Anim.EffectRingComponent && IsValid(Anim.EffectRingComponent))
+    {
+        const double BaseRingScale = (TileSize * 0.55) / BasicCubeSizeCm;
+        const double RScale = BaseRingScale * FMath::Max(0.05, static_cast<double>(S.RingRadiusFactor));
+        const double HeightZ = TileHeight + 2.0 + static_cast<double>(S.RingHeightFactor) * TileSize * 0.72;
+        Anim.EffectRingComponent->SetRelativeLocation(FVector(Anim.BaseLocation.X, Anim.BaseLocation.Y, HeightZ));
+        Anim.EffectRingComponent->SetRelativeScale3D(FVector(RScale, RScale, 0.025));
+        Anim.EffectRingComponent->SetVisibility(S.RingAlpha > 0.02f);
+    }
+
+    if (Anim.DebrisCubes.Num() > 0 && S.DebrisProgress > 0.0f)
+    {
+        const double P = static_cast<double>(S.DebrisProgress);
+        const double BaseDebrisScale = 0.11 * (TileSize / 200.0) * FMath::Max(0.0, 1.0 - P);
+        const double TimeSec = P * 0.45;
+        for (int32 Idx = 0; Idx < Anim.DebrisCubes.Num(); ++Idx)
+        {
+            UStaticMeshComponent* Cube = Anim.DebrisCubes[Idx];
+            if (!Cube || !IsValid(Cube)) { continue; }
+            const FVector Vel = Anim.DebrisVelocities.IsValidIndex(Idx) ? Anim.DebrisVelocities[Idx] : FVector::ZeroVector;
+            const double Z = FMath::Max(TileHeight + 3.0, TileHeight + 18.0 + Vel.Z * TimeSec - 490.0 * TimeSec * TimeSec);
+            Cube->SetRelativeLocation(FVector(
+                Anim.BaseLocation.X + Vel.X * TimeSec,
+                Anim.BaseLocation.Y + Vel.Y * TimeSec,
+                Z));
+            Cube->SetRelativeRotation(FRotator(TimeSec * 360.0, TimeSec * 240.0 + Idx * 45.0, TimeSec * 180.0));
+            Cube->SetRelativeScale3D(FVector(BaseDebrisScale));
+        }
+    }
+
+    if (T >= 1.0)
+    {
+        if (!Anim.bDestroyComponentOnFinish && !Anim.bShrinkingToDestroy)
+        {
+            Anim.Component->SetRelativeLocation(Anim.BaseLocation);
+            Anim.Component->SetRelativeScale3D(Anim.TargetScale);
+            if (Anim.Material && Anim.bHasBaseColor)
+            {
+                Anim.Material->SetVectorParameterValue(TEXT("Color"), Anim.BaseColor);
+            }
+        }
+        bOutFinished = true;
+    }
+}
+
 void ABoardGenerator::TickBuildingAnimations(double DeltaTime)
 {
     if (!FMath::IsFinite(DeltaTime) || DeltaTime < 0.0)
@@ -1380,60 +1728,28 @@ void ABoardGenerator::TickBuildingAnimations(double DeltaTime)
     TArray<int32> FinishedKeys;
     for (auto& Pair : BuildingAnims)
     {
-        FCityBuildingAnimState& Anim = Pair.Value;
-        if (!Anim.Component || !IsValid(Anim.Component))
+        bool bDone = false;
+        TickSingleBuildingAnim(Pair.Value, DeltaTime, bDone);
+        if (bDone)
         {
+            CleanupBuildingAnimVfx(Pair.Value);
             FinishedKeys.Add(Pair.Key);
-            continue;
-        }
-
-        Anim.ElapsedSec += FMath::Max(0.0, DeltaTime);
-        const double T = FMath::Clamp(Anim.ElapsedSec / FMath::Max(0.01, Anim.DurationSec), 0.0, 1.0);
-
-        if (Anim.bShrinkingToDestroy)
-        {
-            const double ScaleFactor = FMath::Max(0.0, 1.0 - T * T);
-            Anim.Component->SetRelativeScale3D(Anim.TargetScale * ScaleFactor);
-            if (T >= 1.0)
-            {
-                Anim.Component->DestroyComponent();
-                FinishedKeys.Add(Pair.Key);
-            }
-        }
-        else
-        {
-            // Pop-in with subtle elastic overshoot (0.2 -> 1.18 -> 1.0)
-            double ScaleFactor = 1.0;
-            if (T < 0.65)
-            {
-                const double U = T / 0.65;
-                ScaleFactor = 0.2 + 0.98 * (1.0 - FMath::Pow(1.0 - U, 2.0));
-            }
-            else
-            {
-                const double U = (T - 0.65) / 0.35;
-                ScaleFactor = 1.18 - 0.18 * U;
-            }
-            Anim.Component->SetRelativeScale3D(Anim.TargetScale * ScaleFactor);
-            if (Anim.Material && Anim.bHasBaseColor)
-            {
-                const float Flash = static_cast<float>(FMath::Max(0.0, 1.0 - T * 1.6));
-                Anim.Material->SetVectorParameterValue(TEXT("Color"), FMath::Lerp(Anim.BaseColor, FLinearColor(1.0f, 0.95f, 0.55f), Flash * 0.65f));
-            }
-            if (T >= 1.0)
-            {
-                Anim.Component->SetRelativeScale3D(Anim.TargetScale);
-                if (Anim.Material && Anim.bHasBaseColor)
-                {
-                    Anim.Material->SetVectorParameterValue(TEXT("Color"), Anim.BaseColor);
-                }
-                FinishedKeys.Add(Pair.Key);
-            }
         }
     }
     for (const int32 Key : FinishedKeys)
     {
         BuildingAnims.Remove(Key);
+    }
+
+    for (int32 Idx = AuxiliaryDemolishAnims.Num() - 1; Idx >= 0; --Idx)
+    {
+        bool bDone = false;
+        TickSingleBuildingAnim(AuxiliaryDemolishAnims[Idx], DeltaTime, bDone);
+        if (bDone)
+        {
+            CleanupBuildingAnimVfx(AuxiliaryDemolishAnims[Idx]);
+            AuxiliaryDemolishAnims.RemoveAt(Idx);
+        }
     }
 
     TArray<int32> FinishedFlags;
@@ -1767,12 +2083,14 @@ void ABoardGenerator::ClearTileBuildingsAndMarkers()
 {
     for (auto& Pair : BuildingAnims)
     {
-        if (Pair.Value.bShrinkingToDestroy && Pair.Value.Component && IsValid(Pair.Value.Component))
-        {
-            Pair.Value.Component->DestroyComponent();
-        }
+        CleanupBuildingAnimVfx(Pair.Value);
     }
     BuildingAnims.Empty();
+    for (FCityBuildingAnimState& Aux : AuxiliaryDemolishAnims)
+    {
+        CleanupBuildingAnimVfx(Aux);
+    }
+    AuxiliaryDemolishAnims.Empty();
     for (auto& Pair : TileBuildingComponents)
     {
         if (Pair.Value && IsValid(Pair.Value))
@@ -1852,12 +2170,14 @@ bool ABoardGenerator::IsTileMortgaged(int32 TileIndex) const
 
 void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTier NewTier, bool bAnimate)
 {
+    const ECityBuildingTier PrevTier = TileBuildingTiers.FindRef(TileIndex);
     TileBuildingTiers.Add(TileIndex, NewTier);
     if (NewTier == ECityBuildingTier::Land)
     {
         if (TObjectPtr<UStaticMeshComponent>* Existing = TileBuildingComponents.Find(TileIndex))
         {
             UStaticMeshComponent* OldComp = Existing->Get();
+            UMaterialInstanceDynamic* OldMat = TileBuildingMaterials.FindRef(TileIndex).Get();
             TileBuildingComponents.Remove(TileIndex);
             TileBuildingMaterials.Remove(TileIndex);
             if (OldComp && IsValid(OldComp))
@@ -1866,24 +2186,45 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
                 {
                     if (FCityBuildingAnimState* Prev = BuildingAnims.Find(TileIndex))
                     {
-                        if (Prev->bShrinkingToDestroy && Prev->Component && IsValid(Prev->Component) && Prev->Component != OldComp)
+                        if (Prev->Component == OldComp)
                         {
-                            Prev->Component->DestroyComponent();
+                            Prev->bDestroyComponentOnFinish = false;
+                            Prev->bShrinkingToDestroy = false;
                         }
+                        CleanupBuildingAnimVfx(*Prev);
                         BuildingAnims.Remove(TileIndex);
                     }
-                    FCityBuildingAnimState Shrink;
-                    Shrink.Component = OldComp;
-                    Shrink.BaseLocation = OldComp->GetRelativeLocation();
-                    Shrink.TargetScale = OldComp->GetRelativeScale3D();
-                    Shrink.ElapsedSec = 0.0;
-                    Shrink.DurationSec = 0.30;
-                    Shrink.bShrinkingToDestroy = true;
-                    BuildingAnims.Add(TileIndex, Shrink);
+                    FCityBuildingAnimState Demolish;
+                    Demolish.AnimKind = ECityBuildingAnimKind::Demolish;
+                    Demolish.Component = OldComp;
+                    Demolish.Material = OldMat;
+                    Demolish.BaseLocation = OldComp->GetRelativeLocation();
+                    Demolish.BaseRotation = OldComp->GetRelativeRotation();
+                    Demolish.TargetScale = OldComp->GetRelativeScale3D();
+                    Demolish.ElapsedSec = 0.0;
+                    Demolish.DurationSec = 0.42;
+                    Demolish.bShrinkingToDestroy = true;
+                    Demolish.bDestroyComponentOnFinish = true;
+                    if (Demolish.Material)
+                    {
+                        FLinearColor ReadCol = FLinearColor::White;
+                        if (Demolish.Material->GetVectorParameterValue(TEXT("Color"), ReadCol))
+                        {
+                            Demolish.BaseColor = ReadCol;
+                            Demolish.bHasBaseColor = true;
+                        }
+                    }
+                    AttachEffectRingToAnim(Demolish, FLinearColor(0.82f, 0.36f, 0.24f));
+                    AttachDebrisToAnim(Demolish, FLinearColor(0.76f, 0.48f, 0.32f));
+                    BuildingAnims.Add(TileIndex, Demolish);
                 }
                 else
                 {
-                    BuildingAnims.Remove(TileIndex);
+                    if (FCityBuildingAnimState* Prev = BuildingAnims.Find(TileIndex))
+                    {
+                        CleanupBuildingAnimVfx(*Prev);
+                        BuildingAnims.Remove(TileIndex);
+                    }
                     OldComp->DestroyComponent();
                 }
             }
@@ -1929,6 +2270,39 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
         if (*Existing && IsValid(*Existing))
         {
             Comp = Existing->Get();
+        }
+    }
+    // Spawn a ghost-mesh demolition anim when downgrading between non-Land tiers (e.g. Apartment -> House).
+    if (bAnimate && Comp && PrevTier != ECityBuildingTier::Land && NewTier < PrevTier)
+    {
+        UStaticMeshComponent* Ghost = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), TEXT("DemolishGhost")));
+        if (Ghost)
+        {
+            Ghost->SetupAttachment(SceneRoot);
+            Ghost->SetMobility(EComponentMobility::Movable);
+            Ghost->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Ghost->SetStaticMesh(Comp->GetStaticMesh());
+            if (UMaterialInterface* Mat = Comp->GetMaterial(0))
+            {
+                Ghost->SetMaterial(0, Mat);
+            }
+            Ghost->SetRelativeLocation(Comp->GetRelativeLocation());
+            Ghost->SetRelativeRotation(Comp->GetRelativeRotation());
+            Ghost->SetRelativeScale3D(Comp->GetRelativeScale3D());
+            Ghost->RegisterComponent();
+            FCityBuildingAnimState GhostAnim;
+            GhostAnim.AnimKind = ECityBuildingAnimKind::Demolish;
+            GhostAnim.Component = Ghost;
+            GhostAnim.BaseLocation = Ghost->GetRelativeLocation();
+            GhostAnim.BaseRotation = Ghost->GetRelativeRotation();
+            GhostAnim.TargetScale = Ghost->GetRelativeScale3D();
+            GhostAnim.ElapsedSec = 0.0;
+            GhostAnim.DurationSec = 0.42;
+            GhostAnim.bShrinkingToDestroy = true;
+            GhostAnim.bDestroyComponentOnFinish = true;
+            AttachEffectRingToAnim(GhostAnim, FLinearColor(0.82f, 0.36f, 0.24f));
+            AttachDebrisToAnim(GhostAnim, FLinearColor(0.76f, 0.48f, 0.32f));
+            AuxiliaryDemolishAnims.Add(MoveTemp(GhostAnim));
         }
     }
     if (!Comp)
@@ -2030,31 +2404,48 @@ void ABoardGenerator::UpdateTileBuildingVisual(int32 TileIndex, ECityBuildingTie
     {
         if (FCityBuildingAnimState* Prev = BuildingAnims.Find(TileIndex))
         {
-            if (Prev->bShrinkingToDestroy && Prev->Component && IsValid(Prev->Component) && Prev->Component != Comp)
+            if (Prev->Component == Comp)
             {
-                Prev->Component->DestroyComponent();
+                Prev->bDestroyComponentOnFinish = false;
+                Prev->bShrinkingToDestroy = false;
             }
+            CleanupBuildingAnimVfx(*Prev);
             BuildingAnims.Remove(TileIndex);
         }
-        FCityBuildingAnimState PopIn;
-        PopIn.Component = Comp;
-        PopIn.Material = TileBuildingMaterials.FindRef(TileIndex).Get();
-        PopIn.BaseLocation = Comp->GetRelativeLocation();
-        PopIn.TargetScale = DesiredTargetScale;
-        PopIn.ElapsedSec = 0.0;
-        PopIn.DurationSec = 0.42;
-        PopIn.bShrinkingToDestroy = false;
-        if (PopIn.Material)
+        const bool bIsUpgrade = (PrevTier != ECityBuildingTier::Land && NewTier > PrevTier);
+        FCityBuildingAnimState ActionAnim;
+        ActionAnim.AnimKind = bIsUpgrade ? ECityBuildingAnimKind::Upgrade : ECityBuildingAnimKind::Construct;
+        ActionAnim.Component = Comp;
+        ActionAnim.Material = TileBuildingMaterials.FindRef(TileIndex).Get();
+        ActionAnim.BaseLocation = Comp->GetRelativeLocation();
+        ActionAnim.BaseRotation = Comp->GetRelativeRotation();
+        ActionAnim.TargetScale = DesiredTargetScale;
+        ActionAnim.ElapsedSec = 0.0;
+        ActionAnim.DurationSec = bIsUpgrade ? 0.46 : 0.44;
+        ActionAnim.bShrinkingToDestroy = false;
+        ActionAnim.bDestroyComponentOnFinish = false;
+        if (ActionAnim.Material)
         {
             FLinearColor ReadCol = FLinearColor::White;
-            if (PopIn.Material->GetVectorParameterValue(TEXT("Color"), ReadCol))
+            if (ActionAnim.Material->GetVectorParameterValue(TEXT("Color"), ReadCol))
             {
-                PopIn.BaseColor = ReadCol;
-                PopIn.bHasBaseColor = true;
+                ActionAnim.BaseColor = ReadCol;
+                ActionAnim.bHasBaseColor = true;
             }
         }
-        Comp->SetRelativeScale3D(PopIn.TargetScale * 0.2);
-        BuildingAnims.Add(TileIndex, PopIn);
+        AttachEffectRingToAnim(
+            ActionAnim,
+            bIsUpgrade ? FLinearColor(1.0f, 0.84f, 0.22f) : FLinearColor(0.92f, 0.90f, 0.82f));
+        if (ActionAnim.AnimKind == ECityBuildingAnimKind::Construct)
+        {
+            Comp->SetRelativeLocation(ActionAnim.BaseLocation + FVector(0.0, 0.0, TileSize * 0.55));
+            Comp->SetRelativeScale3D(ActionAnim.TargetScale * 0.45);
+        }
+        else
+        {
+            Comp->SetRelativeScale3D(ActionAnim.TargetScale);
+        }
+        BuildingAnims.Add(TileIndex, MoveTemp(ActionAnim));
     }
 }
 
@@ -2218,6 +2609,10 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
                     {
                         (*PawnPtr)->StartHopMoveToTile(this, Ev.TileIndex, SlotIdx, TotalOnTile);
                     }
+                    else if (Steps > 12)
+                    {
+                        (*PawnPtr)->StartArcFlightToTile(this, Ev.TileIndex, SlotIdx, TotalOnTile);
+                    }
                     else
                     {
                         (*PawnPtr)->PlaceOnBoardTile(this, Ev.TileIndex, SlotIdx, TotalOnTile);
@@ -2225,7 +2620,7 @@ void ABoardGenerator::ApplyMonopolyVisualEvents(const TArray<FCityMonopolyVisual
                 }
                 else
                 {
-                    (*PawnPtr)->PlaceOnBoardTile(this, Ev.TileIndex, SlotIdx, TotalOnTile);
+                    (*PawnPtr)->StartArcFlightToTile(this, Ev.TileIndex, SlotIdx, TotalOnTile);
                 }
             }
             break;
@@ -2499,23 +2894,23 @@ void ABoardGenerator::ApplyExternalLightingPolicy()
     if (KeyLight)
     {
         KeyLight->SetVisibility(true);
-        KeyLight->SetRelativeRotation(FRotator(-48.0, -35.0, 0.0));
-        KeyLight->SetLightColor(FLinearColor(1.0f, 0.96f, 0.89f));
-        KeyLight->SetIntensity(3.2f);
+        KeyLight->SetRelativeRotation(FRotator(-50.0, -35.0, 0.0));
+        KeyLight->SetLightColor(FLinearColor(1.0f, 0.95f, 0.86f));
+        KeyLight->SetIntensity(2.6f);
         KeyLight->SetCastShadows(Lighting.bSoftShadows);
     }
     if (FillLight)
     {
         FillLight->SetVisibility(true);
-        FillLight->SetLightColor(FLinearColor(0.76f, 0.88f, 1.0f));
-        FillLight->SetIntensity(1.15f);
+        FillLight->SetLightColor(FLinearColor(0.72f, 0.84f, 1.0f));
+        FillLight->SetIntensity(0.65f);
     }
     if (BounceFillLight)
     {
         BounceFillLight->SetVisibility(true);
         BounceFillLight->SetRelativeRotation(FRotator(-30.0, 145.0, 0.0));
         BounceFillLight->SetLightColor(FLinearColor(0.82f, 0.90f, 1.0f));
-        BounceFillLight->SetIntensity(1.85f);
+        BounceFillLight->SetIntensity(0.75f);
         BounceFillLight->SetCastShadows(false);
     }
 }
@@ -2831,7 +3226,7 @@ void ABoardGenerator::SetupCenterAreaDecor()
     {
         CenterTrimMesh->SetStaticMesh(CubeMesh);
         if (UMaterialInstanceDynamic* TrimMat = EnsureDynamicMaterial(
-            this, CenterTrimMaterial, ResolveOptionalBoardMaterial(MatBoardRimPath), CityGames::FColorRgb{ 0.78f, 0.62f, 0.22f }))
+            this, CenterTrimMaterial, ResolveOptionalBoardMaterial(MatBoardRimPath), CityGames::FColorRgb{ 0.78f, 0.62f, 0.24f }))
         {
             CenterTrimMesh->SetMaterial(0, TrimMat);
         }
@@ -2845,7 +3240,7 @@ void ABoardGenerator::SetupCenterAreaDecor()
     {
         CenterInlayMesh->SetStaticMesh(CubeMesh);
         if (UMaterialInstanceDynamic* InlayMat = EnsureDynamicMaterial(
-            this, CenterInlayMaterial, BaseMat, CityGames::FColorRgb{ 0.13f, 0.24f, 0.23f }))
+            this, CenterInlayMaterial, BaseMat, CityGames::FColorRgb{ 0.085f, 0.245f, 0.185f }))
         {
             CenterInlayMesh->SetMaterial(0, InlayMat);
         }

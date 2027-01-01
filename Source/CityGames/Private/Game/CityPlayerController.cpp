@@ -1314,6 +1314,47 @@ void ACityPlayerController::HandleAutomationTick(float DeltaTime)
                     Hud->ApplyMonopolySnapshot(GS->BuildLocalMonopolyHudSnapshot(GS->ActivePlayerId));
                 }
             }
+            else if (CaptureMode.Equals(TEXT("issue106_tabletop"), ESearchCase::IgnoreCase) ||
+                     CaptureMode.Equals(TEXT("issue106_mid_anim"), ESearchCase::IgnoreCase))
+            {
+                if (Hud)
+                {
+                    Hud->bShowHUD = false;
+                }
+                Board->RebuildCityLandmarks();
+                if (GM)
+                {
+                    FString DemoErr;
+                    GM->StartMonopolyDemoMatch(ECityBoardTheme::WorldTour, 5, true, ECityMatchPlayMode::FreeForAll, DemoErr);
+                }
+                Board->SyncVisualPawnsFromSummaries(GS->PlayerSummaries, true);
+                Board->UpdateTileOwnershipVisual(3, 0, 0, false);
+                Board->UpdateTileOwnershipVisual(8, 1, 1, false);
+                Board->UpdateTileOwnershipVisual(19, 2, 2, false);
+                Board->UpdateTileOwnershipVisual(32, 3, 3, false);
+                Board->UpdateTileOwnershipVisual(34, 4, 4, false);
+                Board->NotifyBuildingVisualAction(3, ECityBuildingTier::House, false);
+                Board->NotifyBuildingVisualAction(8, ECityBuildingTier::Apartment, false);
+                Board->NotifyBuildingVisualAction(19, ECityBuildingTier::Skyscraper, false);
+                Board->NotifyBuildingVisualAction(32, ECityBuildingTier::Complex, false);
+                Board->NotifyBuildingVisualAction(34, ECityBuildingTier::House, false);
+                if (CaptureMode.Equals(TEXT("issue106_mid_anim"), ESearchCase::IgnoreCase))
+                {
+                    Board->SetCameraMode(ECityCameraMode::FreeOrbit);
+                    Board->AdjustOrbitCamera(10.0, -6.0, -0.34);
+                    Board->TriggerDiceRollAnimation(4, 4, 0.90);
+                    Board->NotifyBuildingVisualAction(3, ECityBuildingTier::Apartment, true);  // Upgrade ring
+                    Board->NotifyBuildingVisualAction(8, ECityBuildingTier::House, true);      // Downgrade ghost + debris
+                    Board->NotifyBuildingVisualAction(34, ECityBuildingTier::Land, true);      // Full demolish + debris
+                    Board->AdvanceVisualAnimationsForTest(0.28);
+                    Board->SetAnimationSpeedMultiplier(0.0f);
+                }
+                else
+                {
+                    Board->TriggerDiceRollAnimation(3, 5, 0.50);
+                    Board->AdvanceVisualAnimationsForTest(0.60);
+                }
+            }
             else if (CaptureMode.Equals(TEXT("worldtour_board"), ESearchCase::IgnoreCase) ||
                      CaptureMode.Equals(TEXT("worldtour_all22_board"), ESearchCase::IgnoreCase) ||
                      CaptureMode.Equals(TEXT("europe_all22_board"), ESearchCase::IgnoreCase))

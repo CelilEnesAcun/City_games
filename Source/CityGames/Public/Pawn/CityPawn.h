@@ -47,6 +47,18 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Pawn")
     bool AdvanceHopAnimation(double DeltaTime);
 
+    UFUNCTION(BlueprintCallable, Category = "Pawn")
+    bool StartArcFlightToTile(ABoardGenerator* Board, int32 TargetTileIndex, int32 SlotInTile = 0, int32 TotalOnTile = 1, double DurationSec = 0.55);
+
+    UFUNCTION(BlueprintCallable, Category = "Pawn")
+    bool AdvanceArcFlightAnimation(double DeltaTime);
+
+    UFUNCTION(BlueprintPure, Category = "Pawn")
+    bool IsArcFlying() const { return bArcFlying; }
+
+    UFUNCTION(BlueprintPure, Category = "Pawn")
+    double GetPawnHeadingYawDeg() const { return CurrentHeadingYawDeg; }
+
     UFUNCTION(BlueprintPure, Category = "Pawn")
     bool IsHopping() const { return bHopping; }
 
@@ -89,6 +101,12 @@ public:
 
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> ActiveTurnHaloMaterial;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pawn|Animation")
+    TObjectPtr<UStaticMeshComponent> StepRingDisc;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> StepRingMaterial;
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pawn")
     TObjectPtr<UTextRenderComponent> LabelComponent;
@@ -140,10 +158,21 @@ private:
     TObjectPtr<UMaterialInterface> CachedBaseShapeMaterial;
 
     bool bHopping = false;
+    bool bArcFlying = false;
     bool bLastMovePassedStart = false;
     bool bActiveTurnHighlighted = false;
     float ActiveHaloPulseSec = 0.0f;
     float AnimationSpeedMultiplier = 1.0f;
+    double CurrentHeadingYawDeg = 0.0;
+    int32 LastHopStepSoundIndex = -1;
+    double StepRingTimerSec = 0.0;
+    double StepRingDurationSec = 0.22;
+    FVector ArcStartPos = FVector::ZeroVector;
+    FVector ArcEndPos = FVector::ZeroVector;
+    double ArcElapsedSec = 0.0;
+    double ArcDurationSec = 0.55;
+    double ArcPeakHeightCm = 320.0;
+    TWeakObjectPtr<ABoardGenerator> ArcOwnerBoard;
     CityGames::FPawnHopAnimState SharedHopState;
     TArray<FVector> HopTargets;
     FVector HopStartPos = FVector::ZeroVector;

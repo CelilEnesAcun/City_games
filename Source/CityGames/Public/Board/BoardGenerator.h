@@ -27,6 +27,14 @@ enum class ECityCameraMode : uint8
     FreeOrbit
 };
 
+UENUM(BlueprintType)
+enum class ECityBuildingAnimKind : uint8
+{
+    Construct,
+    Upgrade,
+    Demolish
+};
+
 USTRUCT()
 struct FCityBuildingAnimState
 {
@@ -38,12 +46,26 @@ struct FCityBuildingAnimState
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> Material = nullptr;
 
+    UPROPERTY(Transient)
+    TObjectPtr<UStaticMeshComponent> EffectRingComponent = nullptr;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> EffectRingMaterial = nullptr;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UStaticMeshComponent>> DebrisCubes;
+
+    TArray<FVector> DebrisVelocities;
+
+    ECityBuildingAnimKind AnimKind = ECityBuildingAnimKind::Construct;
     FVector BaseLocation = FVector::ZeroVector;
+    FRotator BaseRotation = FRotator::ZeroRotator;
     FVector TargetScale = FVector::OneVector;
     FLinearColor BaseColor = FLinearColor::White;
     double ElapsedSec = 0.0;
-    double DurationSec = 0.42;
+    double DurationSec = 0.44;
     bool bShrinkingToDestroy = false;
+    bool bDestroyComponentOnFinish = false;
     bool bHasBaseColor = false;
 };
 
@@ -116,7 +138,13 @@ public:
     bool IsStartPassFlashing() const { return StartFlashRemainingSec > 0.0; }
 
     UFUNCTION(BlueprintPure, Category = "CityGames|Animation")
-    int32 GetActiveBuildingAnimCount() const { return BuildingAnims.Num(); }
+    int32 GetActiveBuildingAnimCount() const { return BuildingAnims.Num() + AuxiliaryDemolishAnims.Num(); }
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Animation")
+    int32 GetActiveDebrisCubeCount() const;
+
+    UFUNCTION(BlueprintPure, Category = "CityGames|Animation")
+    bool HasDiceShadowsVisible() const;
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Animation")
     void NotifyBuildingVisualAction(int32 TileIndex, ECityBuildingTier NewTier, bool bAnimate = true);
@@ -328,6 +356,18 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Dice")
     TObjectPtr<UStaticMeshComponent> DieMesh2;
 
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Dice")
+    TObjectPtr<UStaticMeshComponent> DieShadow1;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Dice")
+    TObjectPtr<UStaticMeshComponent> DieShadow2;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Dice")
+    TObjectPtr<UStaticMeshComponent> DiceImpactRing1;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board|Dice")
+    TObjectPtr<UStaticMeshComponent> DiceImpactRing2;
+
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Board")
     TObjectPtr<UInstancedStaticMeshComponent> NormalTilesISM;
 
@@ -495,6 +535,15 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> DiePipMaterial;
 
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> DieShadowMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> DiceRingMaterial1;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> DiceRingMaterial2;
+
     UPROPERTY()
     TObjectPtr<UStaticMesh> CachedCityMeshIstanbul;
 
@@ -533,6 +582,11 @@ private:
     int32 TargetDie1 = 0;
     int32 TargetDie2 = 0;
     bool bDiceVisible = false;
+    int32 LastDie1BounceCount = 0;
+    int32 LastDie2BounceCount = 0;
+    bool bDiceDoublesGlow = false;
+    double DiceImpactRingTimer1 = 0.0;
+    double DiceImpactRingTimer2 = 0.0;
     FRotator DiceStartRot1 = FRotator::ZeroRotator;
     FRotator DiceStartRot2 = FRotator::ZeroRotator;
     FRotator DiceTargetRot1 = FRotator::ZeroRotator;
@@ -543,6 +597,9 @@ private:
 
     UPROPERTY(Transient)
     TMap<int32, FCityBuildingAnimState> BuildingAnims;
+
+    UPROPERTY(Transient)
+    TArray<FCityBuildingAnimState> AuxiliaryDemolishAnims;
 
     UPROPERTY(Transient)
     TMap<int32, FCityBuildingAnimState> FlagAnims;
@@ -623,6 +680,10 @@ private:
     void UpdateDiceRestingTransform();
     void TickDiceAnimation(double DeltaTime);
     void TickBuildingAnimations(double DeltaTime);
+    void TickSingleBuildingAnim(FCityBuildingAnimState& Anim, double DeltaTime, bool& bOutFinished);
+    void CleanupBuildingAnimVfx(FCityBuildingAnimState& Anim);
+    void AttachEffectRingToAnim(FCityBuildingAnimState& Anim, const FLinearColor& RingColor);
+    void AttachDebrisToAnim(FCityBuildingAnimState& Anim, const FLinearColor& DebrisColor);
     void TickStartPassFlash(double DeltaTime);
     void UpdateLabelsForCamera();
     void ApplyBoardCameraTransform(int32 ViewportWidth, int32 ViewportHeight);
