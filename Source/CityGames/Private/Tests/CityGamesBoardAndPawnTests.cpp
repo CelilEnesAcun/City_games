@@ -1102,4 +1102,60 @@ bool FCityGamesIssue106EnhancedAnimationsTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue108IconsPropsDiceTest,
+    "CityGames.Issue108.TileIconsMultiColorPropsAndRoundedDice",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue108IconsPropsDiceTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue108World"));
+    if (!TestNotNull(TEXT("Issue108 world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+    Board->RebuildBoard();
+
+    // 1. All 18 corner & special tiles have real #84 PNG icon quads.
+    TestEqual(TEXT("18 corner/special tiles have #84 icon quads"), Board->GetSpecialTileIconQuadCount(), 18);
+
+    // 2. Special tile props preserve their multi-color Blender materials (no flat override).
+    int32 PropsChecked = 0;
+    for (const auto& Pair : Board->SpecialTilePropComponents)
+    {
+        if (Pair.Value && IsValid(Pair.Value))
+        {
+            TestEqual(
+                *FString::Printf(TEXT("Prop on tile %d has no flat override materials"), Pair.Key),
+                Pair.Value->OverrideMaterials.Num(),
+                0);
+            ++PropsChecked;
+        }
+    }
+    TestEqual(TEXT("Checked all 18 special tile props"), PropsChecked, 18);
+
+    // 3. Rounded beveled 3D die mesh is active and resting dice clear the center CITY GAMES emblem.
+    Board->TriggerDiceRollAnimation(1, 6, 0.40);
+    Board->AdvanceVisualAnimationsForTest(0.50);
+    TestTrue(TEXT("Board uses Blender rounded die mesh"), Board->IsUsingRoundedDieMesh());
+    if (TestNotNull(TEXT("DiceRoot1 exists"), Board->DiceRoot1.Get()))
+    {
+        TestTrue(
+            TEXT("Resting die 1 clears center emblem"),
+            FVector2D(Board->DiceRoot1->GetRelativeLocation().X, Board->DiceRoot1->GetRelativeLocation().Y).Size() > Board->GetTileSize());
+    }
+
+    return true;
+}
+
 #endif
