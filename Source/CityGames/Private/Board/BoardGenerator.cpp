@@ -418,6 +418,31 @@ ABoardGenerator::ABoardGenerator()
     RegisterBoardProp(CityGames::EBoardTileIconKind::FreeParking, TEXT("/Game/Art/BoardProps/SM_Prop_FreeParking.SM_Prop_FreeParking"));
     RegisterBoardProp(CityGames::EBoardTileIconKind::GoToJail,    TEXT("/Game/Art/BoardProps/SM_Prop_GoToJail.SM_Prop_GoToJail"));
 
+    auto RegisterTileIconMat = [this](CityGames::EBoardTileIconKind Kind, const TCHAR* Path)
+    {
+        ConstructorHelpers::FObjectFinder<UMaterialInterface> Finder(Path);
+        if (Finder.Succeeded())
+        {
+            CachedTileIconMaterials.Add(static_cast<int32>(Kind), Finder.Object);
+        }
+    };
+    RegisterTileIconMat(CityGames::EBoardTileIconKind::Start,       TEXT("/Game/Art/BoardProps/M_TileIcon_Start.M_TileIcon_Start"));
+    RegisterTileIconMat(CityGames::EBoardTileIconKind::Jail,        TEXT("/Game/Art/BoardProps/M_TileIcon_Jail.M_TileIcon_Jail"));
+    RegisterTileIconMat(CityGames::EBoardTileIconKind::FreeParking, TEXT("/Game/Art/BoardProps/M_TileIcon_FreeParking.M_TileIcon_FreeParking"));
+    RegisterTileIconMat(CityGames::EBoardTileIconKind::GoToJail,    TEXT("/Game/Art/BoardProps/M_TileIcon_GoToJail.M_TileIcon_GoToJail"));
+    RegisterTileIconMat(CityGames::EBoardTileIconKind::Chance,      TEXT("/Game/Art/BoardProps/M_TileIcon_Chance.M_TileIcon_Chance"));
+    RegisterTileIconMat(CityGames::EBoardTileIconKind::Community,   TEXT("/Game/Art/BoardProps/M_TileIcon_Community.M_TileIcon_Community"));
+    RegisterTileIconMat(CityGames::EBoardTileIconKind::Airport,     TEXT("/Game/Art/BoardProps/M_TileIcon_Airport.M_TileIcon_Airport"));
+    RegisterTileIconMat(CityGames::EBoardTileIconKind::Beach,       TEXT("/Game/Art/BoardProps/M_TileIcon_Beach.M_TileIcon_Beach"));
+    RegisterTileIconMat(CityGames::EBoardTileIconKind::IncomeTax,   TEXT("/Game/Art/BoardProps/M_TileIcon_TaxIncome.M_TileIcon_TaxIncome"));
+    RegisterTileIconMat(CityGames::EBoardTileIconKind::LuxuryTax,   TEXT("/Game/Art/BoardProps/M_TileIcon_TaxLuxury.M_TileIcon_TaxLuxury"));
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> RoundedDieFinder(TEXT("/Game/Art/BoardProps/SM_Board_Die_Rounded.SM_Board_Die_Rounded"));
+    if (RoundedDieFinder.Succeeded())
+    {
+        CachedRoundedDieMesh = RoundedDieFinder.Object;
+    }
+
     static ConstructorHelpers::FObjectFinder<UStaticMesh> OwnerFlagFinder(TEXT("/Game/Art/BoardProps/SM_Prop_OwnerFlag.SM_Prop_OwnerFlag"));
     if (OwnerFlagFinder.Succeeded())
     {
@@ -593,7 +618,7 @@ void ABoardGenerator::RebuildBoard()
         this,
         NormalTileMaterial,
         ResolveOptionalBoardMaterial(MatBoardTileNormalPath),
-        CityGames::GetMaterialColor(CityGames::EBoardSurfaceMaterial::NormalTile));
+        CityGames::FColorRgb{ 0.76f, 0.73f, 0.66f });
     UMaterialInstanceDynamic* CornerDynMat = EnsureDynamicMaterial(
         this,
         CornerTileMaterial,
@@ -1046,7 +1071,7 @@ void ABoardGenerator::SetupStudioEnvironment()
     {
         BoardRimTrim->SetStaticMesh(CubeMesh);
         UMaterialInstanceDynamic* RimMat = EnsureDynamicMaterial(
-            this, RimTrimMaterial, ResolveOptionalBoardMaterial(MatBoardRimPath), CityGames::FColorRgb{ 0.08f, 0.045f, 0.025f });
+            this, RimTrimMaterial, ResolveOptionalBoardMaterial(MatBoardRimPath), CityGames::FColorRgb{ 0.045f, 0.022f, 0.012f });
         if (RimMat)
         {
             BoardRimTrim->SetMaterial(0, RimMat);
@@ -1062,7 +1087,7 @@ void ABoardGenerator::SetupStudioEnvironment()
     {
         StudioFloorMesh->SetStaticMesh(CubeMesh);
         UMaterialInstanceDynamic* FloorMat = EnsureDynamicMaterial(
-            this, StudioFloorMaterial, ResolveOptionalBoardMaterial(MatBoardStudioFloorPath), CityGames::FColorRgb{ 0.045f, 0.075f, 0.115f });
+            this, StudioFloorMaterial, ResolveOptionalBoardMaterial(MatBoardStudioFloorPath), CityGames::FColorRgb{ 0.022f, 0.040f, 0.068f });
         if (FloorMat)
         {
             StudioFloorMesh->SetMaterial(0, FloorMat);
@@ -1073,7 +1098,7 @@ void ABoardGenerator::SetupStudioEnvironment()
     }
 
     UMaterialInstanceDynamic* WallMat = EnsureDynamicMaterial(
-        this, StudioWallMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.055f, 0.085f, 0.130f });
+        this, StudioWallMaterial, BaseShapeMat, CityGames::FColorRgb{ 0.028f, 0.050f, 0.082f });
     const double WallDist = FloorExtent * 0.46;
     const double WallH = FMath::Max(16000.0, BoardSpan * 7.5);
     const double WallZ = WallH * 0.42;
@@ -1228,43 +1253,60 @@ void ABoardGenerator::BuildDicePips(UStaticMeshComponent* DieMesh, const TCHAR* 
     for (double x : { -O, O }) { for (double z : { -O, O }) { AddPip(PIdx++, FVector(x, -H, z)); } }
 }
 
+bool ABoardGenerator::IsUsingRoundedDieMesh() const
+{
+    return CachedRoundedDieMesh != nullptr && DieMesh1 != nullptr && DieMesh1->GetStaticMesh() == CachedRoundedDieMesh.Get();
+}
+
 void ABoardGenerator::UpdateDiceRestingTransform()
 {
     UStaticMesh* CubeMesh = CachedCubeMesh ? CachedCubeMesh.Get() : LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
     UMaterialInterface* BaseShapeMat = CachedBaseShapeMaterial ? CachedBaseShapeMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, BasicMaterialPath);
-    if (!CubeMesh)
+    UStaticMesh* DieMesh = CachedRoundedDieMesh ? CachedRoundedDieMesh.Get() : CubeMesh;
+    if (!DieMesh)
     {
         return;
     }
 
-    UMaterialInstanceDynamic* BodyMat = EnsureDynamicMaterial(
-        this, DieBodyMaterial, ResolveOptionalBoardMaterial(MatBoardDiePath), CityGames::FColorRgb{ 0.98f, 0.96f, 0.91f });
+    const bool bRounded = (CachedRoundedDieMesh != nullptr && DieMesh == CachedRoundedDieMesh.Get());
+    UMaterialInstanceDynamic* BodyMat = bRounded
+        ? nullptr
+        : EnsureDynamicMaterial(this, DieBodyMaterial, ResolveOptionalBoardMaterial(MatBoardDiePath), CityGames::FColorRgb{ 0.98f, 0.96f, 0.91f });
     const double DieScale = FMath::Max(0.55, 0.96 * (TileSize / 200.0));
     const double DieHalfH = 50.0 * DieScale;
 
-    auto SetupDie = [this, CubeMesh, BodyMat, DieScale](USceneComponent* Root, UStaticMeshComponent* Mesh, const TCHAR* Prefix)
+    auto SetupDie = [this, DieMesh, bRounded, BodyMat, DieScale](USceneComponent* Root, UStaticMeshComponent* Mesh, const TCHAR* Prefix)
     {
         if (!Root || !Mesh)
         {
             return;
         }
-        Mesh->SetStaticMesh(CubeMesh);
-        if (BodyMat)
+        Mesh->SetStaticMesh(DieMesh);
+        if (bRounded)
+        {
+            Mesh->EmptyOverrideMaterials();
+        }
+        else if (BodyMat)
         {
             Mesh->SetMaterial(0, BodyMat);
         }
         Mesh->SetRelativeScale3D(FVector(DieScale));
-        BuildDicePips(Mesh, Prefix);
+        if (!bRounded)
+        {
+            BuildDicePips(Mesh, Prefix);
+        }
         Root->SetVisibility(bDiceVisible, true);
     };
 
     SetupDie(DiceRoot1, DieMesh1, TEXT("Die1"));
     SetupDie(DiceRoot2, DieMesh2, TEXT("Die2"));
 
-    const double Offset = TileSize * 0.72;
+    // Place resting dice cleanly below the center CITY GAMES emblem & subtitle so both stay 100% unobstructed.
+    const FVector Rest1(-2.45 * TileSize, -1.65 * TileSize, TileHeight + DieHalfH + 6.0);
+    const FVector Rest2(-1.65 * TileSize, -2.45 * TileSize, TileHeight + DieHalfH + 6.0);
     if (DiceRoot1)
     {
-        DiceRoot1->SetRelativeLocation(FVector(-Offset * 0.75, Offset * 0.45, TileHeight + DieHalfH + 6.0));
+        DiceRoot1->SetRelativeLocation(Rest1);
         if (!bDiceAnimating && TargetDie1 >= 1 && TargetDie1 <= 6)
         {
             DiceRoot1->SetRelativeRotation(GetDieFaceUpRotation(TargetDie1));
@@ -1272,7 +1314,7 @@ void ABoardGenerator::UpdateDiceRestingTransform()
     }
     if (DiceRoot2)
     {
-        DiceRoot2->SetRelativeLocation(FVector(Offset * 0.75, Offset * 0.15, TileHeight + DieHalfH + 6.0));
+        DiceRoot2->SetRelativeLocation(Rest2);
         if (!bDiceAnimating && TargetDie2 >= 1 && TargetDie2 <= 6)
         {
             DiceRoot2->SetRelativeRotation(GetDieFaceUpRotation(TargetDie2));
@@ -1381,11 +1423,10 @@ void ABoardGenerator::TickDiceAnimation(double DeltaTime)
 
     const double DieScale = FMath::Max(0.55, 0.96 * (TileSize / 200.0));
     const double DieHalfH = 50.0 * DieScale;
-    const double Offset = TileSize * 0.72;
     const double BaseZ = TileHeight + DieHalfH + 6.0;
     const double DropHeight = TileSize * 1.85;
-    const FVector Rest1(-Offset * 0.78, Offset * 0.48, BaseZ);
-    const FVector Rest2(Offset * 0.78, Offset * 0.14, BaseZ);
+    const FVector Rest1(-2.45 * TileSize, -1.65 * TileSize, BaseZ);
+    const FVector Rest2(-1.65 * TileSize, -2.45 * TileSize, BaseZ);
 
     auto UpdateImpactRing = [this, DieScale](UStaticMeshComponent* Ring, double& Timer, double Dt, const FVector& RestPos)
     {
@@ -2031,8 +2072,8 @@ void ABoardGenerator::RebuildCityLandmarks()
             const FString FormattedLabel = (Price > 0)
                 ? FString::Printf(TEXT("%s\n$%d"), Spec.LabelText, Price)
                 : FString(Spec.LabelText);
-            LabelComp->SetTextRenderColor(FColor(14, 20, 30));
-            LabelComp->SetWorldSize(static_cast<float>(17.5 * (TileSize / 200.0)));
+            LabelComp->SetTextRenderColor(FColor(8, 12, 20));
+            LabelComp->SetWorldSize(static_cast<float>(23.0 * (TileSize / 200.0)));
             LabelComp->SetText(FText::FromString(FormattedLabel));
             // Keep label strictly ON its own tile surface (inside [-0.5*TileSize, +0.5*TileSize]).
             const double OnTileOffset = 0.10 * TileSize;
@@ -2952,6 +2993,12 @@ void ABoardGenerator::ClearSpecialTilePropsAndStrips()
     }
     SpecialTilePropComponents.Empty();
 
+    for (auto& Pair : SpecialTileIconQuads)
+    {
+        if (Pair.Value && IsValid(Pair.Value)) { Pair.Value->DestroyComponent(); }
+    }
+    SpecialTileIconQuads.Empty();
+
     for (auto& Pair : SpecialTileAccentComponents)
     {
         if (Pair.Value && IsValid(Pair.Value)) { Pair.Value->DestroyComponent(); }
@@ -3019,7 +3066,11 @@ void ABoardGenerator::RebuildBoardSurfaceDetails()
         else if (GridOpt->Y == 10) { OutDirY = 1.0; bHorizontalEdge = true; PropYawDeg = -90.0f; }
         else { OutDirX = -1.0; PropYawDeg = 0.0f; }
 
-        const FLinearColor AccentColor = HexToLinear(Spec.GroupColorHex);
+        const FLinearColor RawAccent = HexToLinear(Spec.GroupColorHex);
+        const FLinearColor AccentColor(
+            FMath::Pow(FMath::Clamp(RawAccent.R, 0.0f, 1.0f), 1.25f),
+            FMath::Pow(FMath::Clamp(RawAccent.G, 0.0f, 1.0f), 1.25f),
+            FMath::Pow(FMath::Clamp(RawAccent.B, 0.0f, 1.0f), 1.25f));
 
         if (Spec.bHasColorBand)
         {
@@ -3052,9 +3103,9 @@ void ABoardGenerator::RebuildBoardSurfaceDetails()
                     StripMat->SetVectorParameterValue(TEXT("Color"), AccentColor);
                     Strip->SetMaterial(0, StripMat);
                 }
-                const double StripLen = 0.94 * TileSize;
-                const double StripThick = 0.14 * TileSize;
-                const double StripOff = 0.40 * TileSize;
+                const double StripLen = 0.96 * TileSize;
+                const double StripThick = 0.22 * TileSize;
+                const double StripOff = 0.37 * TileSize;
                 Strip->SetRelativeLocation(FVector(
                     CenterOpt->X - OutDirX * StripOff,
                     CenterOpt->Y - OutDirY * StripOff,
@@ -3134,28 +3185,51 @@ void ABoardGenerator::RebuildBoardSurfaceDetails()
                     Prop->SetStaticMesh(PropMesh);
                     const double PropScale = (bCorner ? 1.38 : 1.32) * (TileSize / 200.0);
                     Prop->SetRelativeScale3D(FVector(PropScale));
-                    if (BaseMat)
-                    {
-                        TObjectPtr<UMaterialInstanceDynamic>& AccMat = SpecialTileAccentMaterials.FindOrAdd(TileIdx + 1000);
-                        if (!AccMat)
-                        {
-                            AccMat = UMaterialInstanceDynamic::Create(BaseMat, this);
-                        }
-                        if (AccMat)
-                        {
-                            AccMat->SetVectorParameterValue(TEXT("Color"), AccentColor);
-                            const int32 NumMats = FMath::Max(1, Prop->GetNumMaterials());
-                            for (int32 MIdx = 0; MIdx < NumMats; ++MIdx)
-                            {
-                                Prop->SetMaterial(MIdx, AccMat);
-                            }
-                        }
-                    }
+                    // Issue #108: Preserve each Blender prop's rich multi-color materials instead of overriding with a flat color.
+                    Prop->EmptyOverrideMaterials();
                 }
                 else
                 {
                     Prop->SetStaticMesh(CubeMesh);
                     Prop->SetRelativeScale3D(FVector(0.32 * (TileSize / 200.0)));
+                }
+            }
+
+            // Issue #108: Map real #84 transparent PNG icon material onto a crisp 3D quad on every corner/special tile.
+            if (UStaticMesh* PlaneMesh = CachedPlaneMesh ? CachedPlaneMesh.Get() : LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")))
+            {
+                if (UMaterialInterface* IconMat = CachedTileIconMaterials.FindRef(static_cast<int32>(Spec.IconKind)).Get())
+                {
+                    UStaticMeshComponent* IconQuad = SpecialTileIconQuads.FindRef(TileIdx).Get();
+                    if (!IconQuad || !IsValid(IconQuad))
+                    {
+                        const FName BaseName(*FString::Printf(TEXT("SpecialIconQuad_%d"), TileIdx));
+                        IconQuad = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), BaseName));
+                        if (IconQuad)
+                        {
+                            IconQuad->SetupAttachment(SceneRoot);
+                            IconQuad->SetMobility(EComponentMobility::Movable);
+                            IconQuad->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                            IconQuad->SetCastShadow(false);
+                            IconQuad->RegisterComponent();
+                            SpecialTileIconQuads.Add(TileIdx, IconQuad);
+                        }
+                    }
+                    if (IconQuad)
+                    {
+                        IconQuad->SetStaticMesh(PlaneMesh);
+                        IconQuad->SetMaterial(0, IconMat);
+                        const double IconSizeFrac = bCorner ? 0.52 : 0.36;
+                        const double IconScale = (IconSizeFrac * TileSize) / BasicCubeSizeCm;
+                        const double InwardOff = bCorner ? 0.08 * TileSize : 0.01 * TileSize;
+                        IconQuad->SetRelativeLocation(FVector(
+                            CenterOpt->X - OutDirX * InwardOff,
+                            CenterOpt->Y - OutDirY * InwardOff,
+                            TileHeight + 2.1));
+                        IconQuad->SetRelativeRotation(FRotator(0.0f, 135.0f, 0.0f));
+                        IconQuad->SetRelativeScale3D(FVector(IconScale, IconScale, 1.0));
+                        IconQuad->SetVisibility(true);
+                    }
                 }
             }
 
@@ -3181,13 +3255,14 @@ void ABoardGenerator::RebuildBoardSurfaceDetails()
                 }
                 if (SLabel)
                 {
-                    SLabel->SetWorldSize(static_cast<float>(13.0 * (TileSize / 200.0)));
+                    SLabel->SetTextRenderColor(FColor(8, 12, 20));
+                    SLabel->SetWorldSize(static_cast<float>(13.5 * (TileSize / 200.0)));
                     SLabel->SetText(FText::FromString(FormatSpecialTileLabel(Spec)));
-                    const double LabelOff = 0.22 * TileSize;
+                    const double LabelOff = 0.36 * TileSize;
                     SLabel->SetRelativeLocation(FVector(
                         CenterOpt->X - OutDirX * LabelOff,
                         CenterOpt->Y - OutDirY * LabelOff,
-                        TileHeight + 2.5));
+                        TileHeight + 2.6));
                     SLabel->SetRelativeRotation(FRotator(90.0f, 90.0f, 0.0f));
                 }
             }
@@ -3209,6 +3284,7 @@ void ABoardGenerator::RebuildBoardSurfaceDetails()
     };
     PruneMap(TileColorStripComponents, ActiveStrips);
     PruneMap(SpecialTilePropComponents, ActiveSpecials);
+    PruneMap(SpecialTileIconQuads, ActiveSpecials);
     PruneMap(SpecialTileAccentComponents, ActiveSpecials);
     PruneMap(SpecialTileLabelComponents, ActiveSpecialLabels);
 }
@@ -3240,7 +3316,7 @@ void ABoardGenerator::SetupCenterAreaDecor()
     {
         CenterInlayMesh->SetStaticMesh(CubeMesh);
         if (UMaterialInstanceDynamic* InlayMat = EnsureDynamicMaterial(
-            this, CenterInlayMaterial, BaseMat, CityGames::FColorRgb{ 0.085f, 0.245f, 0.185f }))
+            this, CenterInlayMaterial, BaseMat, CityGames::FColorRgb{ 0.032f, 0.115f, 0.082f }))
         {
             CenterInlayMesh->SetMaterial(0, InlayMat);
         }

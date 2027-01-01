@@ -224,6 +224,12 @@ public:
     int32 GetSpecialTilePropCount() const { return SpecialTilePropComponents.Num(); }
 
     UFUNCTION(BlueprintPure, Category = "Board|Monopoly")
+    int32 GetSpecialTileIconQuadCount() const { return SpecialTileIconQuads.Num(); }
+
+    UFUNCTION(BlueprintPure, Category = "Board|Dice")
+    bool IsUsingRoundedDieMesh() const;
+
+    UFUNCTION(BlueprintPure, Category = "Board|Monopoly")
     int32 GetCityColorStripCount() const { return TileColorStripComponents.Num(); }
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Audio")
@@ -424,6 +430,9 @@ public:
 
     UPROPERTY(Transient)
     TMap<int32, TObjectPtr<UStaticMeshComponent>> SpecialTilePropComponents;
+
+    UPROPERTY(Transient)
+    TMap<int32, TObjectPtr<UStaticMeshComponent>> SpecialTileIconQuads;
 
     UPROPERTY(Transient)
     TMap<int32, TObjectPtr<UStaticMeshComponent>> SpecialTileAccentComponents;
@@ -634,6 +643,12 @@ private:
 
     UPROPERTY()
     TMap<int32, TObjectPtr<UStaticMesh>> CachedBoardPropMeshes;
+
+    UPROPERTY()
+    TMap<int32, TObjectPtr<UMaterialInterface>> CachedTileIconMaterials;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CachedRoundedDieMesh;
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> CachedOwnerFlagMesh;
