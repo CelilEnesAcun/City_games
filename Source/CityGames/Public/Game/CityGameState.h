@@ -70,6 +70,9 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|Monopoly")
     FCityMonopolyPendingTradeOffer PendingMonopolyTrade;
 
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "CityGames|Monopoly")
+    FCityMatchEndAnalytics MatchEndAnalytics;
+
     UFUNCTION(NetMulticast, Reliable)
     void MulticastMonopolyVisualEvents(ECityBoardTheme Theme, const TArray<FCityMonopolyVisualEvent>& Events);
 

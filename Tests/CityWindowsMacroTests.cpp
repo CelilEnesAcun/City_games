@@ -22,6 +22,7 @@
 #include "../Shared/CityEconomy.h"
 #include "../Shared/CityGameRules.h"
 #include "../Shared/CityLanDiscoveryProtocol.h"
+#include "../Shared/CityMatchAnalytics.h"
 #include "../Shared/CityMonopolyEngine.h"
 #include "../Shared/CityMonopolySession.h"
 #include "../Shared/CityNetworkDiff.h"
@@ -124,6 +125,16 @@ int main()
         std::cerr << "CityAudioModel macro compatibility check failed\n";
         return EXIT_FAILURE;
     }
-    std::cout << "PASS: all 12 shared headers compile and pass with Windows min/max macros defined.\n";
+    CityGames::FMatchAnalyticsAccumulator AnalyticsAcc;
+    AnalyticsAcc.Reset(99);
+    AnalyticsAcc.RecordDiceRoll(0, 3, 4);
+    CityGames::FMonopolyHudSnapshot AnalyticsSnap{};
+    const auto AnalyticsRep = AnalyticsAcc.BuildReport(AnalyticsSnap);
+    if (!AnalyticsRep.bValid || AnalyticsRep.GlobalMostRolledSum != 7)
+    {
+        std::cerr << "CityMatchAnalytics macro compatibility check failed\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "PASS: all 13 shared headers compile and pass with Windows min/max macros defined.\n";
     return EXIT_SUCCESS;
 }

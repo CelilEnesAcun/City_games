@@ -127,6 +127,9 @@ public:
     bool HandleMonopolyEndTurn(int32 PlayerId, FString& OutError);
 
     UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
+    bool HandleMonopolyRematch(int32 RequestingPlayerId, bool bAutoStartMatch, FString& OutError);
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|Monopoly")
     void HandleMonopolyDisconnect(int32 PlayerId, bool bWasHost);
 
     UFUNCTION(BlueprintPure, Category = "CityGames|Monopoly")
@@ -143,6 +146,7 @@ public:
 
 #if WITH_DEV_AUTOMATION_TESTS || !UE_BUILD_SHIPPING
     bool SetPlayerTileIndexForTest(int32 PlayerId, int32 TileIndex);
+    void SetWriteMatchAnalyticsArchiveForTest(bool bEnabled) { bWriteMatchAnalyticsArchive = bEnabled; }
 #endif
 
 protected:
@@ -152,8 +156,12 @@ protected:
 private:
     void SyncToGameState();
     void SyncMonopolyToGameState();
+    void WriteMatchAnalyticsArchive(const FCityMatchEndAnalytics& Analytics) const;
     void FinalizeMatchStateFromCore();
     void AppendTurnLog(int32 ActivePlayerId, int32 Die1, int32 Die2, int32 NewTileIndex, const FString& Summary);
+
+    bool bWriteMatchAnalyticsArchive = true;
+    int64 LastGeneratedMatchId = 0;
 
     TUniquePtr<FCityAuthoritativeState> AuthState;
     TUniquePtr<FCityMonopolyRuntimeState> MonopolyState;

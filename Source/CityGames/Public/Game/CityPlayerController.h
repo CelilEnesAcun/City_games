@@ -101,6 +101,12 @@ public:
     UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
     bool TriggerReturnToLobbyAction();
 
+    UFUNCTION(BlueprintPure, Category = "CityGames|UI")
+    bool CanLocalRequestRematch() const;
+
+    UFUNCTION(BlueprintCallable, Category = "CityGames|UI")
+    bool TriggerRematchAction(bool bAutoStartMatch = false);
+
     void SyncActionGuards(const ACityGameState* State);
 
     UFUNCTION(Server, Reliable)
@@ -201,6 +207,9 @@ public:
 
     UFUNCTION(Server, Reliable)
     void ServerMonopolyEndTurn();
+
+    UFUNCTION(Server, Reliable)
+    void ServerMonopolyRequestRematch(bool bAutoStartMatch);
 
     UFUNCTION(Exec)
     void CityMonopolyDemo(int32 PlayerCount = 4, bool bEuropeTheme = false, bool bTeams2v2 = false, bool bAuctions = true);

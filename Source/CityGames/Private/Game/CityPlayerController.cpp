@@ -412,6 +412,28 @@ bool ACityPlayerController::TriggerReturnToLobbyAction()
     return false;
 }
 
+bool ACityPlayerController::CanLocalRequestRematch() const
+{
+    const UWorld* World = GetWorld();
+    const ACityGameState* GS = World ? World->GetGameState<ACityGameState>() : nullptr;
+    if (!GS || !GS->bMonopolyModeActive)
+    {
+        return false;
+    }
+    const FCityMonopolyHudSnapshot Snap = GS->BuildLocalMonopolyHudSnapshot(GetEffectiveCityPlayerId());
+    return Snap.LocalActions.bCanRequestRematch;
+}
+
+bool ACityPlayerController::TriggerRematchAction(bool bAutoStartMatch)
+{
+    if (!CanLocalRequestRematch())
+    {
+        return false;
+    }
+    ServerMonopolyRequestRematch(bAutoStartMatch);
+    return true;
+}
+
 void ACityPlayerController::HostLanFromKeyboard() { TriggerHostLanAction(); }
 void ACityPlayerController::StartLanMatchFromKeyboard() { TriggerStartLanMatchAction(); }
 void ACityPlayerController::RollFromKeyboard() { TriggerRollAction(); }
@@ -2461,6 +2483,18 @@ void ACityPlayerController::ServerMonopolyEndTurn_Implementation()
         {
             FString Err;
             GM->HandleMonopolyEndTurn(ResolveEffectivePlayerId(), Err);
+        }
+    }
+}
+
+void ACityPlayerController::ServerMonopolyRequestRematch_Implementation(bool bAutoStartMatch)
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (ACityGameMode* GM = World->GetAuthGameMode<ACityGameMode>())
+        {
+            FString Err;
+            GM->HandleMonopolyRematch(ResolveEffectivePlayerId(), bAutoStartMatch, Err);
         }
     }
 }

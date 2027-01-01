@@ -274,6 +274,9 @@ struct FCityMonopolyLocalActions
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
     bool bCanDeclareBankruptcy = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
+    bool bCanRequestRematch = false;
 };
 
 USTRUCT(BlueprintType)
@@ -568,4 +571,163 @@ struct FCityMonopolyHudSnapshot
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Monopoly")
     FCityMonopolyLocalActions LocalActions;
+};
+
+USTRUCT(BlueprintType)
+struct FCityPlayerPairPayment
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 FromPlayerId = -1;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 ToPlayerId = -1;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    FString FromDisplayName;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    FString ToDisplayName;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int64 TotalAmount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 PaymentCount = 0;
+};
+
+USTRUCT(BlueprintType)
+struct FCityPlayerMatchAnalytics
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 PlayerId = -1;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 PlayerNumber = 0; // 1..5 user-facing number
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    FString DisplayName;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 FinalBalance = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int64 FinalNetWorth = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 FinalRank = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 OwnedPropertiesCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 HousesCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 ApartmentsCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 ComplexesCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 SkyscrapersCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int64 TotalSpent = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int64 TotalEarned = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int64 TotalTaxPaid = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int64 TotalRentPaid = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int64 TotalRentReceived = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int64 TotalTilesMoved = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 DiceRollCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 DoublesCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 MostRolledSum = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 MostRolledCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 LeastRolledSum = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 LeastRolledCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    TArray<int32> DiceSumHistogram;
+};
+
+USTRUCT(BlueprintType)
+struct FCityMatchEndAnalytics
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    bool bValid = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int64 MatchId = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int64 TotalTaxPaid = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int64 TotalRentTransferred = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 TotalBuildingsBuilt = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int64 TotalTilesMoved = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 GlobalMostRolledSum = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 GlobalMostRolledCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 GlobalLeastRolledSum = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 GlobalLeastRolledCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    TArray<int32> GlobalDiceHistogram;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 HighestRentFromPlayerId = -1;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 HighestRentToPlayerId = -1;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int64 HighestRentAmount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    int32 HighestRentTileIndex = -1;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    TArray<FCityPlayerMatchAnalytics> Players;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CityGames|Analytics")
+    TArray<FCityPlayerPairPayment> PairwisePayments;
 };
