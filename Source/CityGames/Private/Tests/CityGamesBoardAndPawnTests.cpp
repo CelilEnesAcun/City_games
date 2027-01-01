@@ -1158,4 +1158,54 @@ bool FCityGamesIssue108IconsPropsDiceTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCityGamesIssue114CrispLabelsTest,
+    "CityGames.Issue114.CrispTileLabelsAndRoundedMenu",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCityGamesIssue114CrispLabelsTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("CityGamesIssue114World"));
+    if (!TestNotNull(TEXT("Issue114 world created"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+
+    ABoardGenerator* Board = World->SpawnActor<ABoardGenerator>();
+    if (!TestNotNull(TEXT("BoardGenerator spawned"), Board))
+    {
+        return false;
+    }
+    Board->RebuildBoard();
+
+    // 1. WorldTour: 22 city + 14 special + 4 corner = 40 crisp masked PNG label quads.
+    TestEqual(TEXT("WorldTour has 40 crisp tile label quads"), Board->GetCrispTileLabelQuadCount(), 40);
+    TestEqual(TEXT("WorldTour keeps 22 legacy CityLabelComponents for compatibility"), Board->CityLabelComponents.Num(), 22);
+
+    // 2. Europe theme keeps all 40 crisp label quads.
+    Board->SetBoardTheme(ECityBoardTheme::Europe);
+    TestEqual(TEXT("Europe has 40 crisp tile label quads"), Board->GetCrispTileLabelQuadCount(), 40);
+
+    // 3. Spot-check every city label quad sits strictly on its tile footprint.
+    for (const auto& Pair : Board->CityLabelQuads)
+    {
+        FVector TileCenter;
+        if (TestTrue(*FString::Printf(TEXT("Valid tile center for %d"), Pair.Key), Board->GetTileWorldCenter(Pair.Key, TileCenter))
+            && TestNotNull(*FString::Printf(TEXT("Valid label quad for %d"), Pair.Key), Pair.Value.Get()))
+        {
+            const FVector Delta = Pair.Value->GetRelativeLocation() - TileCenter;
+            const double HalfTile = 0.5 * Board->GetTileSize();
+            TestTrue(
+                *FString::Printf(TEXT("City label quad %d stays on tile"), Pair.Key),
+                FMath::Abs(Delta.X) <= HalfTile && FMath::Abs(Delta.Y) <= HalfTile);
+        }
+    }
+
+    return true;
+}
+
 #endif

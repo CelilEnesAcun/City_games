@@ -1,11 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "CityGamesTypes.h"
 #include "Widgets/SCompoundWidget.h"
 
 class ACityPlayerController;
 class SEditableTextBox;
+class SMenuAnchor;
 class STextBlock;
 class SWidgetSwitcher;
 class SVerticalBox;
@@ -45,6 +47,21 @@ private:
     TSharedRef<SWidget> BuildJoinLanScreen();
     TSharedRef<SWidget> BuildLobbyScreen();
     TSharedRef<SWidget> BuildSettingsScreen();
+    TSharedRef<SWidget> BuildThemeDropdownMenu();
+    TSharedRef<SWidget> MakeRoundedButton(
+        const FText& Label,
+        const FLinearColor& BgColor,
+        const FLinearColor& TextColor,
+        int32 FontSize,
+        const FMargin& Padding,
+        FOnClicked OnClicked,
+        bool bBold = true) const;
+    TSharedRef<SWidget> MakeToggleButton(
+        TAttribute<FText> LabelAttr,
+        TAttribute<FSlateColor> BgColorAttr,
+        int32 FontSize,
+        const FMargin& Padding,
+        FOnClicked OnClicked) const;
 
     UCityProfileSubsystem* GetProfile() const;
     int32 GetActiveWidgetIndex() const;
@@ -112,4 +129,13 @@ private:
     TSharedPtr<SEditableTextBox> JoinPortInput;
     TSharedPtr<SVerticalBox> DiscoveredRoomsBox;
     TSharedPtr<SVerticalBox> LobbyRosterBox;
+    TSharedPtr<SMenuAnchor> ThemeMenuAnchor;
+
+    FSlateRoundedBoxBrush CardOuterBrush{FLinearColor::White, 18.0f};
+    FSlateRoundedBoxBrush CardInnerBrush{FLinearColor::White, 16.0f};
+    FSlateRoundedBoxBrush PanelBrush{FLinearColor::White, 12.0f};
+    FSlateRoundedBoxBrush PopupBrush{FLinearColor::White, 10.0f};
+    FSlateRoundedBoxBrush ButtonBrush{FLinearColor::White, 9.0f};
+    FSlateRoundedBoxBrush DotBrush{FLinearColor::White, 7.0f};
+    FSlateRoundedBoxBrush ErrorBrush{FLinearColor::White, 9.0f};
 };
